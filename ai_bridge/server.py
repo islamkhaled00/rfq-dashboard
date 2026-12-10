@@ -11,7 +11,8 @@ from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Route
 from .store import BridgeError, LIMIT, Store, Submission
 from .central import Central
-from .gateway import Gateway, SCOPES
+from .gateway import Gateway, SCOPES, KINDS
+from .platforms import Platforms
 import contextvars
 
 TOOLS = [
@@ -38,6 +39,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     store = Store(data_dir)
     central = Central(store)
     gateway = Gateway(store)
+    platforms = Platforms(store)
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
 
     def require(name, control=None):
@@ -176,7 +178,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         try:
             path = request.url.path
             if path == '/api/ai/status':
-                return JSONResponse(dict(service='rfq-ai-bridge', enabled=store.setting('enabled') == 'true', authenticated=owner(request), endpoint=endpoint, publish_connected=False, central_api_version=18, ui_origin=ui_origin, kill_switch=gateway.controls()['kill_switch']))
+                return JSONResponse(dict(service='rfq-ai-bridge', enabled=store.setting('enabled') == 'true', authenticated=owner(request), endpoint=endpoint, publish_connected=False, central_api_version=19, ui_origin=ui_origin, kill_switch=gateway.controls()['kill_switch']))
             if path == '/api/ai/bootstrap':
                 token = store.consume_bootstrap(request.query_params.get('code', ''))
                 response = RedirectResponse(ui_origin + '/rfq?view=ai', status_code=303)
@@ -198,6 +200,33 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 if path.endswith('/dispatch'):
                     data=await body(request,['id','revision']);return JSONResponse(central.dispatch(data['id'],data['revision']))
                 raise BridgeError(404,'Unknown central operation')
+            if path == '/api/ai/platforms':
+                if request.method == 'POST':
+                    data = await body(request, ['id', 'name', 'api_base', 'auth_method', 'capabilities', 'site_url'])
+                    return JSONResponse(platforms.add(data['id'], data['name'], data['api_base'], data['auth_method'], data['capabilities'], data['site_url']))
+                return JSONResponse({'items': platforms.list()})
+            if path.startswith('/api/ai/platforms/'):
+                ident = request.path_params['id']
+                if path.endswith('/enable'):
+                    data = await body(request, ['enabled'])
+                    return JSONResponse(platforms.set_enabled(ident, data['enabled']))
+                if path.endswith('/test'):
+                    await body(request, [])
+                    return JSONResponse(platforms.test(ident))
+                return JSONResponse(platforms.get(ident))
+            if path == '/api/ai/recovery':
+                if request.query_params.get('redeem'):
+                    data = await body(request, ['code'])
+                    return JSONResponse(gateway.redeem_recovery(data['code']))
+                await body(request, [])
+                return JSONResponse(gateway.create_recovery_code())
+            if path == '/api/ai/usage':
+                return JSONResponse({'items': gateway.usage(), 'kinds': list(KINDS)})
+            if path == '/api/ai/clients':
+                if request.method == 'POST':
+                    data = await body(request, ['name', 'scopes', 'platforms', 'expires_in_hours', 'kind', 'rate_limit'])
+                    return JSONResponse(gateway.create_client(data['name'], data['scopes'], data['platforms'], data['expires_in_hours'], data['kind'], data['rate_limit']))
+                return JSONResponse({'items': gateway.clients(), 'scopes': list(SCOPES), 'kinds': list(KINDS)})
             if path == '/api/ai/clients':
                 if request.method == 'POST':
                     data = await body(request, ['name', 'scopes', 'platforms', 'expires_in_hours'])
@@ -211,6 +240,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 if path.endswith('/revoke'):
                     await body(request, [])
                     return JSONResponse(gateway.revoke_client(ident))
+                if path.endswith('/enable'):
+                    data = await body(request, ['enabled'])
+                    return JSONResponse(gateway.set_client_enabled(ident, data['enabled']))
                 raise BridgeError(404, 'Unknown client operation')
             if path == '/api/ai/controls':
                 if request.method == 'POST':
@@ -260,6 +292,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/config', api, methods=['GET', 'POST']),
         Route('/api/ai/agent-key', api, methods=['POST']),
         Route('/api/ai/clients', api, methods=['GET', 'POST']),
+        Route('/api/ai/clients/{id}/enable', api, methods=['POST']),
+        Route('/api/ai/platforms', api, methods=['GET', 'POST']),
+        Route('/api/ai/platforms/{id}', api, methods=['GET']),
+        Route('/api/ai/platforms/{id}/enable', api, methods=['POST']),
+        Route('/api/ai/platforms/{id}/test', api, methods=['POST']),
+        Route('/api/ai/recovery', api, methods=['POST']),
+        Route('/api/ai/usage', api, methods=['GET']),
         Route('/api/ai/clients/{id}/rotate', api, methods=['POST']),
         Route('/api/ai/clients/{id}/revoke', api, methods=['POST']),
         Route('/api/ai/controls', api, methods=['GET', 'POST']),

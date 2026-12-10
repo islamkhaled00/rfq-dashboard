@@ -48,14 +48,20 @@ SCOPES = (
 CONTROLS = (
     'kill_switch',
     'enable_crm',
+    'enable_gateway',
+    'enable_mcp',
     'enable_publish',
+    'enable_create',
     'enable_edit',
     'enable_delete',
     'enable_email',
     'enable_sync',
+    'enable_platforms',
     'enable_chatgpt',
     'enable_hermes',
 )
+
+KINDS = ('owner', 'engineer', 'chatgpt', 'hermes', 'employee', 'reporting', 'platform')
 
 RATE_WINDOW = 60
 RATE_LIMIT = 120
@@ -92,6 +98,17 @@ class Gateway:
                 'CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, '
                 'response TEXT NOT NULL, created_at REAL NOT NULL)'
             )
+            for column, ddl in (
+                ('kind', "TEXT NOT NULL DEFAULT 'engineer'"),
+                ('enabled', 'INTEGER NOT NULL DEFAULT 1'),
+                ('rate_limit', f'INTEGER NOT NULL DEFAULT {RATE_LIMIT}'),
+                ('request_count', 'INTEGER NOT NULL DEFAULT 0'),
+                ('error_count', 'INTEGER NOT NULL DEFAULT 0'),
+            ):
+                try:
+                    db.execute(f'ALTER TABLE clients ADD COLUMN {column} {ddl}')
+                except Exception:
+                    pass
             for key in CONTROLS:
                 db.execute(
                     "INSERT OR IGNORE INTO controls VALUES (?,?,?)",
@@ -123,7 +140,7 @@ class Gateway:
             raise BridgeError(403, f'Owner disabled {needed}')
 
     # ---------- clients ----------
-    def create_client(self, name, scopes, platforms=None, expires_in_hours=None):
+    def create_client(self, name, scopes, platforms=None, expires_in_hours=None, kind='engineer', rate_limit=None):
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
             raise BridgeError(422, 'Client name required')
         if not isinstance(scopes, list) or not scopes or any(scope not in SCOPES for scope in scopes):
@@ -138,14 +155,20 @@ class Gateway:
             if type(expires_in_hours) not in (int, float) or not 1 <= expires_in_hours <= 24 * 365:
                 raise BridgeError(422, 'Invalid expiry')
             expires = time.time() + expires_in_hours * 3600
+        if kind not in KINDS:
+            raise BridgeError(422, 'Unknown credential kind')
+        limit = RATE_LIMIT if rate_limit is None else rate_limit
+        if type(limit) is not int or not 1 <= limit <= 100000:
+            raise BridgeError(422, 'Invalid rate limit')
         token = secrets.token_urlsafe(32)
         ident = secrets.token_hex(8)
         with self.store.tx() as db:
             db.execute(
-                'INSERT INTO clients VALUES (?,?,?,?,?,?,?,?,?,?)',
-                (ident, name.strip(), digest(token), json.dumps(sorted(set(scopes))), json.dumps(platforms), now(), expires, 0, None, None),
+                'INSERT INTO clients (id,name,token_hash,scopes,platforms,created_at,expires_at,revoked,last_used,rotated_at,kind,enabled,rate_limit) '
+                'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (ident, name.strip(), digest(token), json.dumps(sorted(set(scopes))), json.dumps(platforms), now(), expires, 0, None, None, kind, 1, limit),
             )
-        return {'id': ident, 'token': token, 'name': name.strip(), 'scopes': sorted(set(scopes)), 'platforms': platforms, 'expires_at': expires}
+        return {'id': ident, 'token': token, 'name': name.strip(), 'kind': kind, 'scopes': sorted(set(scopes)), 'platforms': platforms, 'expires_at': expires, 'rate_limit': limit}
 
     def rotate_client(self, ident):
         token = secrets.token_urlsafe(32)
@@ -162,6 +185,39 @@ class Gateway:
         if not changed:
             raise BridgeError(404, 'Client not found or already revoked')
         return {'id': ident, 'revoked': True}
+
+    def set_client_enabled(self, ident, enabled):
+        if type(enabled) is not bool:
+            raise BridgeError(422, 'enabled must be boolean')
+        with self.store.tx() as db:
+            changed = db.execute('UPDATE clients SET enabled=? WHERE id=? AND revoked=0', (1 if enabled else 0, ident)).rowcount
+        if not changed:
+            raise BridgeError(404, 'Client not found or revoked')
+        return {'id': ident, 'enabled': enabled}
+
+    def usage(self):
+        with self.store.tx() as db:
+            rows = db.execute(
+                'SELECT client, COUNT(*), SUM(ok), SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) FROM audit GROUP BY client'
+            ).fetchall()
+        return [dict(client=row[0], requests=row[1] or 0, ok=row[2] or 0, failed=row[3] or 0) for row in rows]
+
+    def create_recovery_code(self):
+        code = secrets.token_urlsafe(24)
+        self.store.set_setting('recovery_hash', digest(code))
+        self.store.set_setting('recovery_until', str(time.time() + 900))
+        return {'code': code, 'expires_in_seconds': 900}
+
+    def redeem_recovery(self, code):
+        saved = self.store.setting('recovery_hash')
+        until = float(self.store.setting('recovery_until', '0') or 0)
+        if not saved or not code or until < time.time() or not secrets.compare_digest(saved, digest(code)):
+            raise BridgeError(401, 'Invalid or expired recovery code')
+        self.store.set_setting('recovery_hash', '')
+        self.set_control('kill_switch', False)
+        self.set_control('enable_gateway', True)
+        self.set_control('enable_mcp', True)
+        return {'recovered': True, 'kill_switch': False}
 
     def clients(self):
         with self.store.tx() as db:
@@ -188,15 +244,22 @@ class Gateway:
             raise BridgeError(401, 'Client credential required')
         with self.store.tx() as db:
             row = db.execute(
-                'SELECT id,name,scopes,platforms,expires_at,revoked FROM clients WHERE token_hash=?',
+                'SELECT id,name,scopes,platforms,expires_at,revoked,enabled,kind,rate_limit FROM clients WHERE token_hash=?',
                 (digest(token),),
             ).fetchone()
             if not row or row[5]:
                 raise BridgeError(401, 'Unknown or revoked credential')
             if row[4] is not None and float(row[4]) < time.time():
                 raise BridgeError(401, 'Credential expired')
+            if not row[6]:
+                raise BridgeError(403, 'Credential disabled by the owner')
             db.execute('UPDATE clients SET last_used=? WHERE id=?', (now(), row[0]))
-        client = {'id': row[0], 'name': row[1], 'scopes': json.loads(row[2]), 'platforms': json.loads(row[3])}
+        client = {'id': row[0], 'name': row[1], 'scopes': json.loads(row[2]), 'platforms': json.loads(row[3]), 'kind': row[7], 'rate_limit': row[8]}
+        state = self.controls()
+        if client['kind'] == 'chatgpt' and not state['enable_chatgpt']:
+            raise BridgeError(403, 'Owner disabled the ChatGPT integration')
+        if client['kind'] == 'hermes' and not state['enable_hermes']:
+            raise BridgeError(403, 'Owner disabled the Hermes integration')
         if 'mcp.access' not in client['scopes']:
             raise BridgeError(403, 'mcp.access scope required')
         if scope and scope not in client['scopes']:
@@ -204,13 +267,15 @@ class Gateway:
         return client
 
     # ---------- rate limit ----------
-    def rate_check(self, client_id: str):
+    def rate_check(self, client_id: str, limit: int | None = None):
         window = int(time.time() // RATE_WINDOW)
         key = f'rate:{client_id}:{window}'
         with self.store.tx() as db:
+            own = db.execute('SELECT rate_limit FROM clients WHERE id=?', (client_id,)).fetchone()
+            limit = limit or (own[0] if own else RATE_LIMIT)
             row = db.execute('SELECT value FROM controls WHERE key=?', (key,)).fetchone()
             count = int(row[0]) if row else 0
-            if count >= RATE_LIMIT:
+            if count >= limit:
                 raise BridgeError(429, 'Rate limit exceeded for this client')
             db.execute(
                 'INSERT INTO controls VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
@@ -245,6 +310,8 @@ class Gateway:
                 'INSERT INTO audit (at,client,tool,scope,ok,detail,idempotency_key) VALUES (?,?,?,?,?,?,?)',
                 (now(), client, tool, scope, 1 if ok else 0, str(detail)[:500], idempotency_key),
             )
+            column = 'request_count' if ok else 'error_count'
+            db.execute(f'UPDATE clients SET {column}={column}+1 WHERE id=?', (client,))
 
     def audit_logs(self, limit=200):
         limit = max(1, min(int(limit), 500))

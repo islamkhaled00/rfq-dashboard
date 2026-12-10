@@ -1,3 +1,33 @@
+# IMPLEMENTATION_STATUS — RFQ Desk v19
+
+**Baseline:** v18.0.0 (`59e2272`) · **This build:** v19.0.0 · Section 11 (UI/UX) excluded on request.
+
+## v19 additions — done and tested
+
+| Area | Evidence |
+|---|---|
+| Credential kinds (owner/engineer/chatgpt/hermes/employee/reporting/platform) with per-kind gating | `ai_bridge/test_gateway.py::V19Tests` |
+| Enable/disable credentials (not only revoke) + `POST /api/ai/clients/{id}/enable` | `V19Tests` |
+| Per-client rate limits + request/failure counters + `/api/ai/usage` | `V19Tests.test_per_client_rate_limit_and_usage` |
+| 13 owner controls incl. gateway/MCP/platforms/create switches | `gateway.CONTROLS` |
+| Break-glass recovery code (hashed, 15 min, single use) clears kill switch | `V19Tests.test_recovery_code_restores_service` |
+| Platform registry with SSRF guard (HTTPS 443/8443, no loopback/private/metadata/userinfo) | `ai_bridge/test_platforms.py::test_ssrf_rules` |
+| Platform test endpoint that never fakes a connection (`tested:false`) | `test_platforms.py::test_registry_lifecycle_and_no_fake_connection` |
+| Connector contract SDK + clearly-labelled mock (`X-RFQ-Mock: true`) | `connector_sdk/` |
+| Guides: engineer, owner controls, ChatGPT, deployment | `docs/*.md` |
+| v18 regression: 78 vitest, 11 gateway/platform, 6 central, 4 export, 7 real MCP | re-run in this wave |
+
+## v19 still missing
+- **OAuth 2.1 / PKCE / discovery / dynamic registration** for native ChatGPT — documented, not built.
+- **Admin UI** (Control Center, API Key Center, Integrations, Platforms) — excluded with section 11.
+- **Email provider** (SMTP/services) and the email state machine.
+- **Supplier / customer / quotation registries** (counts remain RFQ record fields).
+- **Attachment binaries** in ZIP (browser-local; server holds no bytes).
+- **Publish/unpublish/sync tools** — require connectors that do not exist.
+- **Cloudflare Workers deployment** — sketch only; no account, DNS, or token was used.
+
+---
+
 # IMPLEMENTATION_STATUS — RFQ Desk v18 (gateway wave)
 
 **Built from:** `versions/v18-gateway` (copy of the accepted v17 build; v14/v16/v17 untouched).

@@ -90,3 +90,54 @@ class GatewayTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class V19Tests(unittest.TestCase):
+    def setUp(self):
+        scratch = Path(__file__).resolve().parents[2] / 'gateway-qa-scratch'
+        scratch.mkdir(exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=scratch)
+        self.g = Gateway(Store(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_kinds_gating_and_enable_disable(self):
+        chatgpt = self.g.create_client('chatgpt', ['mcp.access', 'rfq.read'], kind='chatgpt')
+        self.assertEqual(chatgpt['kind'], 'chatgpt')
+        self.g.set_control('enable_chatgpt', False)
+        with self.assertRaises(BridgeError):
+            self.g.verify(chatgpt['token'])
+        self.g.set_control('enable_chatgpt', True)
+        self.g.verify(chatgpt['token'])
+        self.g.set_client_enabled(chatgpt['id'], False)
+        with self.assertRaises(BridgeError):
+            self.g.verify(chatgpt['token'])
+        self.g.set_client_enabled(chatgpt['id'], True)
+        self.g.verify(chatgpt['token'])
+        with self.assertRaises(BridgeError):
+            self.g.create_client('x', ['mcp.access'], kind='robot')
+
+    def test_per_client_rate_limit_and_usage(self):
+        slow = self.g.create_client('slow', ['mcp.access'], rate_limit=2)
+        for _ in range(2):
+            self.g.rate_check(slow['id'])
+        with self.assertRaises(BridgeError):
+            self.g.rate_check(slow['id'])
+        self.g.audit(slow['id'], 'get_dashboard', 'dashboard.read', True, 'ok')
+        self.g.audit(slow['id'], 'rfq_update_draft', 'rfq.update', False, 'missing scope')
+        usage = {row['client']: row for row in self.g.usage()}[slow['id']]
+        self.assertEqual(usage['requests'], 2)
+        self.assertEqual(usage['failed'], 1)
+
+    def test_recovery_code_restores_service(self):
+        self.g.set_control('kill_switch', True)
+        with self.assertRaises(BridgeError):
+            self.g.ensure_enabled()
+        code = self.g.create_recovery_code()['code']
+        with self.assertRaises(BridgeError):
+            self.g.redeem_recovery('wrong')
+        self.assertTrue(self.g.redeem_recovery(code)['recovered'])
+        self.assertFalse(self.g.controls()['kill_switch'])
+        with self.assertRaises(BridgeError):
+            self.g.redeem_recovery(code)

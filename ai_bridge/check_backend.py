@@ -36,7 +36,7 @@ def main():
                         response = client.get(f'http://127.0.0.1:{port}/api/ai/status')
                         if response.status_code == 200:
                             status = response.json()
-                            smoke = {'passed': status == {'service': 'rfq-ai-bridge', 'enabled': False, 'authenticated': False, 'endpoint': f'http://127.0.0.1:{port}/mcp', 'publish_connected': False, 'central_api_version':18, 'ui_origin':'http://127.0.0.1:8788', 'kill_switch': False}, 'status': status, 'owner_file_exists': (Path(directory) / 'owner-access.html').is_file(), 'loopback_host': '127.0.0.1'}
+                            smoke = {'passed': status == {'service': 'rfq-ai-bridge', 'enabled': False, 'authenticated': False, 'endpoint': f'http://127.0.0.1:{port}/mcp', 'publish_connected': False, 'central_api_version':19, 'ui_origin':'http://127.0.0.1:8788', 'kill_switch': False}, 'status': status, 'owner_file_exists': (Path(directory) / 'owner-access.html').is_file(), 'loopback_host': '127.0.0.1'}
                             smoke['passed'] = smoke['passed'] and smoke['owner_file_exists']
                             break
                     except httpx2.HTTPError:
