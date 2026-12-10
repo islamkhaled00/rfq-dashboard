@@ -2,6 +2,25 @@
 
 **Baseline:** v18.0.0 (`59e2272`) · **This build:** v19.0.0 · Section 11 (UI/UX) excluded on request.
 
+## v19.0.0-alpha.2 — functional wave (this build)
+
+### Completed and tested now
+- **OAuth 2.1 + PKCE**: discovery (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`), dynamic registration (`/api/ai/oauth/register`, https/loopback redirect rules), authorize with owner consent, code exchange with S256 verification, access+refresh tokens (opaque, hashed), rotation, revocation, audience binding. `ai_bridge/test_oauth.py` 4/4 (full flow, PKCE failure, code reuse, redirect mismatch, owner-consent requirement).
+- **MCP accepts OAuth access tokens** in addition to owner-issued client credentials; scopes enforced per tool; denials audited.
+- **Connector framework**: capability routing, explicit `503 integration_unavailable` when no connector exists, per-platform operation history; never fabricates success (`test_modules.py`).
+- **Email engine**: states draft→pending_approval→approved→queued→sending→sent→delivered/failed with hold/cancel; test provider and SMTP adapter; provider failures reported as `failed`; duplicate prevention via unique dedupe hash (`409 duplicate_email`) — 2 tests.
+- **Suppliers / quotations**: suppliers, contacts (unique email), dispatch recipients, quotations, and counts computed **only** from stored records (no fabricated numbers) — 1 test.
+- **Controls / credentials / platforms / recovery** from the previous wave remain green (11 tests).
+- Regression: 25 backend tests OK; frontend 78 vitest unchanged (not rebuilt in this phase).
+
+### Not implemented in alpha.2
+- **Administrative React screens** (Control Center, API Key Center, AI Integration Center, Platform Manager, Email Center). Endpoints exist; screens are not built.
+- **MCP tools for connectors/email/suppliers** (routes exist; tool wrappers not exposed).
+- **Attachment binaries in ZIP** — still browser-local; no server bytes.
+- **Cloudflare Workers deployment code** — docs only, not written.
+- **Engineer package bundle** (`ENGINEER_INTEGRATION_GUIDE.md` exists; OpenAPI export and mock bundle not assembled).
+- Public HTTPS + real ChatGPT authorization: external blockers.
+
 ## v19 additions — done and tested
 
 | Area | Evidence |

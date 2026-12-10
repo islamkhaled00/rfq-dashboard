@@ -186,6 +186,17 @@ class Gateway:
             raise BridgeError(404, 'Client not found or already revoked')
         return {'id': ident, 'revoked': True}
 
+    def client_by_id(self, ident):
+        with self.store.tx() as db:
+            row = db.execute(
+                'SELECT id,name,scopes,platforms,enabled,kind,rate_limit FROM clients WHERE id=? AND revoked=0',
+                (ident,),
+            ).fetchone()
+        if not row:
+            return None
+        return dict(id=row[0], name=row[1], scopes=json.loads(row[2]), platforms=json.loads(row[3]),
+                    enabled=bool(row[4]), kind=row[5], rate_limit=row[6])
+
     def set_client_enabled(self, ident, enabled):
         if type(enabled) is not bool:
             raise BridgeError(422, 'enabled must be boolean')

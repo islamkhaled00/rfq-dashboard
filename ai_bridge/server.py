@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from http.cookies import SimpleCookie
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from mcp.server import MCPServer
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
@@ -13,6 +13,10 @@ from .store import BridgeError, LIMIT, Store, Submission
 from .central import Central
 from .gateway import Gateway, SCOPES, KINDS
 from .platforms import Platforms
+from .oauth import OAuth
+from .connectors import Connectors, Unavailable
+from .mailer import Mailer
+from .directory import Directory
 import contextvars
 
 TOOLS = [
@@ -40,6 +44,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     central = Central(store)
     gateway = Gateway(store)
     platforms = Platforms(store)
+    issuer = f'http://127.0.0.1:{port}'
+    oauth = OAuth(store, issuer=issuer, gateway=gateway)
+    connectors = Connectors(platforms, store)
+    mailer = Mailer(store)
+    directory = Directory(store)
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
 
     def require(name, control=None):
@@ -174,7 +183,61 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             raise BridgeError(422, 'Unknown or missing properties')
         return data
 
-    async def api(request: Request):
+    def _email_ids(store):
+        with store.tx() as db:
+            return [row[0] for row in db.execute('SELECT id FROM emails ORDER BY created_at DESC LIMIT 200')]
+
+    async def oauth_meta(request):
+        return JSONResponse(oauth.authorization_server_metadata())
+
+    async def oauth_resource(request):
+        return JSONResponse(oauth.protected_resource_metadata())
+
+    async def oauth_register(request):
+        payload = await request.json()
+        try:
+            return JSONResponse(oauth.register(payload), status_code=201)
+        except BridgeError as failure:
+            return JSONResponse({'error': str(failure)}, status_code=failure.status)
+
+    async def oauth_authorize(request):
+        if not owner(request):
+            return JSONResponse({'error': 'owner_consent_required',
+                                 'detail': 'Open owner-access.html first, then approve the client.'}, status_code=401)
+        query = request.query_params
+        if query.get('response_type') != 'code':
+            raise BridgeError(400, 'response_type must be code')
+        if not gateway.controls()['enable_gateway'] or gateway.controls()['kill_switch']:
+            raise BridgeError(503, 'Gateway disabled by the owner')
+        try:
+            location = oauth.authorize(
+                query.get('client_id', ''), query.get('redirect_uri', ''), query.get('scope', ''),
+                query.get('code_challenge', ''), query.get('state'), audience=f'{issuer}/mcp',
+            )
+        except BridgeError as failure:
+            return JSONResponse({'error': str(failure)}, status_code=failure.status)
+        return RedirectResponse(location, status_code=302)
+
+    async def oauth_token(request):
+        raw = await request.body()
+        if request.headers.get('content-type', '').startswith('application/json'):
+            form = json.loads(raw or b'{}')
+        else:
+            form = {key: values[-1] for key, values in parse_qs(raw.decode()).items()}
+        try:
+            return JSONResponse(oauth.token(form), headers={'Cache-Control': 'no-store'})
+        except BridgeError as failure:
+            return JSONResponse({'error': str(failure)}, status_code=failure.status)
+
+    async def oauth_revoke(request):
+        raw = await request.body()
+        if request.headers.get('content-type', '').startswith('application/json'):
+            form = json.loads(raw or b'{}')
+        else:
+            form = {key: values[-1] for key, values in parse_qs(raw.decode()).items()}
+        return JSONResponse(oauth.revoke(form.get('token', '')))
+
+    async def api(request):
         try:
             path = request.url.path
             if path == '/api/ai/status':
@@ -200,6 +263,55 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 if path.endswith('/dispatch'):
                     data=await body(request,['id','revision']);return JSONResponse(central.dispatch(data['id'],data['revision']))
                 raise BridgeError(404,'Unknown central operation')
+            if path == '/api/ai/emails':
+                if request.method == 'POST':
+                    data = await body(request, ['rfq_id', 'subject', 'body', 'recipients'])
+                    return JSONResponse(mailer.create('mail-' + __import__('secrets').token_hex(6), data['rfq_id'], data['subject'], data['body'], data['recipients']))
+                return JSONResponse({'items': [mailer.get(row) for row in _email_ids(store)]})
+            if path.startswith('/api/ai/emails/'):
+                ident = request.path_params['id']
+                if path.endswith('/send'):
+                    await body(request, [])
+                    return JSONResponse(mailer.send(ident))
+                if request.method == 'POST':
+                    action = path.rsplit('/', 1)[-1]
+                    mapping = {'approve': 'approved', 'hold': 'held', 'queue': 'queued', 'cancel': 'cancelled', 'deliver': 'delivered'}
+                    if action not in mapping:
+                        raise BridgeError(404, 'Unknown email action')
+                    await body(request, [])
+                    return JSONResponse(mailer.transition(ident, mapping[action]))
+                return JSONResponse(mailer.get(ident))
+            if path.startswith('/api/ai/connectors/'):
+                parts = path.strip('/').split('/')
+                platform_id = parts[3]
+                if len(parts) == 4:
+                    return JSONResponse({'items': [row for row in connectors.history() if row['platform'] == platform_id]})
+                op = parts[4]
+                if op not in connectors.OPS:
+                    raise BridgeError(404, 'Unknown connector operation')
+                try:
+                    return JSONResponse(connectors.run(platform_id, op, {}))
+                except Unavailable as failure:
+                    return JSONResponse({'error': 'integration_unavailable', 'code': failure.code,
+                                         'platform': platform_id, 'operation': op}, status_code=503)
+            if path == '/api/ai/suppliers':
+                if request.method == 'POST':
+                    data = await body(request, ['id', 'name', 'country', 'sectors', 'categories'])
+                    return JSONResponse(directory.add_supplier(data['id'], data['name'], data['country'], data['sectors'], data['categories']))
+                return JSONResponse({'items': directory.suppliers(request.query_params.get('q'))})
+            if path.startswith('/api/ai/suppliers/') and path.endswith('/contacts'):
+                data = await body(request, ['email', 'name', 'phone'])
+                return JSONResponse(directory.add_contact(request.path_params['id'], data['email'], data['name'], data['phone']))
+            if path == '/api/ai/dispatches':
+                data = await body(request, ['rfq_id', 'supplier_ids'])
+                return JSONResponse(directory.dispatch(data['rfq_id'], data['supplier_ids']))
+            if path == '/api/ai/quotations':
+                if request.method == 'POST':
+                    data = await body(request, ['id', 'rfq_id', 'supplier_id', 'status', 'amount', 'currency', 'attachments'])
+                    return JSONResponse(directory.add_quotation(data['id'], data['rfq_id'], data['supplier_id'], data['status'], data['amount'], data['currency'], data['attachments']))
+                return JSONResponse({'items': directory.quotations(request.query_params.get('rfq', ''))})
+            if path == '/api/ai/counts':
+                return JSONResponse(directory.counts(request.query_params.get('rfq', '')))
             if path == '/api/ai/platforms':
                 if request.method == 'POST':
                     data = await body(request, ['id', 'name', 'api_base', 'auth_method', 'capabilities', 'site_url'])
@@ -298,7 +410,23 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/platforms/{id}/enable', api, methods=['POST']),
         Route('/api/ai/platforms/{id}/test', api, methods=['POST']),
         Route('/api/ai/recovery', api, methods=['POST']),
+        Route('/api/ai/emails', api, methods=['GET', 'POST']),
+        Route('/api/ai/emails/{id}', api, methods=['GET']),
+        Route('/api/ai/emails/{id}/{action}', api, methods=['POST']),
+        Route('/api/ai/connectors/{id}', api, methods=['GET']),
+        Route('/api/ai/connectors/{id}/{op}', api, methods=['POST']),
+        Route('/api/ai/suppliers', api, methods=['GET', 'POST']),
+        Route('/api/ai/suppliers/{id}/contacts', api, methods=['POST']),
+        Route('/api/ai/dispatches', api, methods=['POST']),
+        Route('/api/ai/quotations', api, methods=['GET', 'POST']),
+        Route('/api/ai/counts', api, methods=['GET']),
         Route('/api/ai/usage', api, methods=['GET']),
+        Route('/.well-known/oauth-authorization-server', oauth_meta),
+        Route('/.well-known/oauth-protected-resource', oauth_resource),
+        Route('/api/ai/oauth/register', oauth_register, methods=['POST']),
+        Route('/api/ai/oauth/authorize', oauth_authorize, methods=['GET']),
+        Route('/api/ai/oauth/token', oauth_token, methods=['POST']),
+        Route('/api/ai/oauth/revoke', oauth_revoke, methods=['POST']),
         Route('/api/ai/clients/{id}/rotate', api, methods=['POST']),
         Route('/api/ai/clients/{id}/revoke', api, methods=['POST']),
         Route('/api/ai/controls', api, methods=['GET', 'POST']),
@@ -332,7 +460,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 else:
                     token = auth[7:]
                     try:
-                        client = gateway.verify(token)
+                        try:
+                            client = gateway.verify(token)
+                        except BridgeError as first:
+                            try:
+                                client = oauth.verify(token, audience=issuer)
+                            except BridgeError:
+                                raise first
                         gateway.ensure_enabled()
                         gateway.rate_check(client['id'])
                     except BridgeError as failure:
