@@ -1,0 +1,91 @@
+{
+  "ok": true,
+  "scope": "Approved shared workspace host/offer-rich-HTML changes. Original request data rules, field markup, language assets and untouched editor tools preserved. Old immutable host-file hash is intentionally not claimed unchanged; real browser shared-workspace checks cover its replacement.",
+  "baseline_sha256": "c2436c693168dd8c92e601b9adbfecf25c7856b20a2ccc024d2045d17d2acab9",
+  "checks": [
+    {
+      "name": "Unchanged original asset public/rfq-module/assets/language.js",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original asset public/rfq-module/assets/supplier-language.js",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original asset tools/embed-storage.js",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original asset sources/rfq-editor-source.zip",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field title",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field company",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field phone",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field email",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field expiry",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field reference",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field status",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field publication",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field delivery-location",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field delivery-terms",
+      "ok": true
+    },
+    {
+      "name": "Unchanged request rule filterRequests",
+      "ok": true
+    },
+    {
+      "name": "Unchanged request rule transitionRequest",
+      "ok": true
+    },
+    {
+      "name": "Unchanged request rule exportRecord",
+      "ok": true
+    },
+    {
+      "name": "Unchanged request rule moveRequest",
+      "ok": true
+    },
+    {
+      "name": "Original MCP/editor protected inventory unchanged",
+      "ok": true
+    },
+    {
+      "name": "Context script reproduced from source",
+      "ok": true
+    },
+    {
+      "name": "Original request save semantics unchanged",
+      "ok": true
+    }
+  ]
+}

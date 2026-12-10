@@ -1,0 +1,27 @@
+{
+  "check_id": "FUNC-01",
+  "classification": "confirmed",
+  "severity": "high",
+  "source": "Isolated browser_exec session rfq-full-review; UI8795, fresh browser without user account",
+  "steps": [
+    "Open request register",
+    "Select made-sa in platform filter",
+    "Click Simulate new request",
+    "Reload UI"
+  ],
+  "observed_before_reload": {
+    "created_id": "LOCAL-009",
+    "platform": "made-sa",
+    "reporting": null
+  },
+  "observed_after_reload": {
+    "stored_platform": "made-sa",
+    "read_error": "تعذر قراءة السجلات المحلية. لم نستبدل البيانات المخزنة. يمكنك متابعة بيانات التجربة أو إعادة ضبطها صراحة من الإعدادات.",
+    "displayed_fixture_count": 8
+  },
+  "cause": [
+    "src/features/rfq/index.tsx newDraft copies arbitrary platform filter into legacy enum",
+    "src/features/rfq/request-lifecycle.ts:21 permits only supply/build/industry"
+  ],
+  "ocr_rule": "Correctness / Boundary and Edge-Case Handling; validated persistence boundaries"
+}

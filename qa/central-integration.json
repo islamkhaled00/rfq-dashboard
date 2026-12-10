@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "scope": "Actual loopback MCP/owner API + synthetic isolated browser. No platform/LLM provider connection.",
+  "checks": [
+    {
+      "name": "Real MCP initialize, seven-tool discovery and four central draft submissions",
+      "ok": true
+    },
+    {
+      "name": "Four actual owner browser edit/approve/revoke/bin roundtrips",
+      "ok": true
+    }
+  ],
+  "browser_exit_code": 0,
+  "owned_service_stopped": true,
+  "private_test_state_removed": true
+}

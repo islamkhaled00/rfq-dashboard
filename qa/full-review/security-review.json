@@ -1,0 +1,161 @@
+{
+  "summary": {
+    "confirmed_security_vulnerabilities": {"critical": 0, "high": 0, "medium": 0, "low": 0},
+    "confirmed_data_integrity_findings": {"medium": 4},
+    "manual_review_items": 3,
+    "ar": "لم تثبت ثغرة أمنية قابلة للاستغلال ضمن النطاق المقروء. ثبتت أربع مشكلات سلامة/اتساق بيانات، وليست أربع ثغرات اختراق. هذا ليس تصريح أمان للإنتاج.",
+    "en": "No confirmed exploitable security vulnerability in the reviewed scope. Four confirmed data-integrity defects are reported separately from security vulnerabilities. Not production-security clearance."
+  },
+  "project": "E:/ux/ui/rfq-full-review",
+  "mode": "Read-only product review; only qa/full-review artifacts written. No app servers, dependency installs, product fixes, antivirus scans, private account/owner-data reads, or original-instance interaction.",
+  "baseline_context": "ZIP identity and baseline path were supplied by parent; this pass did not independently rehash the archive or claim original-instance runtime verification.",
+  "scope": {
+    "source_read": ["ai_bridge/server.py", "ai_bridge/store.py", "ai_bridge/__main__.py", "ai_bridge/requirements.txt", "src/features/rfq/index.tsx relevant persistence/workspace sections", "src/features/rfq/embedded-workspace.tsx", "src/features/rfq/request-lifecycle.ts", "src/features/rfq/collection-store.ts", "src/features/rfq/supplier-offer-lifecycle.ts", "src/features/rfq/offer-workspace.ts", "src/features/rfq/model.ts relevant fixture/export/transition sections", "src/features/rfq/ai-review.tsx preview/client sections", "src/features/rfq/reports/exports.ts", "src/features/rfq/reports/exports.test.ts", "public/rfq-module/assets/storage.js", "public/rfq-module/assets/api-storage.js", "public/rfq-module/assets/safe-markup.js", "public/rfq-module/assets/workspace-context.js", "public/rfq-module/assets/request-page.js", "public/rfq-module/assets/request-preview.js", "public/rfq-module/assets/editor.js save/restore and sink sections", "public/rfq-module/editor.html and preview.html script wiring"],
+    "executed": ["Read-only TypeScript transpilation/in-memory module probes against actual source", "Actual extracted moduleSaved callback in VM with state hooks mocked", "Actual storage readEntry precedence expression with mocked reads", "Real makeWorkbook ExcelJS XLSX creation and reopening in memory", "Redacted secret-pattern scan across distribution text and embedded sources ZIP", "Installed pnpm version discovery attempts; no usable matching executable"],
+    "runtime_limits": "No browser attack execution, HTTP requests, AI service startup, real SQLite session exercise, live permission/ACL inspection, cross-tab browser test, or whole test matrix. Source/probe evidence is not end-to-end UI evidence.",
+    "mock_boundaries": "Role, subscription, audience and legacy platform controls are intentionally simulated. No frontend production-auth claim is inferred. Bridge agent identity is one shared integration credential, not tenant/provider identity. No live publishing capability was found in the reviewed bridge tools."
+  },
+  "findings": [
+    {
+      "check_id": "DI-01",
+      "category": "data-integrity/persistence",
+      "label": "confirmed",
+      "confidence": "high",
+      "risk": "medium",
+      "title_ar": "مسارات تعديل الطلب تستطيع حفظ سجل لا يمكن تحميله لاحقًا",
+      "title_en": "Request mutations can persist records rejected on the next load",
+      "evidence": [
+        {"file": "src/features/rfq/request-lifecycle.ts", "lines": "38,47-51,64-70", "code": "activity: z.array(bilingual).max(2000); return schema.parse(JSON.parse(raw));", "meaning": "Reload enforces activity maximum and blocks writes/falls back to fixtures on invalid saved data."},
+        {"file": "src/features/rfq/model.ts", "lines": "273-279", "code": "activity: [...record.activity, message]", "meaning": "transitionRequest appends without validating the resulting candidate."},
+        {"file": "src/features/rfq/index.tsx", "lines": "350-368,565-597,598-615", "code": "localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(records))", "meaning": "General persistence bypasses parseStoredRecords; workflow changes, editor saves and draft creation use this path."}
+      ],
+      "verification": "security-probe-results.json DI-01: valid input with 2000 activity entries; actual transitionRequest returns ok=true and 2001 entries; actual parseStoredRecords rejects its serialized result. No localStorage or browser data mutated by the probe.",
+      "impact_ar": "بعد الوصول للحد، يبدو التعديل ناجحًا ويُكتب JSON غير قابل لإعادة التحميل؛ التحديث يعرض بيانات التجربة مع منع الكتابة، بينما تبقى البيانات الأصلية بحاجة للاسترداد. وينطبق النمط أيضًا على تجاوز حد عدد الطلبات.",
+      "fix_suggestion": "Route all canonical request mutations through the same validate-full-candidate -> persist -> publish-state helper used by collection/offer moves. Reject over-limit actions without changing state; offer explicit export/recovery rather than silently trimming history. Regression: 2000 activity entries, 500 records, quota failure, and reload roundtrip."
+    },
+    {
+      "check_id": "DI-02",
+      "category": "data-integrity/editor-cache",
+      "label": "confirmed",
+      "confidence": "high",
+      "risk": "medium",
+      "title_ar": "المسودة القديمة في IndexedDB تتغلب على السجل والبذرة الأحدث",
+      "title_en": "IndexedDB draft/cache precedence can reopen stale canonical content",
+      "evidence": [
+        {"file": "src/features/rfq/embedded-workspace.tsx", "lines": "49-55", "code": "if (context !== 'request' || !localStorage.getItem(key))", "meaning": "Existing request seed is never refreshed from a changed canonical record."},
+        {"file": "public/rfq-module/assets/storage.js", "lines": "25-29", "code": "readEntry:async id=>projection(await get('drafts',String(id)) || await get('entries',String(id)) || seed(String(id)))", "meaning": "An older draft wins over entries and the new seed; no revision comparison."},
+        {"file": "src/features/rfq/index.tsx", "lines": "573-591", "meaning": "Saving reopened stale title/html replaces canonical title/html and revokes simulated approval."}
+      ],
+      "verification": "security-probe-results.json DI-02 precedence probe executed the actual readEntry expression with stale draft/new seed; returned stale. Static seeding guard independently confirms no canonical refresh/version reconciliation.",
+      "impact_ar": "قد تختلف المعاينة عن السجل، وقد يعيد حفظ محتوى قديم الكتابة فوق تعديل أحدث. لا يلزم مهاجم؛ يكفي اختلاف النسختين المحليتين.",
+      "fix_suggestion": "Give canonical records and editor drafts revisions/updatedAt plus explicit dirty state. Reconcile before mounting; prompt to restore/discard a stale draft. Do not blindly refresh and destroy intentional drafts. Regression: canonical edit after cached draft, then reopen editor/preview and save."
+    },
+    {
+      "check_id": "DI-03",
+      "category": "data-integrity/bilingual-and-reporting",
+      "label": "confirmed",
+      "confidence": "high",
+      "risk": "medium",
+      "title_ar": "حفظ الطلب ينسخ العنوان إلى اللغتين ويترك الوصف المستخدم للتقارير قديمًا",
+      "title_en": "Request save overwrites both language titles while leaving report description stale",
+      "evidence": [
+        {"file": "src/features/rfq/index.tsx", "lines": "573-591", "code": "title: { ar: title, en: title }, html,", "meaning": "No selected-language mapping or description update on request save."},
+        {"file": "src/features/rfq/model.ts", "lines": "283-300", "code": "title: record.title.ar; html: record.html ?? ...record.description.ar", "meaning": "Request editor seed always uses Arabic title/body regardless of UI lang."},
+        {"file": "src/features/rfq/reports/exports.ts", "lines": "87,95-96,138", "meaning": "XLSX uses language-specific description, while PDF uses html via plainReportBody: exports can disagree after editor save."}
+      ],
+      "verification": "security-probe-results.json DI-03: actual moduleSaved callback extracted and transpiled; distinct English title is replaced by the passed replacement title and description remains unchanged. This is a request-path defect; offer path correctly uses selected language.",
+      "impact_ar": "ضياع ترجمة العنوان بعد الحفظ واختلاف ملخص Excel عن HTML/PDF؛ ليست ثغرة صلاحيات.",
+      "fix_suggestion": "Define request bilingual editing semantics explicitly. Carry selected content language through seed/save and update only that language; derive description consistently from sanitized content or explicitly distinguish summary from body in UI/exports. Keep offer targeting/language isolation intact."
+    },
+    {
+      "check_id": "DI-04",
+      "category": "data-integrity/workflow-projection",
+      "label": "confirmed",
+      "confidence": "high",
+      "risk": "medium",
+      "title_ar": "معاينة الطلب تحول المسودة/المغلق إلى منشور/نشط في الإسقاط المحلي",
+      "title_en": "Request preview projection discards canonical workflow status",
+      "evidence": [
+        {"file": "src/features/rfq/model.ts", "lines": "283-295", "code": "status: 'active', publication: 'publish'", "meaning": "exportRecord hardcodes a published/active projection for every workflow status."},
+        {"file": "public/rfq-module/assets/request-page.js", "lines": "68-72,130,157", "code": "const pending = f.publication === 'pending';", "meaning": "Rendered labels and quote-link visibility use projected fields, not canonical workflow status."}
+      ],
+      "verification": "security-probe-results.json DI-02 export projection probe: actual draft record exports publication=publish/status=active. Actual preview script wired in preview.html is request-page.js, not the unused UUID-only request-preview.js.",
+      "impact_ar": "مسودة ذات موعد مستقبلي تظهر كمنشورة محليًا، والطلب المغلق لا يحتفظ بإغلاقه إلا إذا انتهى الموعد؛ هذا تضليل لحالة المحاكاة وليس نشرًا حقيقيًا أو اختراق منصة.",
+      "fix_suggestion": "Map draft/pending/approved/published/closed intentionally to preview-only status labels and disable quote links unless appropriate. Preserve clear local-simulation labeling. Test all five workflow states with future expiry, including closed."
+    }
+  ],
+  "manual_review": [
+    {
+      "check_id": "DI-M01",
+      "label": "heuristic",
+      "confidence": "high for source pattern; browser scenario untested",
+      "risk": "medium",
+      "title_en": "Cross-tab lost updates",
+      "title_ar": "احتمال فقد التعديلات بين تبويبين",
+      "evidence": [{"file": "src/features/rfq/index.tsx", "lines": "350-368,397-413,415-427", "meaning": "Whole-array persistence from component state; reload is explicit. No storage-event/BroadcastChannel listener was found under src."}],
+      "fix_suggestion": "Parent should test two isolated tabs sharing this review origin only. Use revision conflict detection or single-writer ownership with transactional storage, not last-writer-wins whole-array replacement. Never test on protected original instances."
+    },
+    {
+      "check_id": "SEC-M01",
+      "label": "manual-review",
+      "confidence": "medium",
+      "risk": "low in current synthetic mode; higher if remote attachments are enabled",
+      "title_en": "Remote attachment URLs bypass shared URL allowlist",
+      "title_ar": "روابط المرفقات البعيدة لا تمر بقائمة بروتوكولات آمنة",
+      "evidence": [{"file": "public/rfq-module/assets/request-page.js", "lines": "66,132-140", "code": "item.href = file.url;", "meaning": "Named URL objects reach an anchor without safeLink/protocol validation."}, {"file": "public/rfq-module/assets/safe-markup.js", "lines": "6-8,31", "meaning": "Rich-text links do use HTTP(S)-only URL validation."}],
+      "exploitability_boundary": "No external untrusted attachment ingestion into current local synthetic storage was established. No confirmed current XSS exploit is claimed; target=_blank behavior was not browser-tested. The REST adapter is illustrative, not an implemented backend.",
+      "fix_suggestion": "Apply the shared HTTP(S) URL policy to remote attachments, reject invalid schemes, and use noopener noreferrer. Validate at future server ingestion too. Test javascript/data/file and credential-bearing URLs before enabling remote uploads."
+    },
+    {
+      "check_id": "SEC-M02",
+      "label": "manual-review",
+      "confidence": "medium",
+      "risk": "medium if private directory inherits broad local-user read access",
+      "title_en": "Windows owner-file and database ACL boundary is not established by POSIX mode calls",
+      "title_ar": "حدود صلاحيات ملفات خدمة المالك على Windows تحتاج تحقق ACL",
+      "evidence": [{"file": "ai_bridge/store.py", "lines": "94-100,145-153", "code": "mkdir(..., mode=0o700); file.chmod(0o600)", "meaning": "Owner bootstrap is plaintext in owner-access.html outside the project. No Windows-specific DACL enforcement appears in source."}],
+      "exploitability_boundary": "No private directory or actual ACL was accessed. This is a deployment verification gap, not a claim that another user can currently read the owner token.",
+      "fix_suggestion": "Document and enforce an owner-only Windows DACL for data directory, bootstrap and SQLite/WAL files; inspect in a separately authorized deployment test. Keep outside public project roots; do not log bootstrap URLs."
+    }
+  ],
+  "positive_checks": [
+    {"check_id": "SEC-MESSAGE", "label": "confirmed-source", "result": "Same-origin plus exact iframe contentWindow/source and record IDs are checked (embedded-workspace.tsx:69-83). Offer ACK additionally correlates token, parent source, origin and ID (workspace-context.js:5-10). Offer saves sanitize host-side, require explicit ACK, validate the full canonical candidate and persist before visible state (embedded-workspace.tsx:85-130; index.tsx:397-413,541-563). No wildcard postMessage target found in reviewed RFQ flow."},
+    {"check_id": "DI-OFFER", "label": "confirmed-source", "result": "Target combines requestId, offerId and index (supplier-offer-lifecycle.ts:18-26). Selected language is merged without overwriting the other language (offer-workspace.ts:85-108). Parent request fields are not overwritten by offer save."},
+    {"check_id": "DI-COLLECTION", "label": "confirmed-source", "result": "Collection move validates complete candidate and writes storage before returning success (collection-store.ts:26-36). Canonical parse failure preserves stored data and disables persistence (request-lifecycle.ts:64-70). Collection state remains separate from workflow state."},
+    {"check_id": "SEC-HTML", "label": "confirmed-source", "result": "Allowlisted rebuild from inert template; namespace checks discard SVG/MathML/script/style/iframe, no copied event attributes, raster data-only images, bounded styles and HTTP(S) links (safe-markup.js:1-48). Active editor restore and actual preview use cleanMarkup (editor.js:262-272; request-page.js:71). No browser sanitizer-fuzzing claim."},
+    {"check_id": "SEC-EXPORT", "label": "confirmed-probe", "result": "Actual makeWorkbook generated/reopened XLSX: formula-looking '=SUM(1,2)' is string type 3, formula null. Not flagged as CSV injection. Output was memory-only; details in security-probe-results.json."},
+    {"check_id": "SEC-BRIDGE", "label": "confirmed-source", "result": "Loopback bind; strict Host/Origin; duplicate security-header rejection; bearer key required for MCP; separate expiring HttpOnly SameSite=Strict owner cookie; Origin plus X-RFQ-Review required for writes; 256KiB body cap; no-store/referrer-policy headers (server.py:74-80,104-184; __main__.py:17-22). MCP can only list/get/submit/update proposals, not approve/publish (server.py:25-45)."},
+    {"check_id": "SEC-STORE", "label": "confirmed-source", "result": "Random tokens with stored SHA256 digests and constant-time comparison; single-use 15-minute bootstrap; 12-hour owner session; strict payload model; parameterized SQL; BEGIN IMMEDIATE plus revision check prevents conflicting decision/update commits; escaped HTML rendering (store.py:26-90,106-164,197-233). No runtime authentication/CSRF penetration test performed."},
+    {"check_id": "DI-TRANSIENT", "label": "confirmed-source", "result": "Report demo documents use VIEW-UUID transient context and update session callback/context, not canonical request array (index.tsx:502-539). Scratch cleanup exists (embedded-workspace.tsx:151-194)."}
+  ],
+  "secrets_scan": {
+    "label": "heuristic with triage",
+    "artifact": "qa/full-review/secrets-scan.json",
+    "text_files_scanned": 519,
+    "scope": "Product distribution including dist/public, project configuration, and sources/rfq-editor-source.zip members; excluded node_modules, .git, qa, __pycache__; binary assets not text scanned.",
+    "patterns": "Provider token/private-key/credential-bearing database URL/literal secret-name assignments. Secret values never included in logs or artifacts.",
+    "raw_pattern_matches": 5,
+    "confirmed_exposed_secrets": 0,
+    "triage": "Four literal matches are in users-action-dialog.test.tsx test inputs; auth-store.ts:4 is ACCESS_TOKEN cookie-name constant, not an authentication credential. No provider token, private key or credential-bearing database URL matched.",
+    "limitations": "Pattern scan is not entropy-complete secret detection, git-history review, binary steganography detection, credential validity testing or malware analysis. Does not prove absence of all secrets."
+  },
+  "dependency_audit": {
+    "status": "historical/unverified-current",
+    "expected_pnpm": "12.23.0",
+    "installed_tool_result": "pnpm.CMD and installed npm pnpm.cjs both fail at version discovery because configured pnpm 12.23.0 launcher target is missing/broken. No audit command could run using a verified matching executable; no npx/corepack bootstrap/install attempted.",
+    "evidence_files": ["qa/full-review/dependency-audit-tool.json", "qa/full-review/dependency-audit-status.json"],
+    "historical_counts_from_parent_only": {"moderate": 5, "high": 6, "critical": 0},
+    "current_advisory_ids": null,
+    "current_affected_package_count": null,
+    "exploitability": "Not inferred from historical severity counts. Python requirements also not advisory-audited; starlette/uvicorn are not pinned in requirements.txt."
+  },
+  "remaining_gaps": [
+    "Parent functional review/retest and browser demonstrations of reported consistency defects.",
+    "HTTP auth/CSRF/origin/duplicate-header tests against a separately authorized isolated bridge, plus installed MCP SDK transport behavior.",
+    "Browser sanitizer fuzzing, attachment URL behavior, cross-tab race confirmation and IndexedDB failure/abort lifecycle.",
+    "Current JS/Python advisory retrieval after toolchain repair under separate approval; no dependency changes requested here.",
+    "Source/dist rebuild correspondence not verified in this pass; findings refer to isolated source/public assets, not a production deployment.",
+    "No guarantee of production safety, absence of malware, actual owner-file privacy, platform connectivity, real auth, email or subscription enforcement."
+  ],
+  "review_only_notice": "Review recommendations before applying. No product code changed. Only qa/full-review report/probe artifacts were created."
+}

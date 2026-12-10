@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "fixture": false,
+  "checks": [
+    {
+      "name": "advanced tools ready after startup",
+      "pass": true
+    },
+    {
+      "name": "selection survives strike and superscript toolbar operations",
+      "pass": true
+    },
+    {
+      "name": "block format, alignment and explicit direction",
+      "pass": true
+    },
+    {
+      "name": "Ctrl K inserts safe link without losing selected text",
+      "pass": true
+    },
+    {
+      "name": "table counts and direct DOM undo redo",
+      "pass": true
+    },
+    {
+      "name": "merge right and split restore table grid",
+      "pass": true
+    },
+    {
+      "name": "raster insertion alt dimensions and budget-safe compression",
+      "pass": true
+    },
+    {
+      "name": "save reload and preview retain formatting",
+      "pass": true
+    },
+    {
+      "name": "sanitizer security and safe-format positive controls",
+      "pass": true
+    },
+    {
+      "name": "area-only focus and Escape return",
+      "pass": true
+    },
+    {
+      "name": "desktop menu items stay inside viewport and escape card clipping",
+      "pass": true
+    },
+    {
+      "name": "mobile menus keyboard and no horizontal overflow",
+      "pass": true
+    },
+    {
+      "name": "contextual table menu disabled outside cells",
+      "pass": true
+    },
+    {
+      "name": "cell header alignment and table caption width border",
+      "pass": true
+    },
+    {
+      "name": "columns merge down split and table deletion undo",
+      "pass": true
+    },
+    {
+      "name": "link editing and removal",
+      "pass": true
+    },
+    {
+      "name": "image editing alt and bounded dimensions",
+      "pass": true
+    },
+    {
+      "name": "normal typing participates in keyboard undo redo",
+      "pass": true
+    },
+    {
+      "name": "sup sub inline code preformatted and horizontal rule",
+      "pass": true
+    },
+    {
+      "name": "combined rectangular merge and split restores full grid",
+      "pass": true
+    },
+    {
+      "name": "source roundtrip and preview preserve safe styles and complete rich content",
+      "pass": true
+    },
+    {
+      "name": "image over remaining budget is explicitly rejected without corrupting content",
+      "pass": true
+    },
+    {
+      "name": "list nesting paragraph indentation RTL and alignment controls",
+      "pass": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}

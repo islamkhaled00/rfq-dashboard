@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "preview": "http://127.0.0.1:8788/rfq",
+  "backup": "E:\\ux\\ui\\rfq-unified-before-v12-dist",
+  "copied_files": 129,
+  "http_readback": [
+    "index.html",
+    "rfq-module/assets/editor.js",
+    "rfq-module/assets/workspace-context.js",
+    "rfq-module/assets/safe-markup.js"
+  ],
+  "source": "E:/ux/ui/rfq-reports-admin",
+  "extra_old_assets_retained": true
+}

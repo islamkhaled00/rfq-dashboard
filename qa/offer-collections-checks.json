@@ -1,0 +1,70 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Archive/restore remain local and survive reload ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Delete cancellation and recoverable confirmation preserve parent ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot restore deleted offers or delete active offers ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer lifecycle retains original request data and unrelated offers ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Archive/restore remain local and survive reload en 1440",
+      "ok": true
+    },
+    {
+      "name": "Delete cancellation and recoverable confirmation preserve parent en 1440",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot restore deleted offers or delete active offers en 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer lifecycle retains original request data and unrelated offers en 1440",
+      "ok": true
+    },
+    {
+      "name": "Archive/restore remain local and survive reload ar 390",
+      "ok": true
+    },
+    {
+      "name": "Delete cancellation and recoverable confirmation preserve parent ar 390",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot restore deleted offers or delete active offers ar 390",
+      "ok": true
+    },
+    {
+      "name": "Offer lifecycle retains original request data and unrelated offers ar 390",
+      "ok": true
+    },
+    {
+      "name": "Archive/restore remain local and survive reload en 390",
+      "ok": true
+    },
+    {
+      "name": "Delete cancellation and recoverable confirmation preserve parent en 390",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot restore deleted offers or delete active offers en 390",
+      "ok": true
+    },
+    {
+      "name": "Offer lifecycle retains original request data and unrelated offers en 390",
+      "ok": true
+    }
+  ],
+  "errors": []
+}

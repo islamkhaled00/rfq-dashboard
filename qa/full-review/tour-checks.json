@@ -1,0 +1,1258 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Screen overview ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen requests ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen offers ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen reports ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen platforms ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen approvals ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen archive ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen deleted ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen sends ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen settings ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen ai ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen workspace ar light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen overview ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen requests ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen offers ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen reports ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen platforms ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen approvals ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen archive ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen deleted ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen sends ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen settings ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen ai ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen workspace ar dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen overview en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen requests en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen offers en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen reports en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen platforms en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen approvals en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen archive en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen deleted en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen sends en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen settings en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen ai en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen workspace en light 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen overview en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen requests en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen offers en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen reports en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen platforms en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen approvals en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen archive en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen deleted en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen sends en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen settings en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen ai en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen workspace en dark 1440",
+      "ok": true
+    },
+    {
+      "name": "Screen overview ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen requests ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen offers ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen reports ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen platforms ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen approvals ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen archive ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen deleted ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen sends ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen settings ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen ai ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen workspace ar light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen overview ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen requests ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen offers ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen reports ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen platforms ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen approvals ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen archive ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen deleted ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen sends ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen settings ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen ai ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen workspace ar dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen overview en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen requests en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen offers en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen reports en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen platforms en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen approvals en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen archive en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen deleted en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen sends en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen settings en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen ai en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen workspace en light 390",
+      "ok": true
+    },
+    {
+      "name": "Screen overview en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen requests en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen offers en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen reports en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen platforms en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen approvals en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen archive en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen deleted en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen sends en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen settings en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen ai en dark 390",
+      "ok": true
+    },
+    {
+      "name": "Screen workspace en dark 390",
+      "ok": true
+    }
+  ],
+  "inventory": [
+    {
+      "screen": "overview",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "كل طلب، في مكانه الصحيح.",
+      "interactive": 44,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "requests",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "طلبات عروض الأسعار",
+      "interactive": 45,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "offers",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "عروض الموردين",
+      "interactive": 31,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "الإحصائيات والتقارير",
+      "interactive": 15,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "platforms",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "المنصات",
+      "interactive": 14,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "approvals",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "الاعتمادات",
+      "interactive": 10,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "archive",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "الأرشيف",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "deleted",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "المحذوفات",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "sends",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "سجل الإرسال المحلي",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "settings",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "الإعدادات",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "ai",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "الذكاء الاصطناعي / MCP",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "workspace",
+      "lang": "ar",
+      "theme": "light",
+      "width": 1440,
+      "title": "توريد مضخات مياه صناعية",
+      "interactive": 7,
+      "evidence": "iframe original editor ready"
+    },
+    {
+      "screen": "overview",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "كل طلب، في مكانه الصحيح.",
+      "interactive": 44,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "requests",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "طلبات عروض الأسعار",
+      "interactive": 45,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "offers",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "عروض الموردين",
+      "interactive": 31,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "الإحصائيات والتقارير",
+      "interactive": 15,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "platforms",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "المنصات",
+      "interactive": 14,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "approvals",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "الاعتمادات",
+      "interactive": 10,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "archive",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "الأرشيف",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "deleted",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "المحذوفات",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "sends",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "سجل الإرسال المحلي",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "settings",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "الإعدادات",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "ai",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "الذكاء الاصطناعي / MCP",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "workspace",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 1440,
+      "title": "توريد مضخات مياه صناعية",
+      "interactive": 7,
+      "evidence": "iframe original editor ready"
+    },
+    {
+      "screen": "overview",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Every request, in the right place.",
+      "interactive": 44,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "requests",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Requests",
+      "interactive": 45,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "offers",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Supplier offers",
+      "interactive": 31,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "reports",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Statistics & reports",
+      "interactive": 15,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "platforms",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Platforms",
+      "interactive": 14,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "approvals",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Approvals",
+      "interactive": 10,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "archive",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Archive",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "deleted",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Recycle bin",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "sends",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Local send log",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "settings",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Settings",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "ai",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "AI / MCP",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "workspace",
+      "lang": "en",
+      "theme": "light",
+      "width": 1440,
+      "title": "Industrial water pumps",
+      "interactive": 7,
+      "evidence": "iframe original editor ready"
+    },
+    {
+      "screen": "overview",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Every request, in the right place.",
+      "interactive": 44,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "requests",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Requests",
+      "interactive": 45,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "offers",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Supplier offers",
+      "interactive": 31,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "reports",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Statistics & reports",
+      "interactive": 15,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "platforms",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Platforms",
+      "interactive": 14,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "approvals",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Approvals",
+      "interactive": 10,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "archive",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Archive",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "deleted",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Recycle bin",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "sends",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Local send log",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "settings",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Settings",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "ai",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "AI / MCP",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "workspace",
+      "lang": "en",
+      "theme": "dark",
+      "width": 1440,
+      "title": "Industrial water pumps",
+      "interactive": 7,
+      "evidence": "iframe original editor ready"
+    },
+    {
+      "screen": "overview",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "كل طلب، في مكانه الصحيح.",
+      "interactive": 44,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "requests",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "طلبات عروض الأسعار",
+      "interactive": 45,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "offers",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "عروض الموردين",
+      "interactive": 31,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "الإحصائيات والتقارير",
+      "interactive": 15,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "platforms",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "المنصات",
+      "interactive": 14,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "approvals",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "الاعتمادات",
+      "interactive": 10,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "archive",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "الأرشيف",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "deleted",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "المحذوفات",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "sends",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "سجل الإرسال المحلي",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "settings",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "الإعدادات",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "ai",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "الذكاء الاصطناعي / MCP",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "workspace",
+      "lang": "ar",
+      "theme": "light",
+      "width": 390,
+      "title": "توريد مضخات مياه صناعية",
+      "interactive": 7,
+      "evidence": "iframe original editor ready"
+    },
+    {
+      "screen": "overview",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "كل طلب، في مكانه الصحيح.",
+      "interactive": 44,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "requests",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "طلبات عروض الأسعار",
+      "interactive": 45,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "offers",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "عروض الموردين",
+      "interactive": 31,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "الإحصائيات والتقارير",
+      "interactive": 15,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "platforms",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "المنصات",
+      "interactive": 14,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "approvals",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "الاعتمادات",
+      "interactive": 10,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "archive",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "الأرشيف",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "deleted",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "المحذوفات",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "sends",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "سجل الإرسال المحلي",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "settings",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "الإعدادات",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "ai",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "الذكاء الاصطناعي / MCP",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "workspace",
+      "lang": "ar",
+      "theme": "dark",
+      "width": 390,
+      "title": "توريد مضخات مياه صناعية",
+      "interactive": 7,
+      "evidence": "iframe original editor ready"
+    },
+    {
+      "screen": "overview",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Every request, in the right place.",
+      "interactive": 44,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "requests",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Requests",
+      "interactive": 45,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "offers",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Supplier offers",
+      "interactive": 31,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "reports",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Statistics & reports",
+      "interactive": 15,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "platforms",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Platforms",
+      "interactive": 14,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "approvals",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Approvals",
+      "interactive": 10,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "archive",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Archive",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "deleted",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Recycle bin",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "sends",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Local send log",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "settings",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Settings",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "ai",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "AI / MCP",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "workspace",
+      "lang": "en",
+      "theme": "light",
+      "width": 390,
+      "title": "Industrial water pumps",
+      "interactive": 7,
+      "evidence": "iframe original editor ready"
+    },
+    {
+      "screen": "overview",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Every request, in the right place.",
+      "interactive": 44,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "requests",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Requests",
+      "interactive": 45,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "offers",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Supplier offers",
+      "interactive": 31,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "reports",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Statistics & reports",
+      "interactive": 15,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "platforms",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Platforms",
+      "interactive": 14,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "approvals",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Approvals",
+      "interactive": 10,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "archive",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Archive",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "deleted",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Recycle bin",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "sends",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Local send log",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "settings",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Settings",
+      "interactive": 4,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "ai",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "AI / MCP",
+      "interactive": 2,
+      "evidence": "Visible main content and navigation, no viewport overflow"
+    },
+    {
+      "screen": "workspace",
+      "lang": "en",
+      "theme": "dark",
+      "width": 390,
+      "title": "Industrial water pumps",
+      "interactive": 7,
+      "evidence": "iframe original editor ready"
+    }
+  ],
+  "errors": [],
+  "error": null,
+  "scope": "12 RFQ screens × two UI languages × two themes × two viewport widths; isolated fixtures. Page coverage, not every arbitrary input or production integration."
+}

@@ -1,0 +1,6 @@
+{
+  "ok": false,
+  "checks": [],
+  "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\nundefined !== '2'\n\n    at file:///E:/ux/ui/rfq-shadcn-admin/tools/check-richtext-safety.mjs:23:79\n    at check (file:///E:/ux/ui/rfq-shadcn-admin/tools/check-richtext-safety.mjs:22:26)\n    at file:///E:/ux/ui/rfq-shadcn-admin/tools/check-richtext-safety.mjs:23:2",
+  "errors": []
+}

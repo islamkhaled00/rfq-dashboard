@@ -1,0 +1,2398 @@
+{
+  "schema_version": "1",
+  "mode": "workspace",
+  "repository": "E:/ux/ui/rfq-full-review",
+  "background": "Full RFQ Desk local-prototype correctness, data integrity and security audit. Report each finding against an exact file/line and observed source or test; do not mistake mock platform/auth controls for live integration.",
+  "total_files": 386,
+  "reviewable_count": 319,
+  "excluded_count": 67,
+  "total_insertions": 45245,
+  "total_deletions": 0,
+  "reviewable_files": [
+    {
+      "path": ".gitignore",
+      "status": "added",
+      "insertions": 8,
+      "deletions": 0
+    },
+    {
+      "path": ".prettierignore",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0
+    },
+    {
+      "path": ".prettierrc",
+      "status": "added",
+      "insertions": 51,
+      "deletions": 0
+    },
+    {
+      "path": "LICENSE",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0
+    },
+    {
+      "path": "ai_bridge/__init__.py",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0
+    },
+    {
+      "path": "ai_bridge/__main__.py",
+      "status": "added",
+      "insertions": 26,
+      "deletions": 0
+    },
+    {
+      "path": "ai_bridge/check_backend.py",
+      "status": "added",
+      "insertions": 63,
+      "deletions": 0
+    },
+    {
+      "path": "ai_bridge/server.py",
+      "status": "added",
+      "insertions": 186,
+      "deletions": 0
+    },
+    {
+      "path": "ai_bridge/store.py",
+      "status": "added",
+      "insertions": 234,
+      "deletions": 0
+    },
+    {
+      "path": "components.json",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0
+    },
+    {
+      "path": "cz.yaml",
+      "status": "added",
+      "insertions": 7,
+      "deletions": 0
+    },
+    {
+      "path": "docs/TESTED-RUNTIME.json",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0
+    },
+    {
+      "path": "embed-source-manifest.json",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "eslint.config.js",
+      "status": "added",
+      "insertions": 59,
+      "deletions": 0
+    },
+    {
+      "path": "index.html",
+      "status": "added",
+      "insertions": 75,
+      "deletions": 0
+    },
+    {
+      "path": "knip.config.ts",
+      "status": "added",
+      "insertions": 11,
+      "deletions": 0
+    },
+    {
+      "path": "package.json",
+      "status": "added",
+      "insertions": 97,
+      "deletions": 0
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/api-storage.js",
+      "status": "added",
+      "insertions": 55,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/editor-tools.css",
+      "status": "added",
+      "insertions": 45,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/editor.js",
+      "status": "added",
+      "insertions": 567,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/host-theme.js",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/language.js",
+      "status": "added",
+      "insertions": 95,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/preview-utilities.css",
+      "status": "added",
+      "insertions": 1075,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/request-page.js",
+      "status": "added",
+      "insertions": 186,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/request-preview.js",
+      "status": "added",
+      "insertions": 81,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/safe-markup.js",
+      "status": "added",
+      "insertions": 50,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/storage.js",
+      "status": "added",
+      "insertions": 39,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/supplier-language.js",
+      "status": "added",
+      "insertions": 217,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/supplier.js",
+      "status": "added",
+      "insertions": 75,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/theme.css",
+      "status": "added",
+      "insertions": 55,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/theme.js",
+      "status": "added",
+      "insertions": 39,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/unified.css",
+      "status": "added",
+      "insertions": 59,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/assets/workspace-context.js",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/editor.html",
+      "status": "added",
+      "insertions": 965,
+      "deletions": 0
+    },
+    {
+      "path": "public/rfq-module/preview.html",
+      "status": "added",
+      "insertions": 390,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-discord.tsx",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-docker.tsx",
+      "status": "added",
+      "insertions": 33,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-facebook.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-figma.tsx",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-github.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-gitlab.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-gmail.tsx",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-medium.tsx",
+      "status": "added",
+      "insertions": 30,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-notion.tsx",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-skype.tsx",
+      "status": "added",
+      "insertions": 26,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-slack.tsx",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-stripe.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-telegram.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-trello.tsx",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-whatsapp.tsx",
+      "status": "added",
+      "insertions": 26,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/icon-zoom.tsx",
+      "status": "added",
+      "insertions": 26,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/brand-icons/index.ts",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-dir.tsx",
+      "status": "added",
+      "insertions": 110,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-layout-compact.tsx",
+      "status": "added",
+      "insertions": 131,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-layout-default.tsx",
+      "status": "added",
+      "insertions": 124,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-layout-full.tsx",
+      "status": "added",
+      "insertions": 100,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-sidebar-floating.tsx",
+      "status": "added",
+      "insertions": 82,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-sidebar-inset.tsx",
+      "status": "added",
+      "insertions": 58,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-sidebar-sidebar.tsx",
+      "status": "added",
+      "insertions": 53,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-theme-dark.tsx",
+      "status": "added",
+      "insertions": 79,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-theme-light.tsx",
+      "status": "added",
+      "insertions": 78,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/custom/icon-theme-system.tsx",
+      "status": "added",
+      "insertions": 116,
+      "deletions": 0
+    },
+    {
+      "path": "src/assets/logo.tsx",
+      "status": "added",
+      "insertions": 24,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/coming-soon.tsx",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/command-menu.tsx",
+      "status": "added",
+      "insertions": 91,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/config-drawer.tsx",
+      "status": "added",
+      "insertions": 362,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/confirm-dialog.tsx",
+      "status": "added",
+      "insertions": 72,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/data-table/bulk-actions.tsx",
+      "status": "added",
+      "insertions": 213,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/data-table/column-header.tsx",
+      "status": "added",
+      "insertions": 74,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/data-table/faceted-filter.tsx",
+      "status": "added",
+      "insertions": 146,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/data-table/index.ts",
+      "status": "added",
+      "insertions": 4,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/data-table/pagination.tsx",
+      "status": "added",
+      "insertions": 130,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/data-table/toolbar.tsx",
+      "status": "added",
+      "insertions": 85,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/data-table/view-options.tsx",
+      "status": "added",
+      "insertions": 56,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/date-picker.tsx",
+      "status": "added",
+      "insertions": 51,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/app-sidebar.tsx",
+      "status": "added",
+      "insertions": 39,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/app-title.tsx",
+      "status": "added",
+      "insertions": 64,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/authenticated-layout.tsx",
+      "status": "added",
+      "insertions": 42,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/data/sidebar-data.ts",
+      "status": "added",
+      "insertions": 186,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/header.tsx",
+      "status": "added",
+      "insertions": 50,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/main.tsx",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/nav-group.tsx",
+      "status": "added",
+      "insertions": 185,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/nav-user.tsx",
+      "status": "added",
+      "insertions": 124,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/sidebar-sponsors.tsx",
+      "status": "added",
+      "insertions": 39,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/team-switcher.tsx",
+      "status": "added",
+      "insertions": 86,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/top-nav.tsx",
+      "status": "added",
+      "insertions": 70,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/layout/types.ts",
+      "status": "added",
+      "insertions": 44,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/long-text.tsx",
+      "status": "added",
+      "insertions": 84,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/navigation-progress.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/password-input.tsx",
+      "status": "added",
+      "insertions": 45,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/profile-dropdown.tsx",
+      "status": "added",
+      "insertions": 75,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/search.tsx",
+      "status": "added",
+      "insertions": 34,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/select-dropdown.tsx",
+      "status": "added",
+      "insertions": 62,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/sign-out-dialog.tsx",
+      "status": "added",
+      "insertions": 38,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/skip-to-main.tsx",
+      "status": "added",
+      "insertions": 10,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/theme-switch.tsx",
+      "status": "added",
+      "insertions": 58,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/alert-dialog.tsx",
+      "status": "added",
+      "insertions": 154,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/alert.tsx",
+      "status": "added",
+      "insertions": 65,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/avatar.tsx",
+      "status": "added",
+      "insertions": 50,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/badge.tsx",
+      "status": "added",
+      "insertions": 45,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/button.tsx",
+      "status": "added",
+      "insertions": 58,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/calendar.tsx",
+      "status": "added",
+      "insertions": 210,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/card.tsx",
+      "status": "added",
+      "insertions": 91,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/checkbox.tsx",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/collapsible.tsx",
+      "status": "added",
+      "insertions": 31,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/command.tsx",
+      "status": "added",
+      "insertions": 181,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/dialog.tsx",
+      "status": "added",
+      "insertions": 142,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/dropdown-menu.tsx",
+      "status": "added",
+      "insertions": 254,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/form.tsx",
+      "status": "added",
+      "insertions": 164,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/input-otp.tsx",
+      "status": "added",
+      "insertions": 74,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/input.tsx",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/label.tsx",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/popover.tsx",
+      "status": "added",
+      "insertions": 45,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/radio-group.tsx",
+      "status": "added",
+      "insertions": 42,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/scroll-area.tsx",
+      "status": "added",
+      "insertions": 65,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/select.tsx",
+      "status": "added",
+      "insertions": 182,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/separator.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/sheet.tsx",
+      "status": "added",
+      "insertions": 136,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/sidebar.tsx",
+      "status": "added",
+      "insertions": 728,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/skeleton.tsx",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/sonner.tsx",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/switch.tsx",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/table.tsx",
+      "status": "added",
+      "insertions": 113,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/tabs.tsx",
+      "status": "added",
+      "insertions": 63,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/textarea.tsx",
+      "status": "added",
+      "insertions": 17,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/ui/tooltip.tsx",
+      "status": "added",
+      "insertions": 60,
+      "deletions": 0
+    },
+    {
+      "path": "src/config/fonts.ts",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0
+    },
+    {
+      "path": "src/context/direction-provider.tsx",
+      "status": "added",
+      "insertions": 61,
+      "deletions": 0
+    },
+    {
+      "path": "src/context/font-provider.tsx",
+      "status": "added",
+      "insertions": 58,
+      "deletions": 0
+    },
+    {
+      "path": "src/context/layout-provider.tsx",
+      "status": "added",
+      "insertions": 85,
+      "deletions": 0
+    },
+    {
+      "path": "src/context/search-provider.tsx",
+      "status": "added",
+      "insertions": 46,
+      "deletions": 0
+    },
+    {
+      "path": "src/context/theme-provider.tsx",
+      "status": "added",
+      "insertions": 110,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/apps/data/apps.tsx",
+      "status": "added",
+      "insertions": 110,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/apps/index.tsx",
+      "status": "added",
+      "insertions": 177,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/auth-layout.tsx",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/forgot-password/components/forgot-password-form.tsx",
+      "status": "added",
+      "insertions": 80,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/forgot-password/index.tsx",
+      "status": "added",
+      "insertions": 44,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/otp/components/otp-form.tsx",
+      "status": "added",
+      "insertions": 100,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/otp/index.tsx",
+      "status": "added",
+      "insertions": 44,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/sign-in/components/user-auth-form.tsx",
+      "status": "added",
+      "insertions": 150,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/sign-in/index.tsx",
+      "status": "added",
+      "insertions": 58,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/sign-in/sign-in-2.tsx",
+      "status": "added",
+      "insertions": 77,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/sign-up/components/sign-up-form.tsx",
+      "status": "added",
+      "insertions": 149,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/auth/sign-up/index.tsx",
+      "status": "added",
+      "insertions": 57,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/chats/components/new-chat.tsx",
+      "status": "added",
+      "insertions": 127,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/chats/data/chat-types.ts",
+      "status": "added",
+      "insertions": 4,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/chats/data/convo.json",
+      "status": "added",
+      "insertions": 309,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/chats/index.tsx",
+      "status": "added",
+      "insertions": 351,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/dashboard/components/analytics-chart.tsx",
+      "status": "added",
+      "insertions": 77,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/dashboard/components/analytics.tsx",
+      "status": "added",
+      "insertions": 189,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/dashboard/components/overview.tsx",
+      "status": "added",
+      "insertions": 82,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/dashboard/components/recent-sales.tsx",
+      "status": "added",
+      "insertions": 83,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/dashboard/index.tsx",
+      "status": "added",
+      "insertions": 218,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/errors/forbidden.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/errors/general-error.tsx",
+      "status": "added",
+      "insertions": 36,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/errors/maintenance-error.tsx",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/errors/not-found-error.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/errors/unauthorized-error.tsx",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/ai-review.css",
+      "status": "added",
+      "insertions": 114,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/ai-review.tsx",
+      "status": "added",
+      "insertions": 834,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/collection-store.ts",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/editor-focus.css",
+      "status": "added",
+      "insertions": 169,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/embedded-workspace.tsx",
+      "status": "added",
+      "insertions": 299,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/icon-action.tsx",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/index.tsx",
+      "status": "added",
+      "insertions": 1997,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/model.ts",
+      "status": "added",
+      "insertions": 303,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/offer-workspace.ts",
+      "status": "added",
+      "insertions": 113,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/platform-directory-data.ts",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/platform-directory.css",
+      "status": "added",
+      "insertions": 91,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/platform-directory.tsx",
+      "status": "added",
+      "insertions": 115,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/register-query.ts",
+      "status": "added",
+      "insertions": 83,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/reports/demo.ts",
+      "status": "added",
+      "insertions": 55,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/reports/exports.ts",
+      "status": "added",
+      "insertions": 240,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/reports/index.tsx",
+      "status": "added",
+      "insertions": 712,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/reports/metadata.ts",
+      "status": "added",
+      "insertions": 35,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/reports/query.ts",
+      "status": "added",
+      "insertions": 220,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/reports/reports.css",
+      "status": "added",
+      "insertions": 375,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/request-actions.css",
+      "status": "added",
+      "insertions": 184,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/request-lifecycle.ts",
+      "status": "added",
+      "insertions": 141,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/request-row-actions.tsx",
+      "status": "added",
+      "insertions": 92,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/rfq.css",
+      "status": "added",
+      "insertions": 1450,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/supplier-offer-lifecycle.ts",
+      "status": "added",
+      "insertions": 161,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/supplier-offers.tsx",
+      "status": "added",
+      "insertions": 307,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/sync-status.tsx",
+      "status": "added",
+      "insertions": 84,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/rfq/vitest.config.ts",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/account/account-form.tsx",
+      "status": "added",
+      "insertions": 173,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/account/index.tsx",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/appearance/appearance-form.tsx",
+      "status": "added",
+      "insertions": 162,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/appearance/index.tsx",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/components/content-section.tsx",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/components/sidebar-nav.tsx",
+      "status": "added",
+      "insertions": 84,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/display/display-form.tsx",
+      "status": "added",
+      "insertions": 121,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/display/index.tsx",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/index.tsx",
+      "status": "added",
+      "insertions": 72,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/notifications/index.tsx",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/notifications/notifications-form.tsx",
+      "status": "added",
+      "insertions": 220,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/profile/index.tsx",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/settings/profile/profile-form.tsx",
+      "status": "added",
+      "insertions": 177,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/data-table-bulk-actions.tsx",
+      "status": "added",
+      "insertions": 193,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/data-table-row-actions.tsx",
+      "status": "added",
+      "insertions": 83,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/tasks-columns.tsx",
+      "status": "added",
+      "insertions": 123,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/tasks-dialogs.tsx",
+      "status": "added",
+      "insertions": 72,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/tasks-import-dialog.tsx",
+      "status": "added",
+      "insertions": 115,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/tasks-multi-delete-dialog.tsx",
+      "status": "added",
+      "insertions": 103,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/tasks-mutate-drawer.tsx",
+      "status": "added",
+      "insertions": 212,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/tasks-primary-buttons.tsx",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/tasks-provider.tsx",
+      "status": "added",
+      "insertions": 36,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/components/tasks-table.tsx",
+      "status": "added",
+      "insertions": 197,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/data/data.tsx",
+      "status": "added",
+      "insertions": 77,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/data/schema.ts",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/data/tasks.ts",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/tasks/index.tsx",
+      "status": "added",
+      "insertions": 39,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/data-table-bulk-actions.tsx",
+      "status": "added",
+      "insertions": 139,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/data-table-row-actions.tsx",
+      "status": "added",
+      "insertions": 63,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-action-dialog.tsx",
+      "status": "added",
+      "insertions": 326,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-columns.tsx",
+      "status": "added",
+      "insertions": 138,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-delete-dialog.tsx",
+      "status": "added",
+      "insertions": 89,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-dialogs.tsx",
+      "status": "added",
+      "insertions": 51,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-invite-dialog.tsx",
+      "status": "added",
+      "insertions": 150,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-multi-delete-dialog.tsx",
+      "status": "added",
+      "insertions": 103,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-primary-buttons.tsx",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-provider.tsx",
+      "status": "added",
+      "insertions": 36,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/components/users-table.tsx",
+      "status": "added",
+      "insertions": 194,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/data/data.ts",
+      "status": "added",
+      "insertions": 35,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/data/schema.ts",
+      "status": "added",
+      "insertions": 30,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/data/users.ts",
+      "status": "added",
+      "insertions": 33,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/users/index.tsx",
+      "status": "added",
+      "insertions": 45,
+      "deletions": 0
+    },
+    {
+      "path": "src/hooks/use-dialog-state.tsx",
+      "status": "added",
+      "insertions": 18,
+      "deletions": 0
+    },
+    {
+      "path": "src/hooks/use-mobile.tsx",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0
+    },
+    {
+      "path": "src/hooks/use-table-url-state.ts",
+      "status": "added",
+      "insertions": 219,
+      "deletions": 0
+    },
+    {
+      "path": "src/lib/cookies.ts",
+      "status": "added",
+      "insertions": 43,
+      "deletions": 0
+    },
+    {
+      "path": "src/lib/handle-server-error.ts",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0
+    },
+    {
+      "path": "src/lib/show-submitted-data.tsx",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0
+    },
+    {
+      "path": "src/lib/utils.ts",
+      "status": "added",
+      "insertions": 75,
+      "deletions": 0
+    },
+    {
+      "path": "src/main.tsx",
+      "status": "added",
+      "insertions": 107,
+      "deletions": 0
+    },
+    {
+      "path": "src/routeTree.gen.ts",
+      "status": "added",
+      "insertions": 590,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(auth)/forgot-password.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(auth)/otp.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(auth)/sign-in-2.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(auth)/sign-in.tsx",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(auth)/sign-up.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(errors)/401.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(errors)/403.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(errors)/404.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(errors)/500.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/(errors)/503.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/__root.tsx",
+      "status": "added",
+      "insertions": 30,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/apps/index.tsx",
+      "status": "added",
+      "insertions": 17,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/chats/index.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/errors/$error.tsx",
+      "status": "added",
+      "insertions": 43,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/help-center/index.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/index.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/route.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/settings/account.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/settings/appearance.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/settings/display.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/settings/index.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/settings/notifications.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/settings/route.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/tasks/index.tsx",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/_authenticated/users/index.tsx",
+      "status": "added",
+      "insertions": 32,
+      "deletions": 0
+    },
+    {
+      "path": "src/routes/rfq.tsx",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    },
+    {
+      "path": "src/stores/auth-store.ts",
+      "status": "added",
+      "insertions": 53,
+      "deletions": 0
+    },
+    {
+      "path": "src/styles/index.css",
+      "status": "added",
+      "insertions": 87,
+      "deletions": 0
+    },
+    {
+      "path": "src/styles/theme.css",
+      "status": "added",
+      "insertions": 102,
+      "deletions": 0
+    },
+    {
+      "path": "src/tanstack-table.d.ts",
+      "status": "added",
+      "insertions": 10,
+      "deletions": 0
+    },
+    {
+      "path": "src/test-utils/cookies.ts",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "src/test-utils/tanstack-table.ts",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0
+    },
+    {
+      "path": "src/vite-env.d.ts",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0
+    },
+    {
+      "path": "tools/build-editor-icons.mjs",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "tools/build-embed-css.mjs",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "tools/build-embedded-editor.py",
+      "status": "added",
+      "insertions": 74,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-advanced-editor.mjs",
+      "status": "added",
+      "insertions": 52,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-ai-integration.py",
+      "status": "added",
+      "insertions": 148,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-ai-review.mjs",
+      "status": "added",
+      "insertions": 94,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-dashboard-layout.mjs",
+      "status": "added",
+      "insertions": 66,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-dashboard.mjs",
+      "status": "added",
+      "insertions": 138,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-editor-boundaries.mjs",
+      "status": "added",
+      "insertions": 48,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-editor-icons.mjs",
+      "status": "added",
+      "insertions": 34,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-editor-preservation.py",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-editor-refresh.mjs",
+      "status": "added",
+      "insertions": 52,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-embedded.mjs",
+      "status": "added",
+      "insertions": 38,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-offer-actions.mjs",
+      "status": "added",
+      "insertions": 73,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-offer-collections.mjs",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-offer-contract.py",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-platform-directory.mjs",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-platform-reports.mjs",
+      "status": "added",
+      "insertions": 36,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-register-collections.mjs",
+      "status": "added",
+      "insertions": 40,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-register-filters.mjs",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-richtext-safety.mjs",
+      "status": "added",
+      "insertions": 32,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-row-actions.mjs",
+      "status": "added",
+      "insertions": 58,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-unified-contract.py",
+      "status": "added",
+      "insertions": 32,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-unified-flows.mjs",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0
+    },
+    {
+      "path": "tools/check-unified-workspace.mjs",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0
+    },
+    {
+      "path": "tools/editor-icons.json",
+      "status": "added",
+      "insertions": 36,
+      "deletions": 0
+    },
+    {
+      "path": "tools/editor-safe-markup.js",
+      "status": "added",
+      "insertions": 50,
+      "deletions": 0
+    },
+    {
+      "path": "tools/editor-tools-addon.js",
+      "status": "added",
+      "insertions": 131,
+      "deletions": 0
+    },
+    {
+      "path": "tools/editor-tools.css",
+      "status": "added",
+      "insertions": 45,
+      "deletions": 0
+    },
+    {
+      "path": "tools/embed-host-theme.js",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0
+    },
+    {
+      "path": "tools/embed-storage.js",
+      "status": "added",
+      "insertions": 39,
+      "deletions": 0
+    },
+    {
+      "path": "tools/embed-unified.css",
+      "status": "added",
+      "insertions": 59,
+      "deletions": 0
+    },
+    {
+      "path": "tools/embed-workspace-context.js",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0
+    },
+    {
+      "path": "tools/package-editor-release.py",
+      "status": "added",
+      "insertions": 45,
+      "deletions": 0
+    },
+    {
+      "path": "tools/serve-layout-candidate.py",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "tools/serve-preview.py",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0
+    },
+    {
+      "path": "tools/test-receipt-contract.py",
+      "status": "added",
+      "insertions": 48,
+      "deletions": 0
+    },
+    {
+      "path": "tools/verify-dashboard-layout.py",
+      "status": "added",
+      "insertions": 47,
+      "deletions": 0
+    },
+    {
+      "path": "tools/verify-offer-actions.py",
+      "status": "added",
+      "insertions": 48,
+      "deletions": 0
+    },
+    {
+      "path": "tools/verify-platform-directory.py",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0
+    },
+    {
+      "path": "tools/verify-platform-reports.py",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0
+    },
+    {
+      "path": "tools/verify-prototype.py",
+      "status": "added",
+      "insertions": 86,
+      "deletions": 0
+    },
+    {
+      "path": "tools/verify-register-workspace.py",
+      "status": "added",
+      "insertions": 35,
+      "deletions": 0
+    },
+    {
+      "path": "tools/verify-unified-workspace.py",
+      "status": "added",
+      "insertions": 35,
+      "deletions": 0
+    },
+    {
+      "path": "tsconfig.app.json",
+      "status": "added",
+      "insertions": 31,
+      "deletions": 0
+    },
+    {
+      "path": "tsconfig.json",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0
+    },
+    {
+      "path": "tsconfig.node.json",
+      "status": "added",
+      "insertions": 24,
+      "deletions": 0
+    },
+    {
+      "path": "vite.config.ts",
+      "status": "added",
+      "insertions": 44,
+      "deletions": 0
+    },
+    {
+      "path": "vitest.rfq.config.ts",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0
+    }
+  ],
+  "excluded_files": [
+    {
+      "path": "CHANGELOG.md",
+      "status": "added",
+      "insertions": 331,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "README-PROTOTYPE-AR.md",
+      "status": "added",
+      "insertions": 105,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "README.md",
+      "status": "added",
+      "insertions": 131,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "START-AI-REVIEW.cmd",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "START-PREVIEW.cmd",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "ai_bridge/README.md",
+      "status": "added",
+      "insertions": 39,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "ai_bridge/requirements.txt",
+      "status": "added",
+      "insertions": 5,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "ai_bridge/test_bridge.py",
+      "status": "added",
+      "insertions": 282,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "docs/MCP-LOCAL-AR.md",
+      "status": "added",
+      "insertions": 47,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/PLATFORM-DIRECTORY-AR.md",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/PLATFORM-REPORTS-AR.md",
+      "status": "added",
+      "insertions": 52,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/REGISTER-FILTERS-COLLECTIONS-AR.md",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/RELEASE-ACCEPTANCE.md",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/UNIFIED-WORKSPACE-AR.md",
+      "status": "added",
+      "insertions": 31,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/licenses/exceljs-LICENSE.txt",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/licenses/jspdf-LICENSE.txt",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/reviews/approved-scoped-mcp-re-review.md",
+      "status": "added",
+      "insertions": 59,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/reviews/initial-local-mcp-review.md",
+      "status": "added",
+      "insertions": 88,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/reviews/local-mcp-fix-report.md",
+      "status": "added",
+      "insertions": 67,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/reviews/supplier-offer-approved-re-review.md",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/reviews/supplier-offer-initial-review.md",
+      "status": "added",
+      "insertions": 17,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-12-06-rfq-ai-mcp.md",
+      "status": "added",
+      "insertions": 62,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-12-07-rfq-platform-reports.md",
+      "status": "added",
+      "insertions": 84,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-12-07-unified-workspace.md",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-12-06-rfq-ai-mcp-design.md",
+      "status": "added",
+      "insertions": 47,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-12-07-rfq-platform-reports-design.md",
+      "status": "added",
+      "insertions": 78,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "status": "added",
+      "insertions": 8304,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "public/fonts/amiri/Amiri-Regular.ttf",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary"
+    },
+    {
+      "path": "public/fonts/amiri/OFL.txt",
+      "status": "added",
+      "insertions": 94,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "public/images/favicon.png",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary"
+    },
+    {
+      "path": "public/images/favicon.svg",
+      "status": "added",
+      "insertions": 4,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "public/images/favicon_light.png",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary"
+    },
+    {
+      "path": "public/images/favicon_light.svg",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "public/images/shadcn-admin.png",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary"
+    },
+    {
+      "path": "public/rfq-module/INTEGRATION.md",
+      "status": "added",
+      "insertions": 67,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "src/components/config-drawer.test.tsx",
+      "status": "added",
+      "insertions": 319,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/components/confirm-dialog.test.tsx",
+      "status": "added",
+      "insertions": 218,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/components/password-input.test.tsx",
+      "status": "added",
+      "insertions": 99,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/components/sign-out-dialog.test.tsx",
+      "status": "added",
+      "insertions": 56,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/context/search-provider.test.tsx",
+      "status": "added",
+      "insertions": 161,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/auth/forgot-password/components/forgot-password-form.test.tsx",
+      "status": "added",
+      "insertions": 54,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/auth/otp/components/otp-form.test.tsx",
+      "status": "added",
+      "insertions": 55,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/auth/sign-in/assets/dashboard-dark.png",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary"
+    },
+    {
+      "path": "src/features/auth/sign-in/assets/dashboard-light.png",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary"
+    },
+    {
+      "path": "src/features/auth/sign-in/components/user-auth-form.test.tsx",
+      "status": "added",
+      "insertions": 133,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/auth/sign-up/components/sign-up-form.test.tsx",
+      "status": "added",
+      "insertions": 88,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/rfq/model.test.ts",
+      "status": "added",
+      "insertions": 84,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/rfq/offer-workspace.test.ts",
+      "status": "added",
+      "insertions": 110,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/rfq/platform-directory-data.test.ts",
+      "status": "added",
+      "insertions": 51,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/rfq/register-query.test.ts",
+      "status": "added",
+      "insertions": 74,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/rfq/reports/exports.test.ts",
+      "status": "added",
+      "insertions": 60,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/rfq/reports/query.test.ts",
+      "status": "added",
+      "insertions": 164,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/rfq/request-lifecycle.test.ts",
+      "status": "added",
+      "insertions": 90,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/rfq/supplier-offer-lifecycle.test.ts",
+      "status": "added",
+      "insertions": 173,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/tasks/components/tasks-import-dialog.test.tsx",
+      "status": "added",
+      "insertions": 123,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/tasks/components/tasks-multi-delete-dialog.test.tsx",
+      "status": "added",
+      "insertions": 163,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/tasks/components/tasks-mutate-drawer.test.tsx",
+      "status": "added",
+      "insertions": 179,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/users/components/users-action-dialog.test.tsx",
+      "status": "added",
+      "insertions": 345,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/users/components/users-delete-dialog.test.tsx",
+      "status": "added",
+      "insertions": 178,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/users/components/users-invite-dialog.test.tsx",
+      "status": "added",
+      "insertions": 157,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/features/users/components/users-multi-delete-dialog.test.tsx",
+      "status": "added",
+      "insertions": 161,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/hooks/use-table-url-state.test.ts",
+      "status": "added",
+      "insertions": 376,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/lib/cookies.test.ts",
+      "status": "added",
+      "insertions": 34,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/lib/handle-server-error.test.ts",
+      "status": "added",
+      "insertions": 90,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/lib/utils.test.ts",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src/stores/auth-store.test.ts",
+      "status": "added",
+      "insertions": 76,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "tools/editor-icons-LICENSE.txt",
+      "status": "added",
+      "insertions": 43,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    }
+  ]
+}

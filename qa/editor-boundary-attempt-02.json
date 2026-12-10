@@ -1,0 +1,24 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "Rejected irregular-column operation leaves all content unchanged",
+      "ok": true
+    },
+    {
+      "name": "Table border 3 renders in editor and saved preview",
+      "ok": true
+    },
+    {
+      "name": "Table border 0 renders in editor and saved preview",
+      "ok": true
+    },
+    {
+      "name": "Rejected oversized table cannot reappear through undo",
+      "ok": false,
+      "error": "Expected values to be strictly equal:\n\n1 !== 0\n"
+    }
+  ],
+  "errors": [],
+  "scope": "Built local editor; no live backend"
+}

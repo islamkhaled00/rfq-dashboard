@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Reset requires explicit confirmation and cancellation preserves data",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null
+}

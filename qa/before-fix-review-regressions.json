@@ -1,0 +1,16 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "CF-02 delayed canonical ACK preserves new local-only request",
+      "ok": false,
+      "error": "AssertionError [ERR_ASSERTION]: New local request disappeared after delayed ACK"
+    },
+    {
+      "name": "CF-03 server commit plus quota refusal reports partial save honestly",
+      "ok": false,
+      "error": "TimeoutError: locator.waitFor: Timeout 12000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByText(/Server saved revision 2/) to be visible\u001b[22m\n"
+    }
+  ],
+  "scope": "Synthetic isolated real owner API; timing interleaving and quota refusal"
+}

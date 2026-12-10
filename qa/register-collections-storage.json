@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Request archive refuses storage failure without disappearing ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Request archive refuses storage failure without disappearing en 1440",
+      "ok": true
+    },
+    {
+      "name": "Request archive refuses storage failure without disappearing ar 390",
+      "ok": true
+    },
+    {
+      "name": "Request archive refuses storage failure without disappearing en 390",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null,
+  "scope": "Isolated fixture browser only; user browser data not inspected"
+}

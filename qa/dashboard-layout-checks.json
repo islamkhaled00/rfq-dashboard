@@ -1,0 +1,176 @@
+{
+  "ok": true,
+  "scope": "Isolated synthetic browser records; dashboard layout only, no user profile or live MCP store writes",
+  "checks": [
+    {
+      "name": "Statistics preserve both cards with distinct destinations ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer uses primary offer preview and icon back returns to offers ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Full-width inline approvals include all pending records ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Sync is icon only, tooltip works and dialog remains truthful ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Total requests opens the request register ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Statistics preserve both cards with distinct destinations en 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer uses primary offer preview and icon back returns to offers en 1440",
+      "ok": true
+    },
+    {
+      "name": "Full-width inline approvals include all pending records en 1440",
+      "ok": true
+    },
+    {
+      "name": "Sync is icon only, tooltip works and dialog remains truthful en 1440",
+      "ok": true
+    },
+    {
+      "name": "Total requests opens the request register en 1440",
+      "ok": true
+    },
+    {
+      "name": "Statistics preserve both cards with distinct destinations ar 1100",
+      "ok": true
+    },
+    {
+      "name": "Offer uses primary offer preview and icon back returns to offers ar 1100",
+      "ok": true
+    },
+    {
+      "name": "Full-width inline approvals include all pending records ar 1100",
+      "ok": true
+    },
+    {
+      "name": "Sync is icon only, tooltip works and dialog remains truthful ar 1100",
+      "ok": true
+    },
+    {
+      "name": "Total requests opens the request register ar 1100",
+      "ok": true
+    },
+    {
+      "name": "Statistics preserve both cards with distinct destinations en 1100",
+      "ok": true
+    },
+    {
+      "name": "Offer uses primary offer preview and icon back returns to offers en 1100",
+      "ok": true
+    },
+    {
+      "name": "Full-width inline approvals include all pending records en 1100",
+      "ok": true
+    },
+    {
+      "name": "Sync is icon only, tooltip works and dialog remains truthful en 1100",
+      "ok": true
+    },
+    {
+      "name": "Total requests opens the request register en 1100",
+      "ok": true
+    },
+    {
+      "name": "Statistics preserve both cards with distinct destinations ar 390",
+      "ok": true
+    },
+    {
+      "name": "Offer uses primary offer preview and icon back returns to offers ar 390",
+      "ok": true
+    },
+    {
+      "name": "Full-width inline approvals include all pending records ar 390",
+      "ok": true
+    },
+    {
+      "name": "Sync is icon only, tooltip works and dialog remains truthful ar 390",
+      "ok": true
+    },
+    {
+      "name": "Total requests opens the request register ar 390",
+      "ok": true
+    },
+    {
+      "name": "Statistics preserve both cards with distinct destinations en 390",
+      "ok": true
+    },
+    {
+      "name": "Offer uses primary offer preview and icon back returns to offers en 390",
+      "ok": true
+    },
+    {
+      "name": "Full-width inline approvals include all pending records en 390",
+      "ok": true
+    },
+    {
+      "name": "Sync is icon only, tooltip works and dialog remains truthful en 390",
+      "ok": true
+    },
+    {
+      "name": "Total requests opens the request register en 390",
+      "ok": true
+    },
+    {
+      "name": "Statistics preserve both cards with distinct destinations ar 1800",
+      "ok": true
+    },
+    {
+      "name": "Offer uses primary offer preview and icon back returns to offers ar 1800",
+      "ok": true
+    },
+    {
+      "name": "Full-width inline approvals include all pending records ar 1800",
+      "ok": true
+    },
+    {
+      "name": "Sync is icon only, tooltip works and dialog remains truthful ar 1800",
+      "ok": true
+    },
+    {
+      "name": "Total requests opens the request register ar 1800",
+      "ok": true
+    },
+    {
+      "name": "Statistics preserve both cards with distinct destinations en 1800",
+      "ok": true
+    },
+    {
+      "name": "Offer uses primary offer preview and icon back returns to offers en 1800",
+      "ok": true
+    },
+    {
+      "name": "Full-width inline approvals include all pending records en 1800",
+      "ok": true
+    },
+    {
+      "name": "Sync is icon only, tooltip works and dialog remains truthful en 1800",
+      "ok": true
+    },
+    {
+      "name": "Total requests opens the request register en 1800",
+      "ok": true
+    },
+    {
+      "name": "Empty data stays empty, without invented offers/approvals ar",
+      "ok": true
+    },
+    {
+      "name": "Empty data stays empty, without invented offers/approvals en",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}

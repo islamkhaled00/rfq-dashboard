@@ -1,0 +1,142 @@
+{
+  "summary": {
+    "confirmed_blockers": 0,
+    "confirmed_security_vulnerabilities": 0,
+    "verdict": "No confirmed exploitable vulnerabilities or correctness blockers found in the reviewed final deltas for the approved isolated, single-tab local prototype. Not a production-safety certification.",
+    "confidence": "High for inspected source/control flow; limited for actual browser transaction failure behavior."
+  },
+  "project": "E:/ux/ui/rfq-full-review",
+  "baseline": "qa/full-review/security-followup.json",
+  "scope": {
+    "delta_targets": [
+      "src/features/rfq/request-document.ts",
+      "tools/embed-storage.js"
+    ],
+    "focus": [
+      "Sector selection and reporting sectorId preservation/invalidation",
+      "Per-request shared cross-language attachments, sparse slot preservation and IndexedDB transaction completion/abort"
+    ],
+    "mode": "Read-only product source. Only this new report written. No servers, network, installs, browser/protected interactions, owner data/profiles, native CLI/API review or full-suite reruns.",
+    "baseline_limit": "Prior report stores hashes rather than full old source; precise historical line-by-line delta reconstruction was not available from that report. Current target files were independently read in full; git diff for targets was empty. This is a current-source final-delta assessment, not a reconstructed patch certification.",
+    "helpers_read": [
+      "src/features/rfq/model.ts",
+      "src/features/rfq/request-document-schema.ts"
+    ],
+    "test_sources_read": [
+      "src/features/rfq/request-store.test.ts",
+      "tools/check-full-dashboard.mjs"
+    ],
+    "supporting_configuration_read": [
+      "package.json"
+    ],
+    "search_only": "Scoped reference searches also located caller/generated editor attachment lines; these were not treated as full helper or generated-output reviews."
+  },
+  "current_source_sha256": {
+    "src/features/rfq/request-document.ts": "bec373036ef3e474186e0b1b6cc1cabca318ffd4b12f9455246983ec79ac3659",
+    "tools/embed-storage.js": "58681ca04ac6c4c9a2d04010301758a53c56daa5710100b0b7797c256cba6980",
+    "src/features/rfq/model.ts": "8b8b8e1470c8668a7bb56eff5df9b243bb9baa6dc9d37b702cfa1bbb479ea563",
+    "src/features/rfq/request-document-schema.ts": "c61202f127496123db9a4d13d0da2b776deab48f2304d7d31e1a8838b5b0d52e",
+    "src/features/rfq/request-store.test.ts": "a3e965d72f4ffbbce189c040cb75c5542992973e0804529c2d9507fd22a68d26",
+    "tools/check-full-dashboard.mjs": "5c25850aee49fecbf831bc13938b6328dcb4445833938e7ea5a90e99e25ef733",
+    "package.json": "3c8dce1efe792a4cb25c64496502ff0eca2f9f5b0685b5882ab73a54573ce50f"
+  },
+  "baseline_target_sha256": {
+    "src/features/rfq/request-document.ts": "72f6174e00af7a079c7303991c5c16507a3b0b442247b759698605cfe97824ae",
+    "tools/embed-storage.js": "7b11cca0f60c9be5efd3ef2c2621dfe92010c16f722fa9ac37a15137d684900e"
+  },
+  "source_changed_between_probe_and_report": [],
+  "confirmed_blockers": [],
+  "confirmed_security_vulnerabilities": [],
+  "confirmed_observations": [
+    {
+      "id": "SECTOR",
+      "evidence": [
+        "src/features/rfq/request-document.ts:14-34,41,54-61",
+        "src/features/rfq/model.ts:313-316,347",
+        "tools/embed-storage.js:29"
+      ],
+      "finding": "Validated sectors remain language-local. Saving identical joined sector text retains existing reporting sectorId; an edited selection clears stale metadata rather than retaining a misleading mapping. Export retains saved multi-sector arrays when their joined value matches the canonical language string. readSectors includes current seeded sectors so legacy selection is available. No new HTML/execution sink is introduced by these changes.",
+      "confidence": "High"
+    },
+    {
+      "id": "SHARED-FILES",
+      "evidence": [
+        "tools/embed-storage.js:18-27"
+      ],
+      "finding": "Hosted drafts remain keyed by request and language; attachment arrays are overlaid from request-files:<recordId>, independent of language. Arrays are not filtered or compacted here, preserving null slot placeholders. Non-hosted draft storage remains unchanged. Current-request readDraft/readEntry/readPreview paths apply fileView.",
+      "confidence": "High"
+    },
+    {
+      "id": "TRANSACTION",
+      "evidence": [
+        "tools/embed-storage.js:17,20"
+      ],
+      "finding": "Hosted writeDraft puts the language draft and shared attachment array in a single readwrite transaction spanning drafts/settings. Promise resolves on transaction complete, not request success, and rejects on error or abort. Ordinary IndexedDB request failure therefore does not acknowledge partial successful persistence. The probe verifies handler/control flow only, not real IndexedDB durability.",
+      "confidence": "High for source; browser abort/durability not re-executed"
+    },
+    {
+      "id": "TEST-SOURCE",
+      "evidence": [
+        "src/features/rfq/request-store.test.ts:40-88",
+        "tools/check-full-dashboard.mjs:11,16"
+      ],
+      "finding": "Current tests exercise language preservation; journey source explicitly asserts unchanged sector and slot-2 ZIP preservation across language/reload plus downloaded-byte equality. This pass read those tests but did not execute browser journeys.",
+      "confidence": "High for source only"
+    }
+  ],
+  "verification": {
+    "independent_execution": {
+      "runtime": "Node with installed TypeScript; in-memory transpilation and synthetic IndexedDB event/control-flow mock",
+      "exit_code": 0,
+      "result": true,
+      "checks": [
+        "unchanged sector retains reporting sectorId",
+        "changed sector clears stale reporting sectorId",
+        "other-language sector preserved",
+        "multi-sector array round trips",
+        "input record unmodified",
+        "hosted draft and shared attachments use same readwrite transaction",
+        "writeDraft remains pending until oncomplete",
+        "sparse slot and binary bytes retained through shared read",
+        "transaction abort rejects"
+      ],
+      "limitations": [
+        "IndexedDB is an explicitly synthetic event/control-flow mock, not browser durability testing"
+      ]
+    },
+    "hash_verification": "All listed current hashes recomputed immediately before report creation and matched the probe snapshot.",
+    "parent_reported_not_independently_repeated": "26 commands, 49 frontend unit tests, 15 journey groups including ZIP bytes, 96 screen checks, backend/SDK integration."
+  },
+  "residual_risks": [
+    {
+      "id": "UNCHANGED-CONCURRENCY",
+      "classification": "Previously documented unsupported feature; not reopened and not a new blocker",
+      "detail": "Concurrent editors/cross-tab stale snapshots can overwrite canonical/shared attachment state. This scoped single-tab prototype does not gain concurrency support from atomic local draft/file writes."
+    },
+    {
+      "id": "LOCAL-STORAGE-BOUNDARY",
+      "classification": "Prototype limitation, not new security finding",
+      "detail": "Attachments remain local-origin IndexedDB data; request-language sharing is not access control or encrypted/remote durable storage. No production or private-data suitability claim."
+    },
+    {
+      "id": "TRANSACTION-BOUNDARY",
+      "classification": "Verification limit",
+      "detail": "The drafts/settings transaction does not make IndexedDB and canonical localStorage one atomic unit. Real browser quota, abort, blocked-open, reload/crash and device durability were not independently rerun."
+    },
+    {
+      "id": "CURRENT-REQUEST-API",
+      "classification": "Bounded helper assumption",
+      "detail": "fileView uses the URL current recordId; reviewed hosted use assumes readEntry targets that same request. Arbitrary cross-record readEntry reuse is not certified."
+    }
+  ],
+  "excluded_layers": [
+    "Dependency/advisory audit and broad secrets scan",
+    "Backend/SDK/native API review",
+    "Generated public/dist correspondence and full render/sanitizer attack testing",
+    "Production readiness and unsupported cross-tab behavior"
+  ],
+  "files_written": [
+    "qa/full-review/security-final-delta.json"
+  ],
+  "product_files_modified": []
+}

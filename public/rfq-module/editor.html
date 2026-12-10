@@ -1,0 +1,965 @@
+<!doctype html>
+<html data-stitch-screen="editor" lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>طلب تسعير جديد | RFQ Desk</title>
+  
+  
+  
+  <style>
+    :root {
+      --font-sans: 'Cairo', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      
+      --color-brand-primary: #102b4e;
+      --color-brand-hover: #1b416d;
+      --color-brand-subtle: #edf3f8;
+      --color-brand-border: #d7e3ef;
+      
+      --bg-canvas: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --bg-muted: #e2e8f0;
+      
+      --text-main: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      
+      --border-soft: #e2e8f0;
+      --border-medium: #cbd5e1;
+      --border-focus: #102b4e;
+      
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
+      --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #0b0f17;
+      --bg-surface: #111827;
+      --bg-subtle: #1f2937;
+      --bg-muted: #374151;
+      
+      --text-main: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      
+      --border-soft: #1f2937;
+      --border-medium: #374151;
+      --color-brand-subtle: #1c2b3d;
+      --color-brand-border: #2a394c;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Topbar */
+    .topbar {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-soft);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+      width: 100%;
+    }
+
+    .bar {
+      height: 70px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .brand-logo-wrap {
+      width: 46px;
+      height: 46px;
+      background: #ffffff;
+      border: 1px solid var(--color-brand-border);
+      border-radius: var(--radius-md);
+      padding: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .brand-logo-wrap svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .brand strong {
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--color-brand-primary);
+      display: block;
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+    }
+
+    .brand small {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      font-weight: 500;
+      display: block;
+    }
+
+    .header-tools {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    #language-toggle {
+      height: 38px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-soft);
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    #language-toggle:hover {
+      border-color: var(--border-medium);
+      background: var(--bg-muted);
+    }
+
+    .appearance {
+      position: relative;
+    }
+
+    #theme-toggle {
+      width: 38px;
+      height: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-soft);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      cursor: pointer;
+      list-style: none;
+      transition: all 0.2s;
+    }
+
+    #theme-toggle::-webkit-details-marker {
+      display: none;
+    }
+
+    #theme-toggle:hover {
+      color: var(--text-main);
+      background: var(--bg-muted);
+    }
+
+    .theme-panel {
+      position: absolute;
+      left: 0;
+      top: calc(100% + 8px);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 110px;
+      z-index: 50;
+    }
+
+    .theme-panel button {
+      padding: 6px 12px;
+      text-align: right;
+      border: none;
+      background: transparent;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .theme-panel button:hover,
+    .theme-panel button[aria-pressed="true"] {
+      background: var(--color-brand-subtle);
+      color: var(--color-brand-primary);
+    }
+
+    /* Main Workspace */
+    .workspace {
+      padding-top: 2rem;
+      padding-bottom: 3.5rem;
+      flex: 1;
+    }
+
+    .intro {
+      margin-bottom: 1.75rem;
+    }
+
+    .local-label {
+      display: inline-block;
+      background: var(--color-brand-subtle);
+      color: var(--color-brand-primary);
+      border: 1px solid var(--color-brand-border);
+      padding: 2px 10px;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      margin-bottom: 0.6rem;
+    }
+
+    .intro h1 {
+      font-size: 1.95rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-main);
+      margin-bottom: 0.35rem;
+    }
+
+    .intro p {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+
+    /* Form Layout */
+    .layout {
+      border: none;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 1.75rem;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Cards (Papers) */
+    .paper {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+      transition: border-color 0.2s;
+    }
+
+    .paper:hover {
+      border-color: var(--border-medium);
+    }
+
+    .section-head {
+      padding: 1.1rem 1.4rem;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .section-head h2 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .section-head span {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--color-brand-primary);
+      background: var(--color-brand-subtle);
+      border: 1px solid var(--color-brand-border);
+      padding: 2px 8px;
+      border-radius: var(--radius-sm);
+    }
+
+    .pad {
+      padding: 1.4rem;
+    }
+
+    /* Inputs & Form Elements */
+    label {
+      display: block;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 0.45rem;
+    }
+
+    .required {
+      color: var(--color-brand-primary);
+      font-weight: bold;
+    }
+
+    input[type="text"],
+    input[type="tel"],
+    input[type="email"],
+    input[type="date"],
+    input:not([type]),
+    select,
+    textarea {
+      width: 100%;
+      height: 42px;
+      padding: 0 0.85rem;
+      border: 1px solid var(--border-medium);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 0.92rem;
+      outline: none;
+      transition: all 0.2s;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px rgba(133, 25, 38, 0.12);
+    }
+
+    input::placeholder,
+    textarea::placeholder {
+      color: var(--text-muted);
+      font-size: 0.88rem;
+    }
+
+    .hint {
+      display: block;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      line-height: 1.4;
+      margin-top: 0.4rem;
+    }
+
+    /* Title Area */
+    .title-area {
+      border-bottom: 1px solid var(--border-soft);
+      padding-bottom: 1.25rem;
+      margin-bottom: 0.5rem;
+    }
+
+    /* Editor Shell */
+    .editor-shell {
+      padding: 1.25rem 1.4rem;
+    }
+
+    .mode {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      padding: 3px;
+      margin-bottom: 0.75rem;
+    }
+
+    .mode button {
+      padding: 4px 14px;
+      border: none;
+      background: transparent;
+      border-radius: 4px;
+      font-family: var(--font-sans);
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .mode button[aria-pressed="true"] {
+      background: var(--bg-surface);
+      color: var(--color-brand-primary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+      padding: 6px;
+      border-bottom: none;
+    }
+
+    .toolbar button {
+      height: 32px;
+      min-width: 32px;
+      padding: 0 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 4px;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .toolbar button:hover {
+      background: var(--bg-muted);
+      color: var(--text-main);
+      border-color: var(--border-medium);
+    }
+
+    #editor {
+      min-height: 180px;
+      padding: 1rem;
+      border: 1px solid var(--border-medium);
+      border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      outline: none;
+      font-size: 0.95rem;
+      line-height: 1.7;
+    }
+
+    #editor:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px rgba(133, 25, 38, 0.12);
+    }
+
+    #editor:empty::before {
+      content: "أدخل مواصفات التوريد، المقاييس الفنية، الكميات، ومكان التسليم بالتفصيل...";
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    .editor-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 0.75rem;
+      gap: 1rem;
+    }
+
+    /* Buttons */
+    button.quiet {
+      background: transparent;
+      border: none;
+      color: var(--color-brand-primary);
+      font-family: var(--font-sans);
+      font-weight: 700;
+      font-size: 0.82rem;
+      cursor: pointer;
+      text-decoration: underline;
+      padding: 2px 4px;
+      transition: color 0.15s;
+    }
+
+    button.quiet:hover {
+      color: var(--color-brand-hover);
+    }
+
+    button.primary {
+      width: 100%;
+      height: 44px;
+      background: var(--color-brand-primary);
+      color: #ffffff;
+      border: none;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+      box-shadow: 0 2px 4px rgba(133, 25, 38, 0.25);
+      transition: all 0.2s;
+      margin-top: 0.9rem;
+      margin-bottom: 0.75rem;
+    }
+
+    button.primary:hover {
+      background: var(--color-brand-hover);
+      box-shadow: 0 4px 8px rgba(133, 25, 38, 0.35);
+      transform: translateY(-1px);
+    }
+
+    /* Details & Fields Grid */
+    .fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.25rem 1rem;
+    }
+
+    @media (max-width: 640px) {
+      .fields {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* File upload section */
+    .files {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .file {
+      padding: 0.85rem 1rem;
+      border: 1px dashed var(--border-medium);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      transition: background 0.15s;
+    }
+
+    .file:hover {
+      background: var(--bg-surface);
+      border-color: var(--color-brand-primary);
+    }
+
+    .file label {
+      margin-bottom: 0.35rem;
+      font-size: 0.84rem;
+      color: var(--text-main);
+    }
+
+    .file input[type="file"] {
+      display: block;
+      width: 100%;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .file input[type="file"]::file-selector-button {
+      border: 1px solid var(--border-medium);
+      background: var(--bg-surface);
+      padding: 4px 12px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-left: 10px;
+      transition: all 0.15s;
+    }
+
+    .file input[type="file"]::file-selector-button:hover {
+      background: var(--bg-muted);
+      border-color: var(--text-muted);
+    }
+
+    /* Sidebar Panel Actions */
+    .panel-actions .hint {
+      margin-bottom: 1rem;
+    }
+
+    .action-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .action-pair button {
+      height: 38px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-medium);
+      border-radius: var(--radius-sm);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .action-pair button:hover {
+      background: var(--bg-subtle);
+      border-color: var(--text-muted);
+    }
+
+    /* Sectors list */
+    .sectors {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 0.75rem;
+    }
+
+    .sectors label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .sectors input[type="checkbox"] {
+      accent-color: var(--color-brand-primary);
+      width: 17px;
+      height: 17px;
+      cursor: pointer;
+    }
+
+    details {
+      margin-top: 0.5rem;
+      font-size: 0.85rem;
+    }
+
+    details summary {
+      cursor: pointer;
+      color: var(--color-brand-primary);
+      font-weight: 700;
+      user-select: none;
+      margin-bottom: 0.5rem;
+    }
+
+    #startup-message {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      margin-top: 1rem;
+    }
+
+    /* Preview Dialog */
+    dialog {
+      border: none;
+      border-radius: var(--radius-lg);
+      padding: 0;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+      max-width: 600px;
+      width: 90%;
+      margin: auto;
+      background: var(--bg-surface);
+      color: var(--text-main);
+    }
+
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.6);
+      backdrop-filter: blur(2px);
+    }
+
+    .dialog-head {
+      padding: 1.1rem 1.4rem;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .dialog-head h2 {
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    #close-preview {
+      padding: 4px 12px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    #close-preview:hover {
+      background: var(--bg-muted);
+    }
+  </style>
+<script type="module" src="assets/editor.js"></script>
+<link rel="stylesheet" href="assets/theme.css">
+<script src="assets/theme.js" defer></script>
+<link rel="stylesheet" href="assets/unified.css"><link rel="stylesheet" href="assets/editor-tools.css"><style>body{font-family:Tahoma,Arial,sans-serif!important}button,input,select,textarea{font:inherit}#request-frame{background:white}</style><script src="assets/host-theme.js" defer></script><script type="module" src="assets/workspace-context.js"></script></head>
+<body><div class="rfq-prototype-notice" style="padding:8px 16px;background:#fff7df;color:#684b00;font:12px Tahoma,Arial;text-align:center">نموذج محلي ببيانات تجريبية — لا نشر أو إرسال إلى المنصات</div>
+  <header class="topbar">
+    <div class="shell bar">
+      <div class="brand">
+        
+        <div>
+          <strong>RFQ Desk</strong>
+          <small>إدارة طلبات التسعير</small>
+        </div>
+      </div>
+      
+      <div class="header-tools">
+        <button type="button" id="language-toggle" aria-label="لغة الواجهة"><bdi lang="en">EN</bdi></button>
+        <details class="appearance" id="theme-picker">
+          <summary id="theme-toggle" aria-label="المظهر" title="المظهر">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/>
+            </svg>
+          </summary>
+          <div class="theme-panel" role="group" aria-label="المظهر">
+            <button type="button" data-theme-choice="light" aria-pressed="true">فاتح</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">داكن</button>
+            <button type="button" data-theme-choice="system" aria-pressed="false">تلقائي</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell workspace">
+    <div class="intro">
+      <span class="local-label">نسخة محلية</span>
+      <h1>طلب تسعير جديد</h1>
+      <p>اكتب ما يحتاج المورد إلى معرفته: المواصفات، الكميات، وموعد التسليم.</p>
+    </div>
+
+    <form id="rfq" novalidate>
+      <fieldset class="layout" disabled>
+        <legend class="sr-only">بيانات طلب التسعير</legend>
+        
+        <div class="document">
+          <!-- محتوى الطلب -->
+          <section class="paper compose" aria-labelledby="compose-title">
+            <div class="section-head">
+              <h2 id="compose-title">محتوى الطلب</h2>
+              <span>RFQ</span>
+            </div>
+            
+            <div class="pad title-area">
+              <label for="title">عنوان الطلب <span class="required">*</span></label>
+              <input id="title" dir="auto" maxlength="160" required placeholder="مثال: توريد ٥٠٠ عبوة بلاستيكية للتعبئة">
+            </div>
+            
+            <div class="editor-shell">
+              <div class="mode" role="group" aria-label="وضع المحرر">
+                <button type="button" id="visual-tab" aria-pressed="true" aria-controls="editor">مرئي</button>
+                <button type="button" id="source-tab" aria-pressed="false" aria-controls="source">HTML</button>
+              </div>
+              
+              <div class="toolbar" id="toolbar" role="group" aria-label="أدوات التنسيق">
+                <button type="button" data-cmd="bold" aria-label="خط عريض" title="خط عريض"><b>B</b></button>
+                <button type="button" data-cmd="italic" aria-label="خط مائل" title="خط مائل"><i>I</i></button>
+                <button type="button" data-cmd="underline" aria-label="تسطير" title="تسطير"><u>U</u></button>
+                <button type="button" data-cmd="formatBlock" data-value="h2">عنوان</button>
+                <button type="button" data-cmd="formatBlock" data-value="p">فقرة</button>
+                <button type="button" data-cmd="insertUnorderedList">قائمة</button>
+                <button type="button" data-cmd="insertOrderedList">ترقيم</button>
+                <button type="button" id="link">رابط</button> <button type="button" id="image">صورة</button><input type="file" id="image-file" accept="image/png,image/jpeg,image/webp" hidden>
+                <button type="button" id="table">جدول</button>
+                <button type="button" data-cmd="removeFormat">مسح التنسيق</button>
+              </div>
+              
+              <div id="editor" class="prose" dir="auto" contenteditable="true" role="textbox" aria-label="تفاصيل الطلب" aria-multiline="true" aria-describedby="editor-help"></div>
+              <textarea id="source" dir="ltr" aria-label="كود HTML لمحتوى الطلب" maxlength="60000" hidden></textarea>
+              
+              <div class="editor-footer">
+                <small id="editor-help" class="hint">المواصفات، الكمية، شروط التسليم وأي متطلبات خاصة.</small>
+              </div>
+            </div>
+          </section>
+
+          <!-- بيانات الطلب والتواصل -->
+          <section class="paper" aria-labelledby="details-title">
+            <div class="section-head">
+              <h2 id="details-title">بيانات الطلب والتواصل</h2>
+            </div>
+            
+            <div class="pad fields">
+              <div>
+                <label for="company">اسم الشركة</label>
+                <input id="company" dir="auto" maxlength="160" placeholder="اسم المنشأة أو الشركة">
+              </div>
+              <div>
+                <label for="phone">رقم الهاتف</label>
+                <input id="phone" type="tel" dir="ltr" maxlength="32" placeholder="01xxxxxxxxx">
+              </div>
+              <div>
+                <label for="email">البريد الإلكتروني</label>
+                <input id="email" type="email" dir="ltr" maxlength="254" placeholder="name@company.com">
+              </div>
+              <div><label for="delivery-location">مكان التسليم</label><input id="delivery-location" dir="auto" maxlength="250"></div>
+              <div><label for="delivery-terms">شروط التسليم</label><input id="delivery-terms" dir="auto" maxlength="500"></div>
+              <div>
+                <label for="expiry">آخر موعد لاستقبال العروض</label>
+                <input id="expiry" type="date" aria-describedby="expiry-help" value="2026-12-14">
+                <small id="expiry-help" class="hint">الافتراضي: ١٤ يومًا تشمل يوم البداية. غيّر التاريخ يدويًا للطلبات العاجلة.</small>
+                <button id="reset-expiry" class="quiet" type="button">إعادة ضبط ١٤ يومًا</button>
+              </div>
+              <div>
+                <label for="reference">الرقم المرجعي</label>
+                <input id="reference" dir="ltr" maxlength="80" placeholder="مثال: RFQ-2026-001">
+              </div>
+              <div>
+                <label for="status">حالة استقبال العروض</label>
+                <select id="status">
+                  <option value="active" selected>نشط</option>
+                  <option value="closed">مغلق</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <!-- المرفقات -->
+          <section class="paper" aria-labelledby="files-title">
+            <div class="section-head">
+              <h2 id="files-title">المرفقات</h2>
+            </div>
+            
+            <div class="pad files">
+              <p class="hint">حتى ٣ ملفات: PDF أو JPG أو PNG أو ZIP، بحد ١٠ م.ب. للملف.</p>
+              
+              <div class="file">
+                <label for="attachment-1">المرفق الأول</label>
+                <input id="attachment-1" type="file" accept=".pdf,.xlsx,.zip,.jpg,.jpeg,.png">
+                <small id="file-1"></small>
+                <button class="quiet" data-remove="0" type="button" hidden>إزالة الأول</button>
+              </div>
+              
+              <div class="file">
+                <label for="attachment-2">المرفق الثاني</label>
+                <input id="attachment-2" type="file" accept=".pdf,.xlsx,.zip,.jpg,.jpeg,.png">
+                <small id="file-2"></small>
+                <button class="quiet" data-remove="1" type="button" hidden>إزالة الثاني</button>
+              </div>
+              
+              <div class="file">
+                <label for="attachment-3">المرفق الثالث</label>
+                <input id="attachment-3" type="file" accept=".pdf,.xlsx,.zip,.jpg,.jpeg,.png">
+                <small id="file-3"></small>
+                <button class="quiet" data-remove="2" type="button" hidden>إزالة الثالث</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Sidebar -->
+        <aside class="sidebar">
+          <!-- النشر -->
+          <section class="paper publishing" aria-labelledby="publish-title">
+            <div class="section-head">
+              <h2 id="publish-title">النشر</h2>
+            </div>
+            
+            <div class="pad panel-actions">
+              <p class="hint">النشر هنا تجريبي. الطلبات والمرفقات محفوظة في هذا المتصفح فقط.</p>
+              
+              <label for="publication">الإجراء عند الإرسال</label>
+              <select id="publication">
+                <option value="publish" selected>نشر محلي</option>
+                <option value="pending">إرسال للمراجعة محليًا</option>
+              </select>
+              
+              <button id="publish" class="primary" type="submit">نشر محليًا</button>
+              
+              <div class="action-pair">
+                <button id="save-draft" type="button">حفظ المسودة</button>
+                <button id="preview" type="button">معاينة الصفحة</button>
+              </div>
+              <p id="message" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+
+          <!-- القطاعات -->
+          <section class="paper" aria-labelledby="sectors-title">
+            <div class="section-head">
+              <h2 id="sectors-title">القطاعات</h2>
+            </div>
+            
+            <div class="pad">
+              <div id="sectors" class="sectors">
+                <label><input type="checkbox" name="sector" value="eng" checked> الصناعات الهندسية</label>
+                <label><input type="checkbox" name="sector" value="pack" checked> التعبئة والتغليف</label>
+                <label><input type="checkbox" name="sector" value="food"> الصناعات الغذائية</label>
+                <label><input type="checkbox" name="sector" value="chem"> الكيماويات الصناعية</label>
+              </div>
+              <details>
+                <summary>إضافة قطاع محلي</summary>
+                
+<label for="sector-name">اسم القطاع بالعربية</label>                <input id="sector-name" maxlength="60" dir="auto" placeholder="مثال: الصناعات الغذائية">                <label for="sector-en">Sector in English</label>                <input id="sector-en" maxlength="60" dir="ltr" placeholder="Example: Food industries">
+                <div style="margin-top: 8px;">
+                  <button id="add-sector" class="quiet" type="button">إضافة القطاع</button>
+                </div>
+                <p id="sector-note" class="hint" role="status"></p>
+              </details>
+            </div>
+          </section>
+
+          <!-- سجل التجربة -->
+          <section class="paper" aria-labelledby="records-title">
+            <div class="section-head">
+              <h2 id="records-title">سجل التجربة</h2>
+            </div>
+            
+            <div class="pad">
+              <p id="empty-records" class="hint">لسه مفيش طلبات في السجل.</p>
+              <ul id="records" style="list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px;">
+                <li style="padding: 10px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--bg-subtle);">
+                  <div style="font-size: 0.85rem; font-weight: 600; color: var(--text-main); margin-bottom: 2px;">Supply of a special manual tool for — removing and installing spacer</div>
+                  <div style="font-size: 0.75rem; color: var(--color-brand-primary); font-weight: 700;">منشور محليًا</div>
+                </li>
+              </ul>
+            </div>
+          </section>
+        </aside>
+      </fieldset>
+    </form>
+    
+    <p id="startup-message" role="status"></p>
+  </main>
+
+  <!-- المعاينة -->
+  <dialog id="preview-dialog" aria-labelledby="preview-title">
+    <div class="dialog-head">
+      <h2 id="preview-title">معاينة الطلب</h2>
+      <button id="close-preview" type="button" autofocus>إغلاق</button>
+    </div>
+    <iframe id="request-frame" title="معاينة الطلب" src="about:blank"></iframe>
+  </dialog>
+</body>
+</html>

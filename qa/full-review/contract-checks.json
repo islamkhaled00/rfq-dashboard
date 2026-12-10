@@ -1,0 +1,87 @@
+{
+  "ok": true,
+  "scope": "Full-review approved deltas: request document snapshots/reference, validation/ACK, bilingual projection, cache reconciliation and accurate status renderer. The old baseline is retained unchanged; unchanged field markup, language assets, untouched tools and request transition/collection rules are still enforced. Changed export/save/storage/status code is covered by the new actual browser journey and unit tests, not claimed byte-identical.",
+  "baseline_sha256": "c2436c693168dd8c92e601b9adbfecf25c7856b20a2ccc024d2045d17d2acab9",
+  "checks": [
+    {
+      "name": "Unchanged original asset public/rfq-module/assets/language.js",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original asset public/rfq-module/assets/supplier-language.js",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original asset sources/rfq-editor-source.zip",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field title",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field company",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field phone",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field email",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field expiry",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field reference",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field status",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field publication",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field delivery-location",
+      "ok": true
+    },
+    {
+      "name": "Unchanged original field delivery-terms",
+      "ok": true
+    },
+    {
+      "name": "Unchanged request rule filterRequests",
+      "ok": true
+    },
+    {
+      "name": "Unchanged request rule transitionRequest",
+      "ok": true
+    },
+    {
+      "name": "Unchanged request rule moveRequest",
+      "ok": true
+    },
+    {
+      "name": "Original protected inventory outside reviewed storage/status adapters unchanged",
+      "ok": true
+    },
+    {
+      "name": "Context script reproduced from source",
+      "ok": true
+    },
+    {
+      "name": "Reviewed request save validates and persists before success",
+      "ok": true
+    },
+    {
+      "name": "Request ACK and recoverable stale-draft choice generated from source",
+      "ok": true
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "ok": true,
+  "base": "http://127.0.0.1:8795",
+  "checks": [
+    {
+      "name": "Platforms page contains all fourteen catalog cards ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Unconnected platforms and truthful local-only counts ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Every platform opens its own report across all dates ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Sidebar opens platform scope; generic report navigation clears it ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Directory navigation preserves records and viewport ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Platforms page contains all fourteen catalog cards en 1440",
+      "ok": true
+    },
+    {
+      "name": "Unconnected platforms and truthful local-only counts en 1440",
+      "ok": true
+    },
+    {
+      "name": "Every platform opens its own report across all dates en 1440",
+      "ok": true
+    },
+    {
+      "name": "Sidebar opens platform scope; generic report navigation clears it en 1440",
+      "ok": true
+    },
+    {
+      "name": "Directory navigation preserves records and viewport en 1440",
+      "ok": true
+    },
+    {
+      "name": "Platforms page contains all fourteen catalog cards ar 390",
+      "ok": true
+    },
+    {
+      "name": "Unconnected platforms and truthful local-only counts ar 390",
+      "ok": true
+    },
+    {
+      "name": "Every platform opens its own report across all dates ar 390",
+      "ok": true
+    },
+    {
+      "name": "Sidebar opens platform scope; generic report navigation clears it ar 390",
+      "ok": true
+    },
+    {
+      "name": "Directory navigation preserves records and viewport ar 390",
+      "ok": true
+    },
+    {
+      "name": "Platforms page contains all fourteen catalog cards en 390",
+      "ok": true
+    },
+    {
+      "name": "Unconnected platforms and truthful local-only counts en 390",
+      "ok": true
+    },
+    {
+      "name": "Every platform opens its own report across all dates en 390",
+      "ok": true
+    },
+    {
+      "name": "Sidebar opens platform scope; generic report navigation clears it en 390",
+      "ok": true
+    },
+    {
+      "name": "Directory navigation preserves records and viewport en 390",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "scope": "Read-only synthetic browser contexts; not platform connectivity"
+}

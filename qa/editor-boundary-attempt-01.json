@@ -1,0 +1,22 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "Rejected irregular-column operation leaves all content unchanged",
+      "ok": false,
+      "error": "Expected values to be strictly equal:\n+ actual - expected\n\n+ '<table dir=\"auto\"><tbody><tr><td dir=\"auto\">A</td></tr><tr><td dir=\"auto\">C</td></tr></tbody></table><p dir=\"auto\">Tail</p>'\n- '<table dir=\"auto\"><tbody><tr><td dir=\"auto\">A</td><td dir=\"auto\">B</td></tr><tr><td dir=\"auto\">C</td></tr></tbody></table><p dir=\"auto\">Tail</p>'\n"
+    },
+    {
+      "name": "Table border 3 renders in editor and saved preview",
+      "ok": false,
+      "error": "Expected values to be strictly equal:\n\n'1px' !== '3px'\n"
+    },
+    {
+      "name": "Table border 0 renders in editor and saved preview",
+      "ok": false,
+      "error": "Expected values to be strictly equal:\n\n'1px' !== '0px'\n"
+    }
+  ],
+  "errors": [],
+  "scope": "Built local editor; no live backend"
+}

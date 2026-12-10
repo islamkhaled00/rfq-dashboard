@@ -1,0 +1,37 @@
+{
+  "started_at": "2026-12-10T16:49:07.234939+00:00",
+  "completed_at": "2026-12-10T16:49:13.460964+00:00",
+  "command": "python -m unittest ai_bridge.test_bridge -v",
+  "returncode": 0,
+  "stdout": "",
+  "stderr": "test_owner_security_and_real_mcp_protocol (ai_bridge.test_bridge.HTTPTests.test_owner_security_and_real_mcp_protocol) ... ok\ntest_streamed_body_limit_cookie_and_disabled_state (ai_bridge.test_bridge.HTTPTests.test_streamed_body_limit_cookie_and_disabled_state) ... ok\ntest_submit_idempotent_escaped_and_review_state_machine (ai_bridge.test_bridge.StoreTests.test_submit_idempotent_escaped_and_review_state_machine) ... ok\ntest_invalid_schema_and_private_path (ai_bridge.test_bridge.ValidationTests.test_invalid_schema_and_private_path) ... ok\ntest_submit_idempotent_escaped_and_review_state_machine (ai_bridge.test_bridge.ValidationTests.test_submit_idempotent_escaped_and_review_state_machine) ... ok\ntest_transactions_concurrency_restart_and_key_revocation (ai_bridge.test_bridge.ValidationTests.test_transactions_concurrency_restart_and_key_revocation) ... ok\n\n----------------------------------------------------------------------\nRan 6 tests in 4.162s\n\nOK\n",
+  "source_sha256": {
+    "ai_bridge/__init__.py": "3ffee86cc3fea7e2b5721a338407cd7e38230b1a920db57f367d87fde567455d",
+    "ai_bridge/__main__.py": "9ccf32ccb55f3ad29ba9387d042b8e495e03668276927c9905171caeb8a0f819",
+    "ai_bridge/central.py": "a1e0a161d84c2ba5f5fce2c3539c2e10412accbcdac168162c823ac81c63f796",
+    "ai_bridge/check_backend.py": "ea48ab004b6786b3410fc53444a0f0e4f0102e54487cf02cc43ae84bb20ec21c",
+    "ai_bridge/server.py": "547cbdb1f9a46af64fc0472174d47cf441eca7b4f291fcc883bd124ba5253a6a",
+    "ai_bridge/store.py": "28a9523ca247b29f25ef45edfd37bc6ec649c91ccf5b012c2e7344ac34e0e663",
+    "ai_bridge/test_bridge.py": "a34f21b1a8463e0aa3ab7f71a38dd9ebea1e84a38280fcaaf5025a5e83c508c9",
+    "ai_bridge/test_central.py": "da9d17d4cf0c9bc8b8584e8d219afcf707dc229c2f60d584cedda719c5e7b5d7"
+  },
+  "cli_smoke": {
+    "passed": true,
+    "status": {
+      "service": "rfq-ai-bridge",
+      "enabled": false,
+      "authenticated": false,
+      "endpoint": "http://127.0.0.1:59462/mcp",
+      "publish_connected": false,
+      "central_api_version": 16,
+      "ui_origin": "http://127.0.0.1:8788"
+    },
+    "owner_file_exists": true,
+    "loopback_host": "127.0.0.1",
+    "owned_process_stopped": true,
+    "bootstrap_code_logged": false
+  },
+  "passed": true,
+  "external_connections": false,
+  "real_user_store_opened": false
+}

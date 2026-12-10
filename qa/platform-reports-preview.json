@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "preview": "http://127.0.0.1:8788/rfq",
+  "main_dist_matches_tested_dist": true,
+  "index_readback_matches": true,
+  "qa_listener_closed": true,
+  "v9_dist_preserved": true,
+  "current_source_folder": "E:\\ux\\ui\\rfq-reports-admin",
+  "private_mcp_store_accessed": false,
+  "pdf_download": "qa/report-exports/DEMO-Saudi-electrical-request.pdf",
+  "xlsx_download": "qa/report-exports/DEMO-Saudi-electrical-current.xlsx",
+  "scope": "Read-only synthetic browser report trial; not platform data integration"
+}

@@ -1,0 +1,28 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "Create inside canonical platform filter is reload-valid",
+      "ok": true
+    },
+    {
+      "name": "500-request cap rejects creation before canonical persistence",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports ar 390",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports en 1440",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ ''\n- 'Reviewed English title'\n\n    at file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:11:1758\n    at runNextTicks (node:internal/process/task_queues:65:5)\n    at process.processImmediate (node:internal/timers:472:9)\n    at async run (file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:7:28)\n    at async file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:11:97"
+}

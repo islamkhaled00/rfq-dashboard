@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Superscript/subscript and code semantics survive cleanup",
+      "ok": true
+    },
+    {
+      "name": "Explicit direction and alignment survive save normalization",
+      "ok": true
+    },
+    {
+      "name": "Unsafe markup, CSS and oversized spans are discarded",
+      "ok": true
+    },
+    {
+      "name": "Bounded raster image and alt text survive normalization",
+      "ok": true
+    },
+    {
+      "name": "Sanitization is idempotent",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "scope": "Shared client-side sanitizer only; not server hardening"
+}

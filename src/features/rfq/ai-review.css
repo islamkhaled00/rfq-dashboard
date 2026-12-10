@@ -1,0 +1,114 @@
+.rfq-ai {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.rfq-ai-stack {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+}
+.rfq-ai-controls,
+.rfq-ai-key {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rfq-ai-key input {
+  flex: 1;
+  min-width: 150px;
+}
+.rfq-ai label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+}
+.rfq-ai input,
+.rfq-ai select,
+.rfq-ai textarea {
+  width: 100%;
+  min-width: 0;
+}
+.rfq-ai select,
+.rfq-ai textarea {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+.rfq-ai textarea {
+  min-height: 145px;
+  resize: vertical;
+}
+.rfq-ai-fields {
+  display: grid;
+  gap: 15px;
+}
+.rfq-ai-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.rfq-ai-list {
+  display: grid;
+  gap: 9px;
+}
+.rfq-ai-row {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  border-radius: 10px;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.rfq-ai-row:hover {
+  background: var(--muted);
+}
+.rfq-ai-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.rfq-ai-row span,
+.rfq-ai-row small {
+  color: var(--muted-foreground);
+}
+.rfq-ai-error {
+  padding: 12px;
+  border: 1px solid #bd5a53;
+  border-radius: 8px;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.rfq-ai-preview {
+  width: 100%;
+  min-height: 800px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.rfq-ai code {
+  overflow-wrap: anywhere;
+}
+.rfq-ai summary {
+  cursor: pointer;
+}
+@media (max-width: 650px) {
+  .rfq-ai-pair {
+    grid-template-columns: 1fr;
+  }
+  .rfq-ai-controls > button {
+    flex-grow: 1;
+  }
+  .rfq-ai-preview {
+    min-height: 650px;
+  }
+}

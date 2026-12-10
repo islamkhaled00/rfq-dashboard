@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "zip": "E:\\ux\\ui\\RFQ-Desk-Shadcn-Prototype-v6.zip",
+  "bytes": 5033635,
+  "sha256": "96fe69aa0a1d1c054cd9761282c6ebf9b6f366a656b9dc715b80bc8b77f8c493",
+  "members": 472,
+  "archive_bytes_verified": true,
+  "preview_matches_dist": true,
+  "previous_releases_unchanged": true,
+  "scope": "Local prototype, not production/platform integration"
+}

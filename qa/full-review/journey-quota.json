@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Request save awaits canonical host ACK and rejects quota failure",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null
+}

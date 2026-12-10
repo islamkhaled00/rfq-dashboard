@@ -1,0 +1,56 @@
+{
+  "ok": true,
+  "scope": "Actual local MCP bridge and original preview; synthetic submissions; no ChatGPT account or platform publication",
+  "checks": [
+    {
+      "name": "Real MCP submissions appear in owner review inbox",
+      "ok": true
+    },
+    {
+      "name": "Original preview renders escaped untrusted text without fabricated contacts or verification",
+      "ok": true
+    },
+    {
+      "name": "Owner edit persists on server with a new revision",
+      "ok": true
+    },
+    {
+      "name": "Delayed real POST locks fields, reason and proposal selection across polling",
+      "ok": true
+    },
+    {
+      "name": "Human approval is server-persisted without publication",
+      "ok": true
+    },
+    {
+      "name": "Delayed real PATCH locks fields, reason and proposal selection across polling",
+      "ok": true
+    },
+    {
+      "name": "Editing an approved document requires fresh approval",
+      "ok": true
+    },
+    {
+      "name": "Rejection requires a reason and persists on server",
+      "ok": true
+    },
+    {
+      "name": "Reload preserves reviewed server states",
+      "ok": true
+    },
+    {
+      "name": "Arabic and English review page fits mobile viewport",
+      "ok": true
+    },
+    {
+      "name": "Intake toggle changes real server configuration",
+      "ok": true
+    },
+    {
+      "name": "Demo manager role without owner cookie cannot read the server inbox",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}

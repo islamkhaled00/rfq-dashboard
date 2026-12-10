@@ -1,0 +1,142 @@
+{
+  "source_sha256": {
+    "src/features/rfq/index.tsx": "b1ed6ce607c958540b160203ae1d98cf0cba0a96b654f5318e93a207279f920a",
+    "src/features/rfq/central-api.ts": "876b267bf63dd06376b55fbd278687cef04a096e47bdbecf0714f27813f4c2e4",
+    "src/features/rfq/embedded-workspace.tsx": "562c8c820750e85cbb11a067986b64c3f38f8f974f149c6bb989aa04988b7e4b",
+    "src/features/rfq/central-review.tsx": "b4d51d14877c09cc87a7e78a454b3852c833bcd856138b6749a4b415e836b919"
+  },
+  "generated_at": "2026-12-10T15:43:01.228Z",
+  "ok": true,
+  "checks": [
+    {
+      "name": "Actual MCP intake reaches main request register ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Full primary editor saves exact server revision and notification ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Owner approval cancel preserves pending; confirmed selection binds target ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Unconfigured platform never reports successful publication ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Further editor save revokes prior approval ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Historical revision opens read-only in primary preview ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Managed request local bin/restore retains server history and documents ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Responsive layout and error-free route ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Actual MCP intake reaches main request register en-1440",
+      "ok": true
+    },
+    {
+      "name": "Full primary editor saves exact server revision and notification en-1440",
+      "ok": true
+    },
+    {
+      "name": "Owner approval cancel preserves pending; confirmed selection binds target en-1440",
+      "ok": true
+    },
+    {
+      "name": "Unconfigured platform never reports successful publication en-1440",
+      "ok": true
+    },
+    {
+      "name": "Further editor save revokes prior approval en-1440",
+      "ok": true
+    },
+    {
+      "name": "Historical revision opens read-only in primary preview en-1440",
+      "ok": true
+    },
+    {
+      "name": "Managed request local bin/restore retains server history and documents en-1440",
+      "ok": true
+    },
+    {
+      "name": "Responsive layout and error-free route en-1440",
+      "ok": true
+    },
+    {
+      "name": "Actual MCP intake reaches main request register ar-390",
+      "ok": true
+    },
+    {
+      "name": "Full primary editor saves exact server revision and notification ar-390",
+      "ok": true
+    },
+    {
+      "name": "Owner approval cancel preserves pending; confirmed selection binds target ar-390",
+      "ok": true
+    },
+    {
+      "name": "Unconfigured platform never reports successful publication ar-390",
+      "ok": true
+    },
+    {
+      "name": "Further editor save revokes prior approval ar-390",
+      "ok": true
+    },
+    {
+      "name": "Historical revision opens read-only in primary preview ar-390",
+      "ok": true
+    },
+    {
+      "name": "Managed request local bin/restore retains server history and documents ar-390",
+      "ok": true
+    },
+    {
+      "name": "Responsive layout and error-free route ar-390",
+      "ok": true
+    },
+    {
+      "name": "Actual MCP intake reaches main request register en-390",
+      "ok": true
+    },
+    {
+      "name": "Full primary editor saves exact server revision and notification en-390",
+      "ok": true
+    },
+    {
+      "name": "Owner approval cancel preserves pending; confirmed selection binds target en-390",
+      "ok": true
+    },
+    {
+      "name": "Unconfigured platform never reports successful publication en-390",
+      "ok": true
+    },
+    {
+      "name": "Further editor save revokes prior approval en-390",
+      "ok": true
+    },
+    {
+      "name": "Historical revision opens read-only in primary preview en-390",
+      "ok": true
+    },
+    {
+      "name": "Managed request local bin/restore retains server history and documents en-390",
+      "ok": true
+    },
+    {
+      "name": "Responsive layout and error-free route en-390",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}

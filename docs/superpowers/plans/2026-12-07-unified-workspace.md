@@ -1,0 +1,12 @@
+# Unified primary workspace — implementation scope
+
+Approved behavior: one existing full-page editor and document preview for requests, supplier offers and report rows; no separate edit/preview dialogs. Offer edits must change only that offer. Return must retain originating list filters.
+
+Execution: one local inline stream in E:/ux/ui/rfq-reports-admin; no new dependencies, accounts, live publishing, private MCP access or paid services. Preserve v11 and test in isolated browser contexts before replacing the local dist. Stop if an external permission or a larger infrastructure scope is required.
+
+1. Snapshot current editor adapter, shell, offer/report views, schemas and immutable original fields. Add a behavioral browser RED for offer edit opening a dialog instead of the workspace.
+2. Add a narrowly scoped offer-document adapter: opaque per-session/per-language editor IDs, composite offer identity, escaped legacy note seeds, optional rich HTML per language, original sanitized editor input, host save acknowledgement before explicit iframe success. Preserve the other language, sibling offers, parent request and approval. Prevent writes when storage/collection is blocked; validate serialized canonical data before reporting success.
+3. Reuse EmbeddedWorkspace and the same editor/preview URLs, applying contextual labels/hidden request-only fields only for offer mode. Original request mode remains unchanged. Remove offer and report edit/preview dialogs; retain deletion confirmation. Report demos get the central preview read-only, never a persisted/editable invented request.
+4. Preserve offer tabs and report filters/pagination by keeping only the originating list mounted and hidden during workspace navigation. Return directly without resetting platform/report filters. Add report edit actions for stored active requests only.
+5. Test Arabic/English and mobile/desktop, offer rich text and per-language saves/reload, duplicate IDs, parent integrity, archived/deleted read-only, storage failure acknowledgement, request and demo report routing and filter return. Reuse original editor tool/safety tests and immutable field/language checks, explicitly qualifying changed host adapter/assets rather than rebasing old hashes.
+6. Bind the tested source/dist/reports, publish only the accepted candidate, verify exact main readback, close only owned QA listeners, and package a new ZIP preserving v11. Carry existing dependency advisories as unresolved production limitations.

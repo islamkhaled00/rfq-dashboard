@@ -1,0 +1,59 @@
+/* RFQ Desk shared identity for the original editor and document preview. */
+html[data-stitch-screen] {
+  --color-brand-primary: #102b4e;
+  --color-brand-hover: #1b416d;
+  --color-brand-subtle: #edf3f8;
+  --color-brand-border: #d7e3ef;
+  --border-focus: #087f68;
+  --bg-canvas: #f4f7fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #edf3f8;
+  --bg-muted: #e2e9f0;
+  --text-main: #162b43;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border-soft: #e2e9f0;
+  --border-medium: #cbd5e1;
+  --color-brand: #102b4e;
+  --color-brand-50: #edf3f8;
+  --color-brand-100: #d7e3ef;
+}
+html[data-stitch-screen] body { background: #f4f7fa !important; color: #162b43; font-family: 'Segoe UI',Tahoma,Arial,sans-serif !important; }
+html[data-stitch-screen=editor] .shell { width: 100%; max-width: none; padding-inline: clamp(12px,2vw,32px); }
+html[data-stitch-screen=supplier] .max-w-7xl { max-width: none; }
+html[data-stitch-screen] .rfq-prototype-notice { background: #edf3f8 !important; color: #475569 !important; padding: 5px 12px !important; }
+html[data-stitch-screen] .primary,html[data-stitch-screen] .bg-brand { background: #102b4e !important; color: #fff !important; }
+html[data-stitch-screen] .primary:hover,html[data-stitch-screen] .hover\:bg-brand-600:hover { background: #1b416d !important; }
+html[data-stitch-screen] .text-brand { color: #102b4e !important; }
+html[data-stitch-screen] .brand strong { color: #102b4e; }
+html[data-stitch-screen][data-theme=dark] {
+  --color-brand-primary: #adc7e6;
+  --color-brand-hover: #adc7e6;
+  --color-brand-subtle: #1c2b3d;
+  --color-brand-border: #2a394c;
+  --bg-canvas: #0d1420;
+  --bg-surface: #141f2e;
+  --bg-subtle: #1c2b3d;
+  --bg-muted: #2a394c;
+  --text-main: #e5edf5;
+  --text-secondary: #cbd5e1;
+  --text-muted: #a3b1c3;
+  --border-soft: #2a394c;
+  --border-medium: #3b4e66;
+  --color-brand: #adc7e6;
+  --color-brand-50: #1c2b3d;
+  --color-brand-100: #2a394c;
+}
+html[data-stitch-screen][data-theme=dark] body { background: #0d1420 !important; color: #e5edf5; }
+html[data-stitch-screen][data-theme=dark] .rfq-prototype-notice { background: #1c2b3d !important; color: #a3b1c3 !important; }
+html[data-stitch-screen][data-theme=dark] .primary,html[data-stitch-screen][data-theme=dark] .bg-brand { background: #254c77 !important; color: #fff !important; }
+html[data-stitch-screen][data-theme=dark] .brand strong,html[data-stitch-screen][data-theme=dark] .text-brand { color: #adc7e6 !important; }
+html[data-stitch-screen=supplier][data-theme=dark] :is(.bg-white,.bg-slate-50) { background: #141f2e; }
+html[data-stitch-screen=supplier][data-theme=dark] .bg-slate-100 { background: #1c2b3d; }
+html[data-stitch-screen=editor][data-theme=dark] :is(.toolbar button,#language-toggle,#theme-toggle,.mode button[aria-pressed=true],.action-pair button,input:not([type=checkbox]),textarea,select) { background: #1c2b3d; border-color: #2a394c; }
+html[data-stitch-screen=editor][data-embedded=true] .topbar,
+html[data-stitch-screen][data-embedded=true] .rfq-prototype-notice { display: none; }
+html[data-stitch-screen=editor][data-embedded=true] .workspace { padding-top: 16px; }
+html[data-stitch-screen=editor][data-embedded=true] .intro { margin-bottom: 16px; }
+html[data-stitch-screen=editor][data-embedded=true] .intro h1 { font-size: 24px; }
+@media print { html[data-stitch-screen] body { background: white !important; color: #162b43 !important; } .rfq-prototype-notice { display: none; } }

@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "mode": "v16",
+      "http_verified": true,
+      "exit_code": 0
+    },
+    {
+      "mode": "baseline",
+      "http_verified": true,
+      "exit_code": 0
+    },
+    {
+      "mode": "foreign_API_refused_without_stop",
+      "ok": true,
+      "refusal_reported": true
+    }
+  ],
+  "synthetic_private_removed": true
+}

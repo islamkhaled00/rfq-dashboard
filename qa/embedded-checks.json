@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "scope": "original editor/preview with local fixture adapter; guest projection demonstration, not authorization",
+  "checks": [
+    "editor loaded fixture",
+    "nested original preview",
+    "guest fixture projection",
+    "member contact links",
+    "quote form collapsed",
+    "zero page errors",
+    "zero external requests"
+  ]
+}

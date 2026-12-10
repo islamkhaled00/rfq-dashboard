@@ -1,0 +1,35 @@
+[
+  {
+    "id": "DI-01",
+    "probe": "Actual transitionRequest at maximum valid activity",
+    "transitionOk": true,
+    "activityLength": 2001,
+    "reloadRejected": true
+  },
+  {
+    "id": "DI-02",
+    "probe": "Actual exportRecord workflow projection",
+    "canonicalStatus": "draft",
+    "projectedPublication": "publish",
+    "projectedStatus": "active"
+  },
+  {
+    "id": "DI-03",
+    "probe": "Actual extracted moduleSaved callback",
+    "englishWasDistinct": true,
+    "englishOverwritten": true,
+    "descriptionUnchanged": true
+  },
+  {
+    "id": "DI-02",
+    "probe": "Actual storage readEntry precedence expression",
+    "selectedTitle": "stale"
+  },
+  {
+    "id": "SEC-EXPORT",
+    "probe": "Real makeWorkbook XLSX roundtrip",
+    "value": "=SUM(1,2)",
+    "type": 3,
+    "formula": null
+  }
+]

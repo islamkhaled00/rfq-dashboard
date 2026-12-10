@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "checks": [],
+  "errors": [],
+  "external": [],
+  "error": "AssertionError [ERR_ASSERTION]: All 14 canonical report platforms must appear in request register filter\n+ actual - expected\n\n+ [\n+   'made-eg',\n+   'made-sa',\n+   'made-ae',\n+   'made-qa',\n+   'made-bh',\n+   'made-kw',\n+   'made-om',\n+   'tenders-eg',\n+   'tenders-sa',\n+   'tenders-ae',\n+   'tenders-qa',\n+   'tenders-bh',\n+   'tenders-kw',\n+   'tenders-om'\n+ ]\n- []\n\n    at file:///E:/ux/ui/rfq-register-admin/tools/check-register-filters.mjs:17:123"
+}

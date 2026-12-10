@@ -1,0 +1,215 @@
+{
+  "review_type": "Bounded read-only follow-up of CF-01/CF-02/CF-03 and immediate regressions only",
+  "candidate_root": "E:\\dvp made in egypt\\RFQ-Desk\\versions\\v16-central",
+  "prior_report": {
+    "path": "qa/central-final-review.json",
+    "sha256": "9cc0e2b519dd21dcd670c3d26e76a4c4f58fd38131a5201b92d5d204bd899db5",
+    "preserved_unchanged": true,
+    "disposition": "Original rejected review retained; this report does not rewrite its historical verdict."
+  },
+  "summary": {
+    "prior_findings_addressed": [
+      "CF-01",
+      "CF-02",
+      "CF-03"
+    ],
+    "remaining_confirmed_blockers_in_followup_scope": 0,
+    "new_confirmed_exploitable_or_data_loss_regressions_in_followup_scope": 0,
+    "security_findings_by_severity": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0
+    }
+  },
+  "spec_compliance_verdict": {
+    "result": "pass_scoped_source_review",
+    "scope": "Original CF-01/02/03 only; other final parent acceptance remains pending",
+    "basis": "Independently inspected current implementation and supplied on-disk machine reports/harnesses. Original failure mechanisms are addressed at recorded hashes."
+  },
+  "task_quality_verdict": {
+    "result": "acceptable_for_scoped_followup_with_evidence_gaps",
+    "reason": "Fixes use schema parity plus isolation, fresh target-only merging and explicit partial-commit disclosure rather than masking failures. Focused before/after behavioral reports support CF-02/03. This is not a fresh reviewer-executed acceptance run or a production certificate."
+  },
+  "inspected_sha256": {
+    "qa/central-final-review.json": {
+      "sha256": "9cc0e2b519dd21dcd670c3d26e76a4c4f58fd38131a5201b92d5d204bd899db5"
+    },
+    "ai_bridge/central.py": {
+      "sha256": "a1e0a161d84c2ba5f5fce2c3539c2e10412accbcdac168162c823ac81c63f796"
+    },
+    "src/features/rfq/central-api.ts": {
+      "sha256": "25997e0b39e17eee7b1e72b69c946d936ff8b92fbc1295dc0f3caf154db57186"
+    },
+    "src/features/rfq/embedded-workspace.tsx": {
+      "sha256": "562c8c820750e85cbb11a067986b64c3f38f8f974f149c6bb989aa04988b7e4b"
+    },
+    "src/features/rfq/index.tsx": {
+      "sha256": "c43511380c1a788f4ad2502172ab0b1bb92e8d964f4e4cc67478aa751977092f"
+    },
+    "qa/review-regressions.json": {
+      "sha256": "883494e745be32585a91343d5aed665579d9bc1b46f352499557b230440d0f38"
+    },
+    "qa/review-regressions-integration.json": {
+      "sha256": "9a6f4b19a8a09eb51680b28e27c7ddd3b1882cd6a993e6d23f48a838ec758da5"
+    },
+    "qa/before-fix-review-regressions.json": {
+      "sha256": "0565c45c5c36ff589ae74a3e50340a01e4822106d26bc64c86981aa6edc0e41d"
+    },
+    "qa/before-fix-review-regressions-integration.json": {
+      "sha256": "22240d75a2ad93966188274caa167781af2ae00d5641617f4c284e24a2f670a4"
+    },
+    "qa/central-review-red.json": {
+      "sha256": "7498c3db9be11dc465269b35744ccde2d3e69051b4152b108c5c9c6c16c4254a"
+    },
+    "qa/central-ui-checks.json": {
+      "sha256": "1d709d636499a849b565d4ccd865be776bf99423dcfea9c1ba42dedb6cc1625b"
+    },
+    "ai_bridge/test_central.py": {
+      "sha256": "da9d17d4cf0c9bc8b8584e8d219afcf707dc229c2f60d584cedda719c5e7b5d7"
+    },
+    "src/features/rfq/central-api.test.ts": {
+      "sha256": "884faeeb77e2ed2f93fac25d22a0b5fc59df8c6c8003ff2dc2a3059d4e4657f1"
+    },
+    "tools/check-review-regressions.py": {
+      "sha256": "5986576fbd647a51c7baa285df6a42c5c0fcbdc1fe7e656afbf4bcef75bd26bf"
+    },
+    "tools/check-review-regressions.mjs": {
+      "sha256": "a9190ed9e57072c35e0d237581ac6d22aaa64961b9b1d037c5a1e1ace07be551"
+    },
+    "src/features/rfq/request-document-schema.ts": {
+      "sha256": "485ce9c48282f19d6bf2ee7cc007ea11d8e3f0d4067bd37279f533b7322d1865"
+    },
+    "src/features/rfq/request-lifecycle.ts": {
+      "sha256": "e0a0e40a5977f00b0c5728ee8fc03c3a2a277809df640ed27f369913df4f015e"
+    },
+    "src/features/rfq/request-store.ts": {
+      "sha256": "1213a1eb97c2915dc1741f4ee91aa0869ba5320d11d0b4aa655e35b9355b4b69"
+    }
+  },
+  "finding_dispositions": [
+    {
+      "id": "CF-01",
+      "status": "addressed",
+      "confidence": "high",
+      "source_evidence": [
+        {
+          "file": "ai_bridge/central.py",
+          "lines": "14,21-59",
+          "details": "text_length counts UTF-16 code units. Required document fields are checked; expiry/status/publication <=32 and reference <=256 now match client limits. Document HTML required. Reporting validates whenever property exists, including falsy input. Offer collection and bilingual HTML validated."
+        },
+        {
+          "file": "src/features/rfq/request-document-schema.ts",
+          "lines": "4-29",
+          "details": "Actual client limits inspected, not inferred from task summary."
+        },
+        {
+          "file": "src/features/rfq/central-api.ts",
+          "lines": "93-104",
+          "details": "isolateCentralEntries catches projection failure separately for each row."
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "327-359",
+          "details": "Only valid entries enter centralItems/import loop; incompatible row IDs disclosed and server data retained. One malformed row no longer throws through the entire refresh."
+        }
+      ],
+      "test_source_evidence": "ai_bridge/test_central.py 37-50 exercises oversized short fields in ASCII and astral Unicode, falsy reporting and malformed offers. central-api.test.ts 101-115 checks bad-row isolation alongside a valid row.",
+      "runtime_evidence_limit": "qa/central-review-red.json contains the original backend failure. No post-fix current-source six-central-test raw passing log was located in the inspected on-disk reports; backend closure is source-based plus test-source inspection, not independently rerun."
+    },
+    {
+      "id": "CF-02",
+      "status": "addressed",
+      "confidence": "high",
+      "source_evidence": [
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "311-315",
+          "details": "Single setRecords wrapper updates authoritative recordsRef synchronously before React state."
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "724-753",
+          "details": "moduleSaved reads current target from recordsRef, awaits save, then merges acknowledged target into recordsRef.current instead of persisting a captured whole register."
+        },
+        {
+          "file": "src/features/rfq/central-api.ts",
+          "lines": "74-92",
+          "details": "mergeAcknowledgedRecord preserves unrelated latest rows. It refuses disappeared or concurrently changed target, permitting a polling mirror already identical to ACK."
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "453-472,691-707",
+          "details": "Central-backed collection and submit paths also use fresh target-only merge after await."
+        }
+      ],
+      "machine_evidence": "qa/before-fix-review-regressions.json records actual local request disappearance. qa/review-regressions.json records the same named delayed-ACK/new-local check passing.",
+      "harness_evidence": "tools/check-review-regressions.mjs line 10 delays the real draft response after upstream fetch, creates a local-only request through UI, releases ACK and asserts both that local request survives and acknowledged server target title updates. It does not merely unit-test the merge helper."
+    },
+    {
+      "id": "CF-03",
+      "status": "addressed",
+      "confidence": "high",
+      "source_evidence": [
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "724,737-742,761-773",
+          "details": "committed retains server return before projection/persistence. Error disclosure names saved revision, revoked approval and retained server copy, requesting storage repair/reload instead of claiming unchanged canonical data."
+        },
+        {
+          "file": "src/features/rfq/embedded-workspace.tsx",
+          "lines": "181-194",
+          "details": "Negative ACK now says full save was not confirmed and directs owner to dashboard/server state; removed unchanged assertion."
+        }
+      ],
+      "machine_evidence": "Before-fix focused report fails waiting for Server saved revision 2. Current focused report marks quota-refusal partial-save disclosure passing.",
+      "harness_evidence": "tools/check-review-regressions.mjs line 11 overrides only canonical localStorage writes to throw quota error, asserts iframe error does not claim unchanged, waits for exact dashboard revision disclosure, then reads owner API and asserts revision 2/pending_review."
+    }
+  ],
+  "machine_reports_interpretation": {
+    "focused_before_after": {
+      "before": "qa/before-fix-review-regressions.json",
+      "after": "qa/review-regressions.json",
+      "before_passed": false,
+      "after_passed": true,
+      "after_checks": [
+        {
+          "name": "CF-02 delayed canonical ACK preserves new local-only request",
+          "ok": true
+        },
+        {
+          "name": "CF-03 server commit plus quota refusal reports partial save honestly",
+          "ok": true
+        }
+      ]
+    },
+    "integration_after": {
+      "path": "qa/review-regressions-integration.json",
+      "ok": true,
+      "browser_exit_code": 0,
+      "interpretation": "Supports real MCP seeding, owner API/browser regression harness completion and cleanup. Its second check label says four owner roundtrips, but current invoked mjs contains two focused CF-02/03 tests; do not count that label as independent four-roundtrip evidence."
+    },
+    "red_evidence": {
+      "path": "qa/central-review-red.json",
+      "interpretation": "Contains backend malformed-field behavioral failure and a separate browser bootstrap import failure (missing pywintypes). The bootstrap error itself is not CF-02/03 behavioral reproduction; later before-fix-review-regressions.json provides those actual outcomes. Later backend subtest failures share the already inserted bad row; not all are independent reproductions."
+    },
+    "other_supplied_machine_report": "qa/central-ui-checks.json reports actual four viewport/language owner flow scenarios with all checks true; not rerun and not used to widen this follow-up into overall acceptance.",
+    "claimed_tsc_lint_build_frontend_backend_totals": "The task summary says exit0/58 frontend units/6 central backend tests. Inspected existing qa JSON reports did not contain a fresh source-bound raw output for these current totals. Older ai-backend-checks/final-verification six-test outputs refer to legacy bridge tests and earlier source, so they were explicitly not substituted as current central-test proof."
+  },
+  "remaining_gaps": [
+    "No tests, browsers or servers were launched in this follow-up. Machine results are independently read artifacts, not reviewer-executed runs.",
+    "Current green focused reports do not embed source/build hashes or execution timestamps. They support observed outcomes but cannot alone prove execution against these exact current hashes. Report records their hashes separately from source hashes.",
+    "Raw post-fix current-source tsc/lint/build, 58 frontend-unit and six central-backend test completion output was not available in the inspected machine reports. Parent should retain it for final acceptance; this follow-up does not invent or inherit those results.",
+    "Integration report second-label mismatch must not be presented as four executed roundtrips by that specific two-case regression harness.",
+    "Target conflict prevention is inspected and unit-tested in source; current focused browser evidence covers unrelated new-local preservation, not every same-target, collection or submit timing interleaving.",
+    "Partial-commit reporting does not make browser/server writes transactional. Failed local mirroring still requires owner recovery, now disclosed. Unknown network outcome before receipt of server return is conservatively reported unconfirmed.",
+    "No broadened audit of unrelated legacy UI, live connectors, attachments transport, deployment, dependencies, PDF/XLSX or auth boundaries performed here. Prior residual gaps remain unless separately resolved by parent acceptance.",
+    "Other final parent acceptance is pending. No production certification or live platform publication claim."
+  ],
+  "verification": {
+    "all_recorded_inputs_hash_stable_before_write": true,
+    "write_scope": "qa/central-final-review-followup.json only",
+    "product_changes": false,
+    "network_installs_servers_private_state_access": false
+  }
+}

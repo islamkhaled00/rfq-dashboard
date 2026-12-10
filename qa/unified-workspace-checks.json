@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Offer edit uses primary full-page workspace, not a dialog",
+      "ok": true
+    }
+  ],
+  "errors": []
+}

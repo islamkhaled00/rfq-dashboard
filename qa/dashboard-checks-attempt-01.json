@@ -1,0 +1,28 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "Arabic RTL and persistent prototype disclosure",
+      "ok": true
+    },
+    {
+      "name": "Request search and platform/status filters",
+      "ok": true
+    },
+    {
+      "name": "Read-only platform publication simulation is disabled",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot simulate manager approval",
+      "ok": true
+    },
+    {
+      "name": "Manager workflow explicitly remains a local simulation",
+      "ok": true
+    }
+  ],
+  "error": "locator.waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.rfq-document-frame').contentFrame().locator('#startup-message[hidden]') to be visible\u001b[22m\n\u001b[2m    60 × locator resolved to hidden <p hidden=\"\" role=\"status\" id=\"startup-message\"></p>\u001b[22m\n\n    at E:\\ux\\ui\\rfq-shadcn-admin\\tools\\check-dashboard.mjs:72:51",
+  "errors": [],
+  "external": []
+}

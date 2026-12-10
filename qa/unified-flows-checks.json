@@ -1,0 +1,167 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Offer uses the primary editor with safe offer-only seed ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Acknowledged rich save preserves parent, other offer and other language ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Both content languages remain independently editable in the same primary editor ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Same primary preview renders the offer, not its parent ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Archived preview returns to the same offer collection ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Rejected host persistence never reports an explicit offer save ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Report rows use primary request preview and preserve filters on return ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Report edit opens the existing primary request editor ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Generated report examples use the same editor with session-only saves, not fake stored requests ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Canonical rich offer survives a full reload without wrong-target drafts ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer uses the primary editor with safe offer-only seed en 1440",
+      "ok": true
+    },
+    {
+      "name": "Acknowledged rich save preserves parent, other offer and other language en 1440",
+      "ok": true
+    },
+    {
+      "name": "Both content languages remain independently editable in the same primary editor en 1440",
+      "ok": true
+    },
+    {
+      "name": "Same primary preview renders the offer, not its parent en 1440",
+      "ok": true
+    },
+    {
+      "name": "Archived preview returns to the same offer collection en 1440",
+      "ok": true
+    },
+    {
+      "name": "Rejected host persistence never reports an explicit offer save en 1440",
+      "ok": true
+    },
+    {
+      "name": "Report rows use primary request preview and preserve filters on return en 1440",
+      "ok": true
+    },
+    {
+      "name": "Report edit opens the existing primary request editor en 1440",
+      "ok": true
+    },
+    {
+      "name": "Generated report examples use the same editor with session-only saves, not fake stored requests en 1440",
+      "ok": true
+    },
+    {
+      "name": "Canonical rich offer survives a full reload without wrong-target drafts en 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer uses the primary editor with safe offer-only seed ar 390",
+      "ok": true
+    },
+    {
+      "name": "Acknowledged rich save preserves parent, other offer and other language ar 390",
+      "ok": true
+    },
+    {
+      "name": "Both content languages remain independently editable in the same primary editor ar 390",
+      "ok": true
+    },
+    {
+      "name": "Same primary preview renders the offer, not its parent ar 390",
+      "ok": true
+    },
+    {
+      "name": "Archived preview returns to the same offer collection ar 390",
+      "ok": true
+    },
+    {
+      "name": "Rejected host persistence never reports an explicit offer save ar 390",
+      "ok": true
+    },
+    {
+      "name": "Report rows use primary request preview and preserve filters on return ar 390",
+      "ok": true
+    },
+    {
+      "name": "Report edit opens the existing primary request editor ar 390",
+      "ok": true
+    },
+    {
+      "name": "Generated report examples use the same editor with session-only saves, not fake stored requests ar 390",
+      "ok": true
+    },
+    {
+      "name": "Canonical rich offer survives a full reload without wrong-target drafts ar 390",
+      "ok": true
+    },
+    {
+      "name": "Offer uses the primary editor with safe offer-only seed en 390",
+      "ok": true
+    },
+    {
+      "name": "Acknowledged rich save preserves parent, other offer and other language en 390",
+      "ok": true
+    },
+    {
+      "name": "Both content languages remain independently editable in the same primary editor en 390",
+      "ok": true
+    },
+    {
+      "name": "Same primary preview renders the offer, not its parent en 390",
+      "ok": true
+    },
+    {
+      "name": "Archived preview returns to the same offer collection en 390",
+      "ok": true
+    },
+    {
+      "name": "Rejected host persistence never reports an explicit offer save en 390",
+      "ok": true
+    },
+    {
+      "name": "Report rows use primary request preview and preserve filters on return en 390",
+      "ok": true
+    },
+    {
+      "name": "Report edit opens the existing primary request editor en 390",
+      "ok": true
+    },
+    {
+      "name": "Generated report examples use the same editor with session-only saves, not fake stored requests en 390",
+      "ok": true
+    },
+    {
+      "name": "Canonical rich offer survives a full reload without wrong-target drafts en 390",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}

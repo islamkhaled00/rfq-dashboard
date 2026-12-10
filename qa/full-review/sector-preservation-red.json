@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "checks": [],
+  "errors": [],
+  "external": [],
+  "error": "AssertionError [ERR_ASSERTION]: Unchanged existing sector must remain selected and preserved\n+ actual - expected\n\n+ ''\n- 'المعدات الصناعية'\n\n    at file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:10:1162\n    at async run (file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:6:28)\n    at async file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:10:97"
+}

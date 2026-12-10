@@ -1,0 +1,111 @@
+{
+  "ok": true,
+  "scope": "Synthetic isolated local offers; no real profile, parent request changes or MCP writes",
+  "checks": [
+    {
+      "name": "Offer preview is offer-specific, safe and tooltip-backed ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer edit persists both languages across reload ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer archive hides it, survives reload and updates active counter ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Deletion requires confirmation and is recoverable after reload ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot delete or restore deleted offers ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Parent request and other offers are unchanged, responsive actions fit ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer preview is offer-specific, safe and tooltip-backed en 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer edit persists both languages across reload en 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer archive hides it, survives reload and updates active counter en 1440",
+      "ok": true
+    },
+    {
+      "name": "Deletion requires confirmation and is recoverable after reload en 1440",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot delete or restore deleted offers en 1440",
+      "ok": true
+    },
+    {
+      "name": "Parent request and other offers are unchanged, responsive actions fit en 1440",
+      "ok": true
+    },
+    {
+      "name": "Offer preview is offer-specific, safe and tooltip-backed ar 390",
+      "ok": true
+    },
+    {
+      "name": "Offer edit persists both languages across reload ar 390",
+      "ok": true
+    },
+    {
+      "name": "Offer archive hides it, survives reload and updates active counter ar 390",
+      "ok": true
+    },
+    {
+      "name": "Deletion requires confirmation and is recoverable after reload ar 390",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot delete or restore deleted offers ar 390",
+      "ok": true
+    },
+    {
+      "name": "Parent request and other offers are unchanged, responsive actions fit ar 390",
+      "ok": true
+    },
+    {
+      "name": "Offer preview is offer-specific, safe and tooltip-backed en 390",
+      "ok": true
+    },
+    {
+      "name": "Offer edit persists both languages across reload en 390",
+      "ok": true
+    },
+    {
+      "name": "Offer archive hides it, survives reload and updates active counter en 390",
+      "ok": true
+    },
+    {
+      "name": "Deletion requires confirmation and is recoverable after reload en 390",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot delete or restore deleted offers en 390",
+      "ok": true
+    },
+    {
+      "name": "Parent request and other offers are unchanged, responsive actions fit en 390",
+      "ok": true
+    },
+    {
+      "name": "Storage failure is fail-closed: corrupt",
+      "ok": true
+    },
+    {
+      "name": "Storage failure is fail-closed: quota",
+      "ok": true
+    }
+  ],
+  "errors": []
+}

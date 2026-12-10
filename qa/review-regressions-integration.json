@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "source_sha256": {
+    "src/features/rfq/index.tsx": "b1ed6ce607c958540b160203ae1d98cf0cba0a96b654f5318e93a207279f920a",
+    "src/features/rfq/central-api.ts": "876b267bf63dd06376b55fbd278687cef04a096e47bdbecf0714f27813f4c2e4",
+    "src/features/rfq/embedded-workspace.tsx": "562c8c820750e85cbb11a067986b64c3f38f8f974f149c6bb989aa04988b7e4b"
+  },
+  "scope": "Actual loopback MCP/owner API + synthetic isolated browser. No platform/LLM provider connection.",
+  "checks": [
+    {
+      "name": "Real MCP initialize, seven-tool discovery and four central draft submissions",
+      "ok": true
+    },
+    {
+      "name": "Two focused owner-browser regressions: delayed canonical ACK merge and server-commit plus local-quota failure",
+      "ok": true
+    }
+  ],
+  "browser_exit_code": 0,
+  "owned_service_stopped": true,
+  "private_test_state_removed": true
+}

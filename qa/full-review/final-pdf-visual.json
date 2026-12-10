@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "mode": "Manual visual inspection of actual exported PDF in isolated Chromium native PDF viewer",
+  "pdf": "qa/report-exports/request-ar-1440.pdf",
+  "pdf_sha256": "541956010077b2914bd2a034da7e039996ba70b025404e65ebfba27725faba28",
+  "screenshot": "qa/full-review/final-ar-pdf-render.png",
+  "screenshot_sha256": "1020938486e209b3c597f361b8b66ae5ad1a3107e9780c78bac17352b96cba4b",
+  "observed": [
+    "Arabic heading and connected Arabic fields visible",
+    "SPECIAL-009 reference not reversed",
+    "ISO dates in expected order",
+    "Synthetic formula/HTML-looking title is drawn as text",
+    "Content fits the exported page"
+  ],
+  "limits": [
+    "One representative Arabic desktop export visually inspected; all four PDF exports have automated byte/font/selection checks",
+    "Not an Office/Excel desktop compatibility or exhaustive PDF accessibility certification"
+  ]
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+private/
+private-*/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+.env
+.env.*
+qa/*.png
+qa/**/*.png
+qa/*.xlsx
+qa/*.pdf
+qa/*.zip

@@ -1,0 +1,157 @@
+import { z } from 'zod'
+import { fixtures, type Bilingual, type RfqRecord, type Role } from './model'
+import { reportingMetadataSchema } from './reports/metadata'
+import { editorDocumentSchema } from './request-document-schema'
+
+export const RECORDS_STORAGE_KEY = 'rfq-prototype-requests-v1'
+export type CollectionAction = 'archive' | 'delete' | 'restore'
+const bilingual = z.object({
+  ar: z.string().max(20000),
+  en: z.string().max(20000),
+})
+const schema = z
+  .array(
+    z.object({
+      id: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
+      control: z
+        .object({
+          revision: z.number().int().positive(),
+          status: z.enum(['pending_review', 'approved', 'rejected']),
+          targets: z.array(z.string()).max(14),
+          hash: z.string().regex(/^[a-f0-9]{64}$/),
+        })
+        .optional(),
+      reporting: reportingMetadataSchema.optional(),
+      reference: z.string().max(256).optional(),
+      documents: z
+        .object({
+          ar: editorDocumentSchema.optional(),
+          en: editorDocumentSchema.optional(),
+        })
+        .optional(),
+      title: bilingual,
+      company: bilingual,
+      sector: bilingual,
+      description: bilingual,
+      location: bilingual,
+      platform: z.enum(['supply', 'build', 'industry']),
+      status: z.enum(['draft', 'pending', 'approved', 'published', 'closed']),
+      expiry: z.string().max(32),
+      html: z.string().max(5_000_000).optional(),
+      offers: z
+        .array(
+          z.object({
+            id: z.string().max(128),
+            company: bilingual,
+            note: bilingual,
+            html: z
+              .object({ ar: z.string().max(60000), en: z.string().max(60000) })
+              .optional(),
+            collection: z.enum(['active', 'archived', 'deleted']).optional(),
+          })
+        )
+        .max(500),
+      activity: z.array(bilingual).max(2000),
+      collection: z.enum(['active', 'archived', 'deleted']).optional(),
+    })
+  )
+  .max(500)
+  .refine(
+    (records) => new Set(records.map((r) => r.id)).size === records.length,
+    'Duplicate record IDs'
+  )
+export function parseStoredRecords(raw: string | null): RfqRecord[] {
+  if (raw === null) return fixtures
+  if (raw.length > 6_000_000)
+    throw new Error('Stored requests exceed the local prototype limit')
+  return schema.parse(JSON.parse(raw))
+}
+export function loadLocalRecords(): {
+  records: RfqRecord[]
+  canPersist: boolean
+  error: Bilingual | null
+} {
+  try {
+    return {
+      records: parseStoredRecords(localStorage.getItem(RECORDS_STORAGE_KEY)),
+      canPersist: true,
+      error: null,
+    }
+  } catch {
+    return {
+      records: fixtures,
+      canPersist: false,
+      error: {
+        ar: 'تعذر قراءة السجلات المحلية. لم نستبدل البيانات المخزنة. يمكنك متابعة بيانات التجربة أو إعادة ضبطها صراحة من الإعدادات.',
+        en: 'Stored requests could not be read. Existing storage was not overwritten. Continue with fixtures or explicitly reset from settings.',
+      },
+    }
+  }
+}
+export function moveRequest(
+  records: RfqRecord[],
+  id: string,
+  action: CollectionAction,
+  role: Role
+): { ok: boolean; records: RfqRecord[]; message: Bilingual } {
+  const record = records.find((r) => r.id === id)
+  const fail = (ar: string, en: string) => ({
+    ok: false,
+    records,
+    message: { ar, en },
+  })
+  if (!record) return fail('الطلب غير موجود.', 'Request not found.')
+  const collection = record.collection ?? 'active'
+  if (
+    (action === 'delete' ||
+      (action === 'restore' && collection === 'deleted')) &&
+    role !== 'manager'
+  )
+    return fail(
+      'النقل للمحذوفات واسترجاعها يتطلب دور المدير في هذه المحاكاة.',
+      'Moving to or restoring from the recycle bin requires the manager role in this simulation.'
+    )
+  if (
+    (action === 'archive' && collection !== 'active') ||
+    (action === 'delete' && collection === 'deleted') ||
+    (action === 'restore' && collection === 'active')
+  )
+    return fail(
+      'الإجراء غير متاح لحالة الطلب الحالية.',
+      'This action is unavailable for the current collection.'
+    )
+  const target =
+    action === 'archive'
+      ? 'archived'
+      : action === 'delete'
+        ? 'deleted'
+        : 'active'
+  const message = {
+    ar:
+      action === 'archive'
+        ? 'أُرشف الطلب محليًا وأُلغي اعتماده المحاكى. لم تُرسل أوامر إلى منصة.'
+        : action === 'delete'
+          ? 'نُقل الطلب إلى المحذوفات المحلية؛ يمكن استرجاعه ولم تُحذف مستنداته.'
+          : 'استُرجع الطلب محليًا كمسودة تحتاج مراجعة واعتمادًا جديدًا.',
+    en:
+      action === 'archive'
+        ? 'Request archived locally and simulated approval revoked. No platform command was sent.'
+        : action === 'delete'
+          ? 'Request moved to the local recycle bin. Documents are retained for restoration.'
+          : 'Request restored locally as a draft requiring fresh review and approval.',
+  }
+  return {
+    ok: true,
+    records: records.map((r) =>
+      r.id === id
+        ? {
+            ...r,
+            collection: target,
+            status: 'draft',
+            activity: [...r.activity, message],
+          }
+        : r
+    ),
+    message,
+  }
+}

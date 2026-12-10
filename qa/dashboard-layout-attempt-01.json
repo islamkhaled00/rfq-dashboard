@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "scope": "Isolated synthetic browser records; dashboard layout only, no user profile or live MCP store writes",
+  "checks": [
+    {
+      "name": "Layout acceptance failure",
+      "ok": false,
+      "error": "Expected values to be strictly equal:\n\n0 !== 1\n"
+    }
+  ],
+  "errors": [],
+  "external": []
+}

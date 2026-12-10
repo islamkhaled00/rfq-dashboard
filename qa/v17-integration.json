@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Three drafts seeded, one approved, dispatch blocked as expected",
+      "ok": true
+    }
+  ],
+  "browser_exit_code": 0,
+  "private_test_state_removed": true
+}

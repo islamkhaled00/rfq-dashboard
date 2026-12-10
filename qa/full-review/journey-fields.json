@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports ar 390",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports en 1440",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports en 390",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null
+}

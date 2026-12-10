@@ -1,0 +1,1 @@
+{"exit_code":1,"browser_checks_passed":2,"cause":"Queue still displayed pre-save revision; stale approval was correctly refused. Refresh queue before save ACK; expose review error inside modal. Windows cleanup retry added separately.","live_platform_operations":0}

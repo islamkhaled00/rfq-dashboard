@@ -1,0 +1,282 @@
+"""Synthetic acceptance tests; never use the real user's store."""
+import copy
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRATCH = ROOT.parent / 'rfq-ai-test-scratch'
+
+
+def submission(external_id='synthetic-001'):
+    return dict(external_id=external_id, source_label='Synthetic caller (unverified)',
+                title={'ar': 'طلب تجريبي', 'en': 'Synthetic request'},
+                company={'ar': '', 'en': ''}, sector={'ar': '', 'en': ''},
+                location={'ar': '', 'en': ''},
+                description={'ar': '', 'en': '<script>alert(1)</script>\nPlain description'},
+                expiry='2027-01-31', platform='supply')
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        SCRATCH.mkdir(exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
+        from ai_bridge.store import Store
+        self.store = Store(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_submit_idempotent_escaped_and_review_state_machine(self):
+        from ai_bridge.store import BridgeError
+        data = submission()
+        first = self.store.submit(data)
+        self.assertEqual(first['status'], 'pending_review')
+        self.assertEqual(first['data']['phone'], '')
+        self.assertNotIn('<script>', first['html'])
+        self.assertIn('&lt;script&gt;', first['html'])
+        self.assertEqual(self.store.submit(data)['id'], first['id'])
+        changed = copy.deepcopy(data)
+        changed['title']['en'] = 'Changed'
+        with self.assertRaises(BridgeError):
+            self.store.submit(changed)
+        with self.assertRaises(BridgeError):
+            self.store.update(first['id'], 999, changed, 'agent')
+        approved = self.store.review(first['id'], 1, 'approve', '')
+        self.assertEqual(approved['status'], 'approved')
+        with self.assertRaises(BridgeError):
+            self.store.update(first['id'], 2, changed, 'agent')
+        edited = self.store.update(first['id'], 2, changed, 'owner')
+        self.assertEqual(edited['status'], 'pending_review')
+        self.assertIsNone(edited['reviewed_at'])
+        rejected = self.store.review(first['id'], 3, 'reject', 'Not suitable')
+        self.assertEqual(rejected['status'], 'rejected')
+        with self.assertRaises(BridgeError):
+            self.store.update(first['id'], 4, changed, 'agent')
+        self.assertEqual(len(self.store.list()), 1)
+
+
+class ValidationTests(StoreTests):
+    def test_invalid_schema_and_private_path(self):
+        from ai_bridge.store import BridgeError, Store
+        variants = []
+        for key, value in [('status', 'approved'), ('html', '<b>bad</b>'), ('expiry', '2027-02-30'), ('external_id', '../bad'), ('platform', 'other'), ('phone', None), ('source_label', 'x' * 81)]:
+            data = submission()
+            data[key] = value
+            variants.append(data)
+        for field in ('title', 'description'):
+            data = submission()
+            data[field] = {'ar': ' ', 'en': ''}
+            variants.append(data)
+        for field, length in [('title', 301), ('description', 20001)]:
+            data = submission()
+            data[field]['en'] = 'x' * length
+            variants.append(data)
+        data = submission()
+        data['description']['en'] = '&' * 20000
+        variants.append(data)
+        for data in variants:
+            with self.subTest(keys=list(data)):
+                with self.assertRaises(BridgeError) as caught:
+                    self.store.submit(data)
+                self.assertEqual(caught.exception.status, 422)
+        with self.assertRaises(ValueError):
+            Store(ROOT / 'public' / 'must-not-create')
+        self.assertFalse((ROOT / 'public' / 'must-not-create').exists())
+        p = self.store.submit(submission())
+        with self.assertRaises(BridgeError) as caught:
+            self.store.review(p['id'], True, 'approve', '')
+        self.assertEqual(caught.exception.status, 422)
+
+    def test_transactions_concurrency_restart_and_key_revocation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from ai_bridge.store import BridgeError, Store
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            records = list(pool.map(lambda _: self.store.submit(submission()), range(12)))
+        self.assertEqual(len({p['id'] for p in records}), 1)
+        ident = records[0]['id']
+        def edit(_):
+            try:
+                self.store.update(ident, 1, submission(), 'agent')
+                return 'ok'
+            except BridgeError as exc:
+                return exc.status
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(edit, range(8)))
+        self.assertEqual(results.count('ok'), 1)
+        self.assertEqual(results.count(409), 7)
+        token = self.store.rotate_key()
+        self.assertTrue(self.store.agent_valid(token))
+        self.store.rotate_key()
+        self.assertFalse(self.store.agent_valid(token))
+        approved = self.store.review(ident, 2, 'approve', '')
+        restarted = Store(self.tmp.name)
+        self.assertEqual(restarted.get(ident), approved)
+        with self.assertRaises(BridgeError):
+            restarted.update(ident, 3, submission(), 'agent')
+
+
+class HTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import socket
+        import threading
+        import time
+        import uvicorn
+        import httpx2
+        from ai_bridge.server import create_app
+        SCRATCH.mkdir(exist_ok=True)
+        cls.tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
+        cls.sock = socket.socket()
+        cls.sock.bind(('127.0.0.1', 0))
+        cls.port = cls.sock.getsockname()[1]
+        cls.base = f'http://127.0.0.1:{cls.port}'
+        cls.origin = 'http://127.0.0.1:8788'
+        cls.app = create_app(Path(cls.tmp.name), cls.port, cls.origin)
+        cls.server = uvicorn.Server(uvicorn.Config(cls.app, host='127.0.0.1', port=cls.port, access_log=False, log_level='critical'))
+        cls.thread = threading.Thread(target=cls.server.run, kwargs={'sockets': [cls.sock]}, daemon=True)
+        cls.thread.start()
+        for _ in range(100):
+            if cls.server.started:
+                break
+            time.sleep(.05)
+        if not cls.server.started:
+            raise RuntimeError('Synthetic server failed to start')
+        cls.client = httpx2.Client(base_url=cls.base, follow_redirects=False)
+        import re
+        link = (Path(cls.tmp.name) / 'owner-access.html').read_text(encoding='utf-8')
+        code = re.search(r'code=([^"&]+)', link).group(1)
+        response = cls.client.get('/api/ai/bootstrap', params={'code': code})
+        assert response.status_code == 303
+        cookie = response.headers['set-cookie'].lower()
+        assert 'httponly' in cookie and 'samesite=strict' in cookie and 'path=/api/ai' in cookie
+        assert response.headers['location'] == cls.origin + '/rfq?view=ai'
+        cls.bootstrap_code = code
+        cls.headers = {'Origin': cls.origin, 'X-RFQ-Review': '1'}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.close()
+        cls.server.should_exit = True
+        cls.thread.join(10)
+        cls.sock.close()
+        cls.tmp.cleanup()
+
+    def test_streamed_body_limit_cookie_and_disabled_state(self):
+        import httpx2
+        c = self.client
+        # PUT is not an owner mutation route; a streamed POST is still bounded.
+        response = c.post('/api/ai/config', content=iter([b'x' * 131072, b'x' * 131073]), headers={**self.headers, 'Content-Type': 'application/json'})
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': 'true'}, headers=self.headers).status_code, 422)
+        self.assertEqual(c.post('/api/ai/config', content='{broken', headers={**self.headers, 'Content-Type': 'application/json'}).status_code, 422)
+        self.assertEqual(c.get('/api/ai/config', headers={'Host': 'localhost:' + str(self.port)}).status_code, 403)
+        self.assertEqual(c.options('/api/ai/config', headers={'Host': 'evil.example', 'Origin': self.origin, 'Access-Control-Request-Method': 'POST'}).status_code, 403)
+        self.assertEqual(c.get('/api/ai/config').headers['cache-control'], 'no-store')
+        self.assertEqual(c.get('/api/ai/config').json()['private_owner_file'], str(Path(self.tmp.name) / 'owner-access.html'))
+        self.assertNotIn('code=', (Path(self.tmp.name) / 'owner-access.html').read_text())
+        token = c.post('/api/ai/agent-key', json={}, headers=self.headers).json()['token']
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': False}, headers=self.headers).status_code, 200)
+        self.assertEqual(c.post('/mcp', json={}, headers={'Authorization': 'Bearer ' + token}).status_code, 403)
+        status = c.get('/api/ai/status').json()
+        self.assertFalse(status['publish_connected'])
+        self.assertTrue(status['authenticated'])
+
+    def test_owner_security_and_real_mcp_protocol(self):
+        import asyncio
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+        c = self.client
+        self.assertFalse(c.get('/api/ai/status').json()['enabled'])
+        self.assertEqual(c.get('/api/ai/bootstrap', params={'code': self.bootstrap_code}).status_code, 401)
+        self.assertEqual(c.get('/api/ai/config', headers={'Host': 'evil.example'}).status_code, 403)
+        self.assertEqual(c.get('/api/ai/config', headers={'Origin': 'http://evil.example'}).status_code, 403)
+        with httpx2.Client(base_url=self.base) as outsider:
+            self.assertEqual(outsider.get('/api/ai/config').status_code, 401)
+            self.assertEqual(outsider.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 401)
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}).status_code, 403)
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers={'Origin': self.origin}).status_code, 403)
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers={**self.headers, 'Origin': 'http://evil.example'}).status_code, 403)
+        token = c.post('/api/ai/agent-key', json={}, headers=self.headers).json()['token']
+        self.assertEqual(c.post('/mcp', json={}).status_code, 401)
+        self.assertEqual(c.post('/mcp', json={}, headers={'Authorization': 'Bearer ' + token}).status_code, 403)
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
+        cors = c.options('/api/ai/config', headers={'Origin': self.origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type,x-rfq-review'})
+        self.assertEqual(cors.headers['access-control-allow-origin'], self.origin)
+        self.assertEqual(cors.headers['access-control-allow-credentials'], 'true')
+        self.assertNotIn('access-control-allow-origin', c.options('/api/ai/config', headers={'Origin': 'http://evil.example', 'Access-Control-Request-Method': 'POST'}).headers)
+        self.assertEqual(c.post('/api/ai/config', content='x' * (256 * 1024 + 1), headers={**self.headers, 'Content-Type': 'application/json'}).status_code, 413)
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True, 'status': 'approved'}, headers=self.headers).status_code, 422)
+        async def protocol():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        initialized = await session.initialize()
+                        self.assertEqual(initialized.server_info.name, 'rfq-ai-bridge')
+                        tools = await session.list_tools()
+                        self.assertEqual(sorted(t.name for t in tools.tools), sorted(['rfq_get_request', 'rfq_list_requests', 'rfq_submit_request', 'rfq_update_request','rfq_list_drafts','rfq_get_draft','rfq_update_draft']))
+                        result = await session.call_tool('rfq_submit_request', {'data': submission('http-001')})
+                        self.assertFalse(result.is_error, str(result))
+                        import json
+                        proposal = result.structured_content or json.loads(result.content[0].text)
+                        if 'result' in proposal:
+                            proposal = proposal['result']
+                        self.assertEqual(proposal['status'], 'pending_review')
+                        again = await session.call_tool('rfq_submit_request', {'data': submission('http-001')})
+                        self.assertEqual(again.structured_content or json.loads(again.content[0].text), result.structured_content or json.loads(result.content[0].text))
+                        different = submission('http-001')
+                        different['title']['en'] = 'Different idempotency payload'
+                        self.assertTrue((await session.call_tool('rfq_submit_request', {'data': different})).is_error)
+                        success_update = await session.call_tool('rfq_update_request', {'id': proposal['id'], 'revision': 1, 'data': submission('http-001')})
+                        self.assertFalse(success_update.is_error)
+                        proposal = success_update.structured_content or json.loads(success_update.content[0].text)
+                        self.assertEqual(proposal['revision'], 2)
+                        bad = submission('http-bad')
+                        bad['status'] = 'approved'
+                        invalid = await session.call_tool('rfq_submit_request', {'data': bad})
+                        self.assertTrue(invalid.is_error)
+                        listing = await session.call_tool('rfq_list_requests', {})
+                        self.assertFalse(listing.is_error)
+                        get = await session.call_tool('rfq_get_request', {'id': proposal['id']})
+                        self.assertFalse(get.is_error)
+                        forbidden = await session.call_tool('rfq_approve_request', {'id': proposal['id']})
+                        self.assertTrue(forbidden.is_error)
+                        update = await session.call_tool('rfq_update_request', {'id': proposal['id'], 'revision': 999, 'data': submission('http-001')})
+                        self.assertTrue(update.is_error)
+                        return proposal
+        proposal = asyncio.run(protocol())
+        ident = proposal['id']
+        route = '/api/ai/proposals/' + ident
+        self.assertEqual(c.get(route).json()['id'], ident)
+        self.assertEqual(c.post(route + '/review', json={'revision': 1, 'decision': 'approve', 'reason': ''}, headers={'Authorization': 'Bearer ' + token, 'Origin': self.origin}).status_code, 403)
+        revision = proposal['revision']
+        with httpx2.Client(base_url=self.base, headers={**self.headers, 'Authorization': 'Bearer ' + token}) as agent_only:
+            self.assertEqual(agent_only.post(route + '/review', json={'revision': revision, 'decision': 'approve', 'reason': ''}).status_code, 401)
+            self.assertEqual(agent_only.get(route).status_code, 401)
+        approved = c.post(route + '/review', json={'revision': revision, 'decision': 'approve', 'reason': ''}, headers=self.headers)
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.json()['status'], 'approved')
+        self.assertEqual(c.patch(route, json={'revision': revision, 'data': submission('http-001')}, headers=self.headers).status_code, 409)
+        edited = c.patch(route, json={'revision': revision + 1, 'data': submission('http-001')}, headers=self.headers)
+        self.assertEqual(edited.json()['status'], 'pending_review')
+        self.assertIsNone(edited.json()['reviewed_at'])
+        self.assertEqual(c.post(route + '/review', json={'revision': revision + 2, 'decision': 'reject', 'reason': ''}, headers=self.headers).status_code, 422)
+        self.assertEqual(c.post(route + '/review', json={'revision': revision + 2, 'decision': 'reject', 'reason': 'Synthetic rejection'}, headers=self.headers).json()['status'], 'rejected')
+        async def rejected_edit():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+                        attempt = await session.call_tool('rfq_update_request', {'id': ident, 'revision': revision + 3, 'data': submission('http-001')})
+                        self.assertTrue(attempt.is_error)
+        asyncio.run(rejected_edit())
+        self.assertEqual(c.get(route).json()['status'], 'rejected')
+        rotated = c.post('/api/ai/agent-key', json={}, headers=self.headers)
+        self.assertEqual(rotated.status_code, 200)
+        self.assertEqual(c.post('/mcp', json={}, headers={'Authorization': 'Bearer ' + token}).status_code, 401)
+        self.assertNotIn('token', c.get('/api/ai/config').json())
+
+
+if __name__ == '__main__':
+    unittest.main()

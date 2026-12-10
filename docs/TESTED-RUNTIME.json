@@ -1,0 +1,16 @@
+{
+  "scope": "Observed installed local test runtime; not a dependency-advisory or antivirus verdict",
+  "python_environment": "Existing Hermes Python environment selected by private python-path.txt; no installation performed",
+  "packages": {
+    "mcp": "2.3.0",
+    "starlette": "1.9.0",
+    "uvicorn": "0.54.0",
+    "pydantic": "2.14.1",
+    "httpx2": "2.15.1"
+  },
+  "browser": "Existing Playwright Chromium installation, chromium-1234, used for isolated QA",
+  "external_chatgpt_connection_tested": false,
+  "platform_publishing_connected": false,
+  "windows_private_directory_acl_reviewed": false,
+  "antivirus_scan_performed": false
+}

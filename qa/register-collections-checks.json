@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Request archive refuses storage failure without disappearing ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Filtered archive appears immediately, survives reload, restores as draft ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Deleted request appears immediately, survives reload and restores ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Request archive refuses storage failure without disappearing en 1440",
+      "ok": true
+    },
+    {
+      "name": "Filtered archive appears immediately, survives reload, restores as draft en 1440",
+      "ok": true
+    },
+    {
+      "name": "Deleted request appears immediately, survives reload and restores en 1440",
+      "ok": true
+    },
+    {
+      "name": "Request archive refuses storage failure without disappearing ar 390",
+      "ok": true
+    },
+    {
+      "name": "Filtered archive appears immediately, survives reload, restores as draft ar 390",
+      "ok": true
+    },
+    {
+      "name": "Deleted request appears immediately, survives reload and restores ar 390",
+      "ok": true
+    },
+    {
+      "name": "Request archive refuses storage failure without disappearing en 390",
+      "ok": true
+    },
+    {
+      "name": "Filtered archive appears immediately, survives reload, restores as draft en 390",
+      "ok": true
+    },
+    {
+      "name": "Deleted request appears immediately, survives reload and restores en 390",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null,
+  "scope": "Isolated fixture browser only; user browser data not inspected"
+}

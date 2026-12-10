@@ -1,0 +1,5 @@
+{
+  "output": "RUN  v4.1.4 E:/ux/ui/rfq-full-review\n\n ❯ src/features/rfq/model.test.ts (6 tests | 1 failed) 16ms\n     × exports the original document record contract with synthetic contacts 9ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  src/features/rfq/model.test.ts > local RFQ prototype model > exports the original document record contract with synthetic contacts\nAssertionError: expected 'pending' to be 'publish' // Object.is equality\n\nExpected: \"publish\"\nReceived: \"pending\"\n\n ❯ src/features/rfq/model.test.ts:77:39\n     75|     expect(record.id).toBe('H104')\n     76|     expect(record.fields.status).toBe('active')\n     77|     expect(record.fields.publication).toBe('publish')\n       |                                       ^\n     78|     expect(record.fields.email).toMatch(/@fixture\\.invalid$/)\n     79|     expect(record.fields['delivery-location']).toBeTruthy()\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed | 7 passed (8)\n      Tests  1 failed | 42 passed (43)\n   Start at  11:56:12\n   Duration  1.42s (transform 973ms, setup 0ms, import 3.00s, tests 407ms, environment 1ms)",
+  "exit_code": 1,
+  "error": null
+}

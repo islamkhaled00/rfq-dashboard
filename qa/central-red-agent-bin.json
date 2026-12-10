@@ -1,0 +1,1 @@
+{"command":"python -m unittest ai_bridge.test_central -v","tests":5,"passed":4,"failed":1,"confirmed":"Agent could set collection=deleted before explicit actor collection guard; corrected within candidate only."}

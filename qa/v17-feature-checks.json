@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Exact reference search stops substring matches",
+      "ok": true
+    },
+    {
+      "name": "Save, apply and remove a named filter preset",
+      "ok": true
+    },
+    {
+      "name": "Multi-select archives and the undo bar restores",
+      "ok": true
+    },
+    {
+      "name": "Two editor saves expose a field diff",
+      "ok": true
+    },
+    {
+      "name": "Audit log downloads as a real workbook",
+      "ok": true
+    },
+    {
+      "name": "Notification opens the exact request",
+      "ok": true
+    },
+    {
+      "name": "Status panel and reports show real delivery outcomes",
+      "ok": true
+    },
+    {
+      "name": "Accessibility floor: legible text and visible focus",
+      "ok": true
+    },
+    {
+      "name": "Initial payload budget holds after vendor split",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "scope": "Synthetic v17 feature acceptance: presets, exact search, bulk archive/undo, diff, audit workbook, notification deep link, delivery outcomes, a11y floor, payload budget"
+}

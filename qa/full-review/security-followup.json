@@ -1,0 +1,301 @@
+{
+  "summary": {
+    "new_confirmed_blockers": 0,
+    "new_confirmed_security_vulnerabilities": 0,
+    "ar": "لا توجد موانع مؤكدة جديدة في التغييرات المحددة التي روجعت. إصلاحات حدود الحفظ واللغة والوصف وإسقاط الحالة مثبتة بمراجعة المصدر واختبارات وظائف صغيرة مستقلة. هذا ليس اعتمادًا لأمان الإنتاج.",
+    "en": "No new confirmed blockers in the scoped follow-up. Persistence bounds, language/description retention and workflow projection fixes were independently checked against current source and targeted function probes. Not production certification."
+  },
+  "project": "E:/ux/ui/rfq-full-review",
+  "mode": "Read-only product review. Only this report written under qa/full-review. No servers, browser/HTTP calls, dependency/native OCR/API calls, installs, private profiles, owner data or protected-instance interaction.",
+  "current_source_sha256": {
+    "src/features/rfq/request-store.ts": "ad914a21598b3d67caa90cdbc49655ecdbe17a125d449c78aa7eaa7492950fc9",
+    "src/features/rfq/request-document.ts": "72f6174e00af7a079c7303991c5c16507a3b0b442247b759698605cfe97824ae",
+    "src/features/rfq/request-document-schema.ts": "c61202f127496123db9a4d13d0da2b776deab48f2304d7d31e1a8838b5b0d52e",
+    "src/features/rfq/model.ts": "8b8b8e1470c8668a7bb56eff5df9b243bb9baa6dc9d37b702cfa1bbb479ea563",
+    "src/features/rfq/request-lifecycle.ts": "96bf0168d14401cc5523276ffd02c592a5fbf61e0b9fb20df188d08a3cfe3225",
+    "src/features/rfq/embedded-workspace.tsx": "27022cab2aa4bf564713c71195fcc1488d7db924388345656fc4745dd022a1b1",
+    "tools/embed-storage.js": "7b11cca0f60c9be5efd3ef2c2621dfe92010c16f722fa9ac37a15137d684900e",
+    "tools/embed-workspace-context.js": "9d1c248f44bcdaded88ed9dfb598ee4f4aa62b589a5c030fcc65c1c356bb6229",
+    "src/features/rfq/index.tsx": "78c0b08592e77c175877b5035197fedd9fdeb32506cb01a67375c0795f53e3e9",
+    "qa/full-review/ocr-preview.json": "e309f667a4c12d173d477dff1a2276947c6ef407f3cb3b93cd9f8b73afc3926f",
+    "qa/full-review/ocr-rules.json": "ba224123402b13bda34f59fd7df289a9390b34bd5e19d65505d6b280a9e09d06"
+  },
+  "source_changed_between_inspection_and_report": [],
+  "ocr": {
+    "authoritative_preview": "qa/full-review/ocr-preview.json",
+    "authoritative_rules": "qa/full-review/ocr-rules.json",
+    "applied_groups": [
+      1,
+      5
+    ],
+    "focus": [
+      "Correctness and boundary conditions",
+      "Exception handling and truthful async save results",
+      "Security/input sanitization and permission boundaries",
+      "React effect dependencies/cleanup",
+      "Precision over speculative findings"
+    ],
+    "coverage_note": "Preview is the original baseline list. request-store.ts, request-document.ts and request-document-schema.ts are absent there; they were reviewed under the explicit follow-up scope extension. No claim to review all 319 OCR-selected baseline files. Parent-provided CLI execution was not repeated."
+  },
+  "scope": {
+    "full_files": [
+      "src/features/rfq/request-store.ts",
+      "src/features/rfq/request-document.ts",
+      "src/features/rfq/request-document-schema.ts",
+      "tools/embed-storage.js",
+      "tools/embed-workspace-context.js"
+    ],
+    "sections": [
+      {
+        "file": "src/features/rfq/model.ts",
+        "lines": "1-40,286-350"
+      },
+      {
+        "file": "src/features/rfq/request-lifecycle.ts",
+        "lines": "1-80"
+      },
+      {
+        "file": "src/features/rfq/embedded-workspace.tsx",
+        "lines": "1-230"
+      },
+      {
+        "file": "src/features/rfq/index.tsx",
+        "lines": "340-430,550-640,1925-1972"
+      }
+    ],
+    "unreviewed": "Unchanged/backend files, generated public/dist output, build tool wiring and out-of-scope components were not re-inspected. No production or original-instance verdict."
+  },
+  "new_confirmed_blockers": [],
+  "original_findings_followup": [
+    {
+      "check_id": "DI-01",
+      "status": "addressed-in-reviewed-paths",
+      "evidence": [
+        {
+          "file": "src/features/rfq/request-store.ts",
+          "lines": "5-18",
+          "detail": "Validate complete serialized candidate before storage write; exceptions return false."
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "568-620,622-633",
+          "detail": "Action/save/create update visible state only after persistRequestRecords returns true."
+        }
+      ],
+      "independent_probe": {
+        "valid_2000_activity_input_transitioning_to_2001": "persistence refused",
+        "storage_write_calls": 0,
+        "quota_throw": "persistence returned false"
+      }
+    },
+    {
+      "check_id": "DI-02",
+      "status": "addressed-in-reviewed-hosted-request-path",
+      "evidence": [
+        {
+          "file": "src/features/rfq/embedded-workspace.tsx",
+          "lines": "51-87",
+          "detail": "Fresh canonical seed plus SHA256 content stamp excludes workflow and includes content language."
+        },
+        {
+          "file": "tools/embed-storage.js",
+          "lines": "6-11,18-24",
+          "detail": "Per-language draft key, explicit conflict choice, canonical core preview plus local attachments/contact extras."
+        },
+        {
+          "file": "tools/embed-workspace-context.js",
+          "lines": "14-19",
+          "detail": "Visible canonical/draft recovery choice; no automatic discard on detecting conflict."
+        }
+      ],
+      "verification": "Static source confirmation only; browser cache scenarios were parent-reported, not rerun."
+    },
+    {
+      "check_id": "DI-03",
+      "status": "addressed-in-reviewed-canonical-save-path",
+      "evidence": [
+        {
+          "file": "src/features/rfq/request-document.ts",
+          "lines": "14-36,45-56",
+          "detail": "Validated document snapshot, separate language documents, selected-language field/description updates, reference/expiry reporting reconciliation."
+        },
+        {
+          "file": "src/features/rfq/model.ts",
+          "lines": "296-348",
+          "detail": "Language-aware title/company/location/body export; saved contacts/terms and reference retained."
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "582-620",
+          "detail": "Current records/lang dependencies and canonical document mutation before persisted success."
+        }
+      ],
+      "independent_probe": {
+        "english_title_retained": true,
+        "arabic_title_updated": true,
+        "arabic_description_updated": true,
+        "updated_candidate_persisted_to_mock_storage": true
+      }
+    },
+    {
+      "check_id": "DI-04",
+      "status": "addressed-in-reviewed-export-projection",
+      "evidence": [
+        {
+          "file": "src/features/rfq/model.ts",
+          "lines": "331-333",
+          "detail": "Only published maps to publish; closed remains closed; hostStatus carries exact canonical workflow."
+        }
+      ],
+      "independent_probe": {
+        "draft": "pending/active",
+        "pending": "pending/active",
+        "approved": "pending/active",
+        "published": "publish/active",
+        "closed": "pending/closed"
+      },
+      "limit": "Actual rendered five-state labels were parent-tested, not browser-retested here."
+    },
+    {
+      "check_id": "FOLLOWUP-ACK",
+      "status": "confirmed-source",
+      "evidence": [
+        {
+          "file": "src/features/rfq/embedded-workspace.tsx",
+          "lines": "100-175,178-183",
+          "detail": "Origin/exact source/id guards; bounded title/html; host-side sanitizer; request document passed to save callback; ACK uses matching type/id/token and persistence result; legacy generic message only accepted for transient context."
+        },
+        {
+          "file": "tools/embed-workspace-context.js",
+          "lines": "4-10",
+          "detail": "Request sender correlates exact parent origin/source/id/token and rejects false ACK/timeout."
+        }
+      ],
+      "limit": "No new HTTP/browser messaging attack or generated editor handshake execution in this pass."
+    },
+    {
+      "check_id": "FOLLOWUP-RESET",
+      "status": "addressed-source-confirmed",
+      "evidence": [
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "1937-1967",
+          "detail": "Explicit confirmation precedes reset, persistence failure returns without state mutation, fixture reset scope is disclosed."
+        }
+      ]
+    },
+    {
+      "check_id": "FOLLOWUP-CREATE",
+      "status": "addressed-source-confirmed",
+      "evidence": [
+        {
+          "file": "src/features/rfq/request-store.ts",
+          "lines": "20-42",
+          "detail": "Collision avoidance, validated legacy platform fallback and mapped reporting platform metadata."
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "622-633",
+          "detail": "Creation refuses full-candidate validation/quota failure before state/open."
+        }
+      ]
+    }
+  ],
+  "precise_residual_risks": [
+    {
+      "check_id": "RESIDUAL-CROSS-TAB",
+      "label": "manual-review; pre-existing DI-M01, not a new blocker",
+      "risk": "medium data-integrity under concurrent tabs",
+      "confidence": "high for source pattern, browser behavior not rerun",
+      "evidence": [
+        {
+          "file": "src/features/rfq/request-store.ts",
+          "lines": "5-15",
+          "detail": "Whole-array unconditional setItem; no compare/version/merge with existing canonical state."
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "353-371,591-605",
+          "detail": "Snapshot-based component state and subsequent whole-array persistence."
+        },
+        {
+          "file": "src/features/rfq/embedded-workspace.tsx",
+          "lines": "51,78-85",
+          "detail": "Seed key is record-only even though payload contains one hostLanguage."
+        },
+        {
+          "file": "tools/embed-storage.js",
+          "lines": "2-3,18-22",
+          "detail": "Draft keys are language-specific but seed retrieval is shared record-only."
+        }
+      ],
+      "risk_detail_ar": "الحفظ من تبويبين قد يطغى على تغييرات أحدث؛ كما أن تبويبين بلغتين مختلفتين يشتركان في مفتاح البذرة للطلب نفسه. فصل مفاتيح المسودات لا يحقق وحده تزامن السجل أو البذرة.",
+      "recommendation": "If concurrent-tab editing is supported, add canonical revision/conflict checks and record+language seed isolation, then test two tabs editing distinct records and the same request in different languages. Otherwise document single-tab usage. Do not infer multi-tab coverage from single-tab AR/EN visits."
+    }
+  ],
+  "verification": {
+    "execution": "node subprocess exit 0; TypeScript transpiled in memory with installed TypeScript; actual scoped functions exercised using mocks only for storage. No product files written.",
+    "probe_results": [
+      {
+        "check": "activity_cap",
+        "accepted": false,
+        "writes": 0
+      },
+      {
+        "check": "language_description",
+        "englishRetained": true,
+        "arabicUpdated": true,
+        "descriptionUpdated": true,
+        "validPersist": true
+      },
+      {
+        "check": "quota",
+        "accepted": false
+      },
+      {
+        "check": "workflow",
+        "values": [
+          {
+            "status": "draft",
+            "publication": "pending",
+            "projectedStatus": "active"
+          },
+          {
+            "status": "pending",
+            "publication": "pending",
+            "projectedStatus": "active"
+          },
+          {
+            "status": "approved",
+            "publication": "pending",
+            "projectedStatus": "active"
+          },
+          {
+            "status": "published",
+            "publication": "publish",
+            "projectedStatus": "active"
+          },
+          {
+            "status": "closed",
+            "publication": "pending",
+            "projectedStatus": "closed"
+          }
+        ]
+      }
+    ],
+    "parent_reported_not_independently_repeated": [
+      "49 new unit tests",
+      "96 screen visits",
+      "AR/EN 1440/390 request saves and other-language retention",
+      "quota/cache/cap and baseline regression",
+      "real MCP integration"
+    ]
+  },
+  "gaps": [
+    "No full re-audit, new dependency audit, secret scan or backend review. Earlier manual-review gaps are not silently closed.",
+    "No generated public/dist correspondence verification; SHA bindings refer to the inspected source snapshot only.",
+    "No concurrent-tab, sanitizer-fuzz, IndexedDB error/abort or full request ACK browser re-execution.",
+    "Only reviewed paths can be marked addressed; parent test results are explicitly attributed, not represented as independently executed."
+  ],
+  "ar_handoff": "المراجعة التكميلية لم تثبت عائقًا جديدًا. الإصلاحات المحددة اجتازت فحوص المصدر والوظائف المستقلة المذكورة. بقي التزامن بين التبويبات خطرًا متبقيًا مشروطًا، وليس إعادة فتح للنتائج الأربع التي عولجت. لا تغيير في كود المنتج ولا مساس بالنسخ الأصلية."
+}

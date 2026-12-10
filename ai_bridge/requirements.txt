@@ -1,0 +1,5 @@
+# Existing environment; no packages were installed by this implementation.
+mcp==2.3.0
+starlette
+uvicorn
+# Pydantic and httpx2 are provided by the official MCP SDK dependency graph.

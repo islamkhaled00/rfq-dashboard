@@ -1,0 +1,76 @@
+{
+  "ok": true,
+  "scope": "Synthetic local prototype; no production backend or entitlement proof",
+  "checks": [
+    {
+      "name": "Arabic RTL and persistent prototype disclosure",
+      "ok": true
+    },
+    {
+      "name": "Request search and platform/status filters",
+      "ok": true
+    },
+    {
+      "name": "Read-only platform publication simulation is disabled",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot simulate manager approval",
+      "ok": true
+    },
+    {
+      "name": "Manager workflow explicitly remains a local simulation",
+      "ok": true
+    },
+    {
+      "name": "Supplied original editor is mounted in the dashboard",
+      "ok": true
+    },
+    {
+      "name": "Local editor save updates shell and revokes simulated approval",
+      "ok": true
+    },
+    {
+      "name": "Guest fixture projection hides contact links",
+      "ok": true
+    },
+    {
+      "name": "Member fixture projection displays contact links",
+      "ok": true
+    },
+    {
+      "name": "Navigation view: platforms",
+      "ok": true
+    },
+    {
+      "name": "Navigation view: approvals",
+      "ok": true
+    },
+    {
+      "name": "Navigation view: sends",
+      "ok": true
+    },
+    {
+      "name": "Navigation view: settings",
+      "ok": true
+    },
+    {
+      "name": "English LTR toggle",
+      "ok": true
+    },
+    {
+      "name": "Dark theme toggle",
+      "ok": true
+    },
+    {
+      "name": "Mobile navigation and viewport containment",
+      "ok": true
+    },
+    {
+      "name": "No browser page errors or external requests",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}

@@ -1,0 +1,8 @@
+{
+  "ok": false,
+  "checks": [],
+  "errors": [],
+  "external": [],
+  "error": "AssertionError [ERR_ASSERTION]: Rejected archive must retain the request in the active register\n\n0 !== 1\n\n    at file:///E:/ux/ui/rfq-register-admin/tools/check-register-collections.mjs:21:10",
+  "scope": "Isolated fixture browser only; user browser data not inspected"
+}

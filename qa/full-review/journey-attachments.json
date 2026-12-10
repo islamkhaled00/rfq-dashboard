@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Second attachment slot remains intact across language and reload",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null
+}

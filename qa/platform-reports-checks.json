@@ -1,0 +1,105 @@
+{
+  "ok": true,
+  "base": "http://127.0.0.1:8797",
+  "checks": [
+    {
+      "name": "Catalog, current-data disclosure and date-basis filtering ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Saudi/electrical/current query and pagination ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Actual XLSX includes all filtered matches with literal formula text ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Original reference uses safe primary preview ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Actual selected PDF downloads with embedded Arabic font ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Demo mode/drilldown and report controls preserve stored requests ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Catalog, current-data disclosure and date-basis filtering en 1440",
+      "ok": true
+    },
+    {
+      "name": "Saudi/electrical/current query and pagination en 1440",
+      "ok": true
+    },
+    {
+      "name": "Actual XLSX includes all filtered matches with literal formula text en 1440",
+      "ok": true
+    },
+    {
+      "name": "Original reference uses safe primary preview en 1440",
+      "ok": true
+    },
+    {
+      "name": "Actual selected PDF downloads with embedded Arabic font en 1440",
+      "ok": true
+    },
+    {
+      "name": "Demo mode/drilldown and report controls preserve stored requests en 1440",
+      "ok": true
+    },
+    {
+      "name": "Catalog, current-data disclosure and date-basis filtering ar 390",
+      "ok": true
+    },
+    {
+      "name": "Saudi/electrical/current query and pagination ar 390",
+      "ok": true
+    },
+    {
+      "name": "Actual XLSX includes all filtered matches with literal formula text ar 390",
+      "ok": true
+    },
+    {
+      "name": "Original reference uses safe primary preview ar 390",
+      "ok": true
+    },
+    {
+      "name": "Actual selected PDF downloads with embedded Arabic font ar 390",
+      "ok": true
+    },
+    {
+      "name": "Demo mode/drilldown and report controls preserve stored requests ar 390",
+      "ok": true
+    },
+    {
+      "name": "Catalog, current-data disclosure and date-basis filtering en 390",
+      "ok": true
+    },
+    {
+      "name": "Saudi/electrical/current query and pagination en 390",
+      "ok": true
+    },
+    {
+      "name": "Actual XLSX includes all filtered matches with literal formula text en 390",
+      "ok": true
+    },
+    {
+      "name": "Original reference uses safe primary preview en 390",
+      "ok": true
+    },
+    {
+      "name": "Actual selected PDF downloads with embedded Arabic font en 390",
+      "ok": true
+    },
+    {
+      "name": "Demo mode/drilldown and report controls preserve stored requests en 390",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "scope": "Synthetic isolated browsers; actual downloads reopened; PDF byte/font/selection checks, not yet visual rendering acceptance"
+}

@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Rejected irregular-column operation leaves all content unchanged",
+      "ok": true
+    },
+    {
+      "name": "Table border 3 renders in editor and saved preview",
+      "ok": true
+    },
+    {
+      "name": "Table border 0 renders in editor and saved preview",
+      "ok": true
+    },
+    {
+      "name": "Rejected oversized table cannot reappear through undo",
+      "ok": true
+    },
+    {
+      "name": "Image dimensions render rather than only changing HTML attributes",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "scope": "Built local editor; no live backend"
+}

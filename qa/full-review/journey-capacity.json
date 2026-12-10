@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "500-request cap rejects creation before canonical persistence",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null
+}

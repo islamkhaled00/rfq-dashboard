@@ -1,0 +1,214 @@
+{
+  "review_type": "Single-pass, read-only static correctness/security review of local v16 prototype; not production certification",
+  "candidate_root": "E:\\dvp made in egypt\\RFQ-Desk\\versions\\v16-central",
+  "immutable_baseline_root": "E:\\dvp made in egypt\\RFQ-Desk\\versions\\v14-baseline",
+  "summary": {
+    "security_findings_by_severity": {
+      "critical": 0,
+      "high": 0,
+      "medium": 1,
+      "low": 0
+    },
+    "functional_blockers": 1,
+    "additional_functional_findings": 1,
+    "confirmed_blocker_count": 2
+  },
+  "spec_compliance_verdict": {
+    "result": "changes_required",
+    "reason": "Owner/agent separation, revision invalidation, atomic stale-batch rejection, exact stored targets and safe unconfigured dispatch are present. Schema parity and async local-state preservation have confirmed source-level defects. Live pending-only platform synchronization is unavailable, not certified."
+  },
+  "task_quality_verdict": {
+    "result": "changes_required",
+    "reason": "Reviewability and explicit non-publication behavior are sound, but an authenticated agent can persist a UI-incompatible snapshot and async saves can overwrite unrelated newer local-only records. Error ACK also misstates post-commit outcomes."
+  },
+  "inspected_primary_files": {
+    "ai_bridge/central.py": {
+      "sha256": "a03cb87212ca72324c7e6d8f445c21c820fa0f5570af2163d736e5905632b47a",
+      "lines": 113,
+      "baseline_exists": false
+    },
+    "ai_bridge/server.py": {
+      "sha256": "547cbdb1f9a46af64fc0472174d47cf441eca7b4f291fcc883bd124ba5253a6a",
+      "lines": 220,
+      "baseline_exists": true,
+      "baseline_sha256": "d4f311dffe22c1e2143807ca93e1e1eeaf659a6d180e2cdb24877245d2c70b5b"
+    },
+    "src/features/rfq/central-api.ts": {
+      "sha256": "eb5e2d135fe2368cd4f2293551faa1e33762a7d6f39b5b75fe7b5905dfcf780f",
+      "lines": 72,
+      "baseline_exists": false
+    },
+    "src/features/rfq/embedded-workspace.tsx": {
+      "sha256": "9811c454b4dfa89e3a1b77ad2e844a10e425188619b32cb6743edb58195c17ab",
+      "lines": 366,
+      "baseline_exists": true,
+      "baseline_sha256": "27022cab2aa4bf564713c71195fcc1488d7db924388345656fc4745dd022a1b1"
+    }
+  },
+  "supporting_source_files_inspected_partially": {
+    "src/features/rfq/index.tsx": {
+      "sha256": "c38953371ae6d7dca4d90f9613161cebf7a5747984c1275f3b16660f64b165f5"
+    },
+    "src/features/rfq/request-lifecycle.ts": {
+      "sha256": "e0a0e40a5977f00b0c5728ee8fc03c3a2a277809df640ed27f369913df4f015e"
+    },
+    "src/features/rfq/request-document-schema.ts": {
+      "sha256": "485ce9c48282f19d6bf2ee7cc007ea11d8e3f0d4067bd37279f533b7322d1865"
+    },
+    "ai_bridge/store.py": {
+      "sha256": "28a9523ca247b29f25ef45edfd37bc6ec649c91ccf5b012c2e7344ac34e0e663"
+    },
+    "src/features/rfq/model.ts": {
+      "sha256": "0059f2dc02a173d8facc58b6d8078334ea1ac903bd8981eab9b28562b1245bd9"
+    },
+    "src/features/rfq/sync-status.tsx": {
+      "sha256": "33cc09393e043c44962bb5a234ab16af107664c7dd316da7f589eb9fd8d302a0"
+    },
+    "src/features/rfq/central-review.tsx": {
+      "sha256": "262b69e561ed811f3011a7e414832476d81d2d3e323924209ed849042dd16957"
+    },
+    "public\\rfq-module\\assets\\workspace-context.js": {
+      "sha256": "9d1c248f44bcdaded88ed9dfb598ee4f4aa62b589a5c030fcc65c1c356bb6229"
+    },
+    "src\\features\\rfq\\request-document.ts": {
+      "sha256": "3fa86283fef9620749d5d3326f364cb05b18ecec9f0b381e8196889bd140f04e"
+    }
+  },
+  "baseline_comparison": {
+    "ai_bridge/central.py": "New; no baseline file",
+    "src/features/rfq/central-api.ts": "New; no baseline file",
+    "ai_bridge/server.py": "Compared actual full v16 source and v14 diff; existing Guard/owner-cookie boundaries retained around new routes",
+    "src/features/rfq/embedded-workspace.tsx": "Compared actual full v16 source and v14 diff; new attachment hashing and await-onSaved ACK inspected",
+    "src/features/rfq/index.tsx": "Relevant current call sites and v14 moduleSaved compared; asynchronous server-save suspension is new"
+  },
+  "confirmed_blockers": [
+    {
+      "id": "CF-01",
+      "category": "Input validation / authenticated workflow availability",
+      "severity": "medium",
+      "confidence": "high",
+      "title": "MCP draft accepts document field values that the central UI cannot parse",
+      "evidence": [
+        {
+          "file": "ai_bridge/central.py",
+          "lines": "38-40,75-89",
+          "snippet": "Document fields are only required to be strings <=20000; successful validation commits the snapshot."
+        },
+        {
+          "file": "src/features/rfq/request-document-schema.ts",
+          "lines": "9-12",
+          "snippet": "expiry/status/publication max(32); reference max(256)"
+        },
+        {
+          "file": "src/features/rfq/central-api.ts",
+          "lines": "44-63",
+          "snippet": "controlledRecord calls parseStoredRecords without a per-record failure boundary"
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "318-355",
+          "snippet": "One controlledRecord exception aborts the refresh loop and sets centralConnected(false)."
+        }
+      ],
+      "source_proof": "An otherwise valid record with documents.en.fields.status containing 33 characters passes backend validation (<=20000), but deterministically fails the client max(32) schema. The top-level status is separately normalized to pending and does not repair the nested field. Agent rfq_update_draft can create this record at revision 0. A new malformed row triggers controlledRecord on each refresh, preventing ordinary imported record updates and displaying the owner service as disconnected.",
+      "impact": "An authorized agent can poison central import availability for this browser until the incompatible record is repaired through a compatible route; no owner approval bypass or arbitrary code execution is claimed.",
+      "recommendation": "Align the backend nested document/offer/reporting schema with the client accepted schema and isolate malformed server entries during import; do not silently discard data.",
+      "verification": "Confirmed by independently traced source constraints and callers; no application execution or runtime reproduction performed."
+    },
+    {
+      "id": "CF-02",
+      "category": "Async correctness / local data preservation",
+      "severity": "medium",
+      "confidence": "high",
+      "title": "Async editor save replaces the entire register from a pre-await snapshot",
+      "evidence": [
+        {
+          "file": "src/features/rfq/embedded-workspace.tsx",
+          "lines": "163-177",
+          "snippet": "await onSaved(...) before success ACK"
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "711-729",
+          "snippet": "Build next from captured records; await saveCentral(...); persistRequestRecords(next,...); setRecords(next)"
+        },
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "747-758",
+          "snippet": "newDraft persists [draft,...records] and remains independently callable from navigation"
+        }
+      ],
+      "source_proof": "Start a central-backed editor save for A. While requests/draft awaits network response, navigate and create local-only B, which persists a newer register. A resumes with its captured next array lacking B and persists/replaces the entire register. refreshCentral cannot recover B because B was never submitted to the central server. v14 moduleSaved had no await between capturing and persisting this array.",
+      "impact": "A newly created local-only request can be lost from the canonical browser register during an in-flight save. Concurrent unrelated edits can similarly be rolled back locally; server-backed data may later be recovered by polling.",
+      "recommendation": "After await, merge only the acknowledged target into the latest authoritative register, with per-target revision checks; alternatively serialize register mutations explicitly. Do not persist the captured whole-array snapshot.",
+      "verification": "Confirmed source-level async interleaving; no browser timing reproduction or test rerun performed."
+    }
+  ],
+  "additional_findings": [
+    {
+      "id": "CF-03",
+      "category": "Save ACK / error honesty",
+      "severity": "low",
+      "confidence": "high",
+      "blocking": false,
+      "title": "Failure ACK can follow a successful central commit and claim unchanged canonical data",
+      "evidence": [
+        {
+          "file": "src/features/rfq/index.tsx",
+          "lines": "721-742",
+          "snippet": "saveCentral commits first; local persistence/controlledRecord errors subsequently return false and say canonical data unchanged"
+        },
+        {
+          "file": "src/features/rfq/embedded-workspace.tsx",
+          "lines": "177-194",
+          "snippet": "false becomes negative ACK stating request unchanged"
+        }
+      ],
+      "impact": "Storage refusal after server commit still increments revision and revokes approval. Owner is told no change occurred; retry can conflict with the already-saved revision. Central history retains the committed draft, so this is not proof of server data loss.",
+      "recommendation": "Distinguish server committed/local mirror failed from complete save failure; retain returned revision and present an accurate recoverable state."
+    }
+  ],
+  "checks": {
+    "auth_separation": {
+      "result": "pass_static",
+      "evidence": "server.py 59-62 hard-codes agent actor; 93-107 requires owner session plus exact Origin/review header for owner mutations. 164-169 separately checks bearer agent key/intake enabled. No central review/dispatch/delete MCP tool is registered. central.py 82 prevents agent moving or editing inactive requests; status forced pending at 84."
+    },
+    "revision_invalidation": {
+      "result": "pass_static",
+      "evidence": "central.py 81 optimistic revision; 84-90 every edit increments revision, clears targets/approved_hash/delivery, returns pending_review; dispatch checks exact revision/status/hash/active collection at 109."
+    },
+    "stale_batch_atomicity": {
+      "result": "pass_static",
+      "evidence": "central.py 95-104 resolves/checks all selected exact id/revision entries before writes. store.py 106-117 BEGIN IMMEDIATE and rollback on exception protect atomicity."
+    },
+    "target_binding": {
+      "result": "pass_static",
+      "evidence": "central.py 93 validates nonempty unique allowlisted approval targets; 103 stores targets and content hash; dispatch 111 uses stored targets and accepts no caller target override. central-review.tsx 133-137 freezes id/revision selection and confirmation 299-311 displays versions and current targets."
+    },
+    "pending_only_sync": {
+      "result": "limited_not_live_verified",
+      "evidence": "All central saves force record.status=pending and item.status=pending_review; no live transport exists. Central polling intentionally imports all central statuses, not solely pending; this is local owner-state mirroring, not platform synchronization. sync-status.tsx explicitly describes local reread only. A live platform pending-only ingestion policy cannot be verified from absent connectors."
+    },
+    "attachment_manifest_identity": {
+      "result": "pass_static_with_trust_limit",
+      "evidence": "embedded-workspace.tsx 142-161 hashes actual posted File bytes and records slot/name/size/type/SHA256; schema carries manifest; central.py 41-46 validates shape, bounds and unique slots. Hash is inside record content_hash and therefore revision approval. Agent-supplied manifest is descriptive, not server verification of actual bytes; backend has no attachment binary storage or transport."
+    },
+    "unconfigured_dispatch": {
+      "result": "pass_static",
+      "evidence": "central.py 106-113 performs no network call and only records each approved target as not_connected/published:false. No fabricated remote IDs or publication state."
+    }
+  },
+  "residual_manual_review_gaps": [
+    "Static source review only. No tests, browser roundtrips, servers, network, installs, or live state access performed. Parent-reported passing scenarios were not used as independent verification.",
+    "No dependency advisory audit, antivirus scan, full legacy UI audit, exhaustive HTML parser exploit search, PDF/XLSX regression matrix, or platform connector acceptance test within this bounded scope.",
+    "HTML validation and downstream safe-markup behavior were not exhaustively proven across browser parsing edge cases. No confirmed executable HTML exploit is asserted.",
+    "Actual attachment binaries remain browser-local; a server-approved manifest cannot establish remotely retrievable bytes or an authenticated agent truthful attachment declaration. Validate binary/manifest matching before any future transport.",
+    "For future connectors, verify owner authorization, pending-only ingestion, target-specific permissions, idempotent dispatch and exact approved payload/attachment binding; this prototype is not production certified.",
+    "Primary file hashes were re-read and matched inspected versions before report generation. Parent may still modify supporting HTML/manifest/schema files; report applies only to recorded hashes.",
+    "Recommended focused follow-up after corrections: incompatible nested document MCP submission; delayed ACK plus local-only new draft; server commit followed by local-storage refusal. Not executed here."
+  ],
+  "changes_made": [
+    "qa/central-final-review.json only"
+  ],
+  "constraints_observed": "Read-only product/baseline; no credentials/private owner state/accounts/profiles read; no network, installs, servers, security/OS changes or test rerun matrices."
+}

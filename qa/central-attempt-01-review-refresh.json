@@ -1,0 +1,15 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "Actual MCP intake reaches main request register ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Full primary editor saves exact server revision and notification ar-1440",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}

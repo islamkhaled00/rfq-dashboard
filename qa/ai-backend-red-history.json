@@ -1,0 +1,15 @@
+{
+  "provenance": "Summary of actual terminal runs retained in the task conversation; not a byte-for-byte execution receipt or independently hash-bound historical capture.",
+  "runs": [
+    {"stage": "store scaffold", "command": "python -m unittest ai_bridge.test_bridge -v", "returncode": 1, "observed": "Ran 1 test; ERROR ModuleNotFoundError: No module named ai_bridge.store", "classification": "missing implementation bootstrap, not behavioral assertion RED"},
+    {"stage": "store slice", "returncode": 0, "observed": "Ran 1 test in 0.692s; OK"},
+    {"stage": "HTTP scaffold", "returncode": 1, "observed": "HTTPTests setUpClass ERROR ModuleNotFoundError: No module named ai_bridge.server; store test passed", "classification": "missing implementation bootstrap, not behavioral assertion RED"},
+    {"stage": "SDK response adapter", "returncode": 1, "observed": "Ran 2 tests; TypeError: argument of type NoneType is not a container or iterable", "classification": "test harness assumed structured content; official SDK returned JSON text content; test adapter corrected"},
+    {"stage": "HTTP slice", "returncode": 0, "observed": "Ran 2 tests in 2.412s; OK"},
+    {"stage": "invalid optimistic revision", "returncode": 1, "observed": "Ran 5 tests in 3.313s; FAIL AssertionError: 409 != 422", "classification": "behavioral assertion RED", "fix": "Store._revision now rejects invalid revision types with 422 before stale integer conflict check"},
+    {"stage": "revision green", "returncode": 0, "observed": "Ran 5 tests in 3.951s; OK"},
+    {"stage": "Host preflight protection", "returncode": 1, "observed": "Ran 6 tests in 3.573s; FAIL AssertionError: 200 != 403", "classification": "behavioral assertion RED", "fix": "HostGuard added outside CORSMiddleware because CORS answers preflights before inner middleware"},
+    {"stage": "final green", "returncode": 0, "observed": "Ran 6 tests in 4.017s; OK; CLI smoke passed", "receipt": "qa/ai-backend-checks.json"}
+  ],
+  "limits": "The initial broad acceptance slices were bootstrapped against missing modules, rather than every function having an independent behavioral RED. Do not claim strict per-function TDD provenance. Final execution receipt binds current Python source hashes."
+}

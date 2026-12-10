@@ -1,0 +1,390 @@
+<!DOCTYPE html><html data-stitch-screen="supplier" dir="rtl" lang="ar"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>معاينة طلب التسعير | RFQ-Supply of Paraffin Wax | RFQ Desk</title>
+<!-- Cairo Font -->
+
+
+
+<!-- Tailwind CSS v3 -->
+<link rel="stylesheet" href="assets/preview-utilities.css">
+
+<style>
+    body {
+      font-family: 'Cairo', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background-color: #ffffff;
+      }
+      .print-shadow-none {
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+      }
+    }
+  </style>
+<script type="module" src="assets/request-page.js"></script>
+<script src="assets/supplier.js" defer></script>
+<script src="assets/supplier-language.js" defer></script>
+<link rel="stylesheet" href="assets/theme.css">
+<script src="assets/theme.js" defer></script>
+<link rel="stylesheet" href="assets/unified.css"><link rel="stylesheet" href="assets/editor-tools.css"><style>body{font-family:Tahoma,Arial,sans-serif!important}button,input,select,textarea{font:inherit}#request-frame{background:white}</style><script src="assets/host-theme.js" defer></script><script type="module" src="assets/workspace-context.js"></script></head>
+<body class="min-h-screen bg-slate-50 text-slate-800 antialiased selection:bg-brand selection:text-white"><div class="rfq-prototype-notice" style="padding:8px 16px;background:#fff7df;color:#684b00;font:12px Tahoma,Arial;text-align:center">نموذج محلي ببيانات تجريبية — لا نشر أو إرسال إلى المنصات</div>
+<!-- ================= TOPBAR (SCREEN_6 Style) ================= -->
+<header class="no-print sticky top-0 z-40 bg-white border-b border-slate-200">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+<!-- Brand & Identity -->
+<div class="flex items-center gap-3">
+<a class="flex items-center gap-3 text-slate-900 group" href="#">
+
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-extrabold text-base tracking-tight text-slate-900">RFQ Desk</span>
+<span class="bg-slate-100 text-slate-600 text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200">B2B</span>
+</div>
+<span class="text-xs text-slate-500 font-medium">بوابة طلبات التسعير والمناقصات الصناعية</span>
+</div>
+</a>
+</div>
+<!-- Action items & Tools -->
+<div class="flex items-center gap-2 sm:gap-3">
+<!-- Back to Editor / List -->
+<a class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm" href="#">
+<svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+<span>تعديل الطلب / المحرر</span>
+</a>
+<!-- Language Switcher -->
+<button class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 transition shadow-sm" id="supplier-language" title="English language" type="button">
+          EN
+        </button>
+<!-- Theme Picker Popover Trigger -->
+<div class="relative">
+<button class="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition shadow-sm" id="theme-toggle" aria-expanded="false" aria-controls="themeDropdown" title="المظهر" type="button">
+<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 2a8 8 0 100 16 8 8 0 000-16zm0 14a6 6 0 000-12v12z" fill-rule="evenodd"></path>
+</svg>
+</button>
+<div class="hidden absolute left-0 mt-2 w-32 bg-white rounded-lg shadow-lg border border-slate-200 py-1 text-xs text-slate-700 z-50" id="themeDropdown">
+<button type="button" data-theme-choice="light" class="w-full text-right px-3 py-1.5 hover:bg-slate-50 flex items-center justify-between font-semibold text-brand">
+<span>فاتح</span>
+<svg class="w-3.5 h-3.5 text-brand" fill="currentColor" viewBox="0 0 20 20"><path clip-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" fill-rule="evenodd"></path></svg>
+</button>
+<button type="button" data-theme-choice="dark" class="w-full text-right px-3 py-1.5 hover:bg-slate-50 text-slate-600">داكن</button>
+<button type="button" data-theme-choice="system" class="w-full text-right px-3 py-1.5 hover:bg-slate-50 text-slate-600">تلقائي</button>
+</div>
+</div>
+<a class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition shadow-sm" href="#submit-bid">
+<span>تقديم عرض سعر</span>
+</a>
+</div>
+</div>
+</header>
+<!-- MAIN WORKSPACE (Light Clean Paper Layout) ================= -->
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+<!-- HEADER INTRO STRIP -->
+<section class="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 mb-6 shadow-sm print-shadow-none">
+<div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-5">
+<div class="space-y-2">
+<div class="flex flex-wrap items-center gap-2">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+              نشط (Active)
+            </span>
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+              الكيماويات الصناعية (Industrial Chemicals)
+            </span>
+<span class="text-xs text-slate-500 font-mono">
+              تاريخ النشر: 2026-11-02
+            </span>
+</div>
+<h1 class="text-xl sm:text-2xl lg:text-3xl font-extrabold text-slate-900 tracking-tight leading-snug">
+            RFQ-Supply of Paraffin Wax. 2-11-2026 -0137768
+          </h1>
+<p class="text-sm text-slate-600 leading-relaxed max-w-3xl">
+            طلب تسعير معتمد لتوريد شمع برافين ذو قاعدة بترولية للقطاع الصناعي والتصدير، مخصص للمصانع والشركات المعتمدة.
+          </p>
+</div>
+<!-- Quick actions -->
+<div class="flex flex-wrap items-center gap-2 shrink-0 pt-2 lg:pt-0 no-print">
+<button class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm" onclick="window.print()">
+<svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+<span>طباعة</span>
+</button>
+<a class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm" download="" href="#"><svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg><span>تحميل الطلب PDF</span></a>
+<a class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition shadow-sm" href="#submit-bid">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+<span>تقديم عرض سعر</span>
+</a>
+</div>
+</div>
+<!-- Quick Metrics Strip -->
+<div class="mt-6 pt-5 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-4">
+<div>
+<div class="text-[11px] text-slate-500 font-medium">رقم الطلب (RFQ ID)</div>
+<div class="text-xs font-bold text-slate-800 font-mono mt-0.5">2-11-2026 -0137768</div>
+</div>
+<div>
+<div class="text-[11px] text-slate-500 font-medium">الكمية المقدرة</div>
+<div class="text-xs font-semibold text-slate-800 mt-0.5">Not provided (حسب العرض)</div>
+</div>
+<div>
+<div class="text-[11px] text-slate-500 font-medium">شكل المنتج</div>
+<div class="text-xs font-semibold text-slate-800 mt-0.5">Solid / Pellets / Flakes</div>
+</div>
+<div>
+<div class="text-[11px] text-slate-500 font-medium">آخر موعد للتقديم (Deadline)</div>
+<div class="text-xs font-bold text-rose-700 font-mono mt-0.5">15/11/2026</div>
+</div>
+</div>
+</section>
+<!-- 2-COLUMNS WORKSPACE GRID -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<!-- MAIN DOCUMENT COLUMN (8 Cols) -->
+<div class="lg:col-span-8 space-y-6">
+<!-- 1. RFQ Details & Technical Specifications -->
+<article class="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 shadow-sm print-shadow-none">
+<div class="flex items-center justify-between border-b border-slate-200 pb-4 mb-6">
+<div>
+<h2 class="text-lg font-bold text-slate-900">
+                1. تفاصيل ومواصفات الطلب <span class="text-sm font-normal text-slate-500 font-mono">(RFQ Details &amp; Specifications)</span>
+</h2>
+<p class="text-xs text-slate-500 mt-0.5">جدول البيانات والمحددات الفنية الخاصة بالبند المطلوب</p>
+</div>
+
+</div>
+<!-- Structured Specifications List -->
+<div class="space-y-3.5 text-sm">
+<div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 py-2 border-b border-slate-100">
+<span class="w-40 shrink-0 font-bold text-slate-800 text-xs">Description:</span>
+<span class="text-slate-700">Supply of Paraffin Wax.</span>
+</div>
+<div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 py-2 border-b border-slate-100">
+<span class="w-40 shrink-0 font-bold text-slate-800 text-xs">Quantity / Unit:</span>
+<span class="text-amber-800 font-medium">Not provided (يُحدد حسب الطاقة الاستيعابية والحد الأدنى للطلب - MOQ).</span>
+</div>
+<div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 py-2 border-b border-slate-100">
+<span class="w-40 shrink-0 font-bold text-slate-800 text-xs">Product Name:</span>
+<span class="text-slate-800 font-medium">Paraffin Wax</span>
+</div>
+
+<!-- Technical Specifications Nested Block -->
+<div class="py-3">
+<div class="font-bold text-slate-900 text-xs mb-3 flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-brand"></span>
+<span>المواصفات الفنية / Technical Specifications:</span>
+</div>
+<div class="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2.5 text-xs text-slate-700 font-mono">
+<div class="flex items-start gap-2">
+<span class="text-brand font-bold shrink-0">•</span>
+<div>
+<strong class="font-semibold text-slate-900 font-sans">Material:</strong>
+<span class="mr-1">Petroleum-Based Paraffin Wax</span>
+</div>
+</div>
+<div class="flex items-start gap-2">
+<span class="text-brand font-bold shrink-0">•</span>
+<div>
+<strong class="font-semibold text-slate-900 font-sans">Physical Form:</strong>
+<span class="mr-1">Not provided (solid, pellets, flakes or blocks)</span>
+</div>
+</div>
+<div class="flex items-start gap-2">
+<span class="text-brand font-bold shrink-0">•</span>
+<div>
+<strong class="font-semibold text-slate-900 font-sans">Grade:</strong>
+<span class="mr-1">Not provided</span>
+</div>
+</div>
+<div class="flex items-start gap-2">
+<span class="text-brand font-bold shrink-0">•</span>
+<div>
+<strong class="font-semibold text-slate-900 font-sans">Melting Point:</strong>
+<span class="mr-1">Not provided</span>
+</div>
+</div>
+<div class="flex items-start gap-2">
+<span class="text-brand font-bold shrink-0">•</span>
+<div>
+<strong class="font-semibold text-slate-900 font-sans">Purity:</strong>
+<span class="mr-1">Not provided</span>
+</div>
+</div>
+<div class="flex items-start gap-2">
+<span class="text-brand font-bold shrink-0">•</span>
+<div>
+<strong class="font-semibold text-slate-900 font-sans">Packaging:</strong>
+<span class="mr-1">Not provided</span>
+</div>
+</div>
+<div class="flex items-start gap-2">
+<span class="text-brand font-bold shrink-0">•</span>
+<div>
+<strong class="font-semibold text-slate-900 font-sans">Application:</strong>
+<span class="mr-1">Not provided</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Shipping & Location -->
+<div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 py-2 border-b border-slate-100">
+<span class="w-40 shrink-0 font-bold text-slate-800 text-xs">Delivery Location:</span>
+<span class="text-slate-800 font-medium">Qatar – exact address not provided</span>
+</div>
+<div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 py-2 border-b border-slate-100">
+<span class="w-40 shrink-0 font-bold text-slate-800 text-xs">Delivery Terms:</span>
+<span class="text-slate-600">Not provided (CIF Qatar Port / FOB Egyptian Ports).</span>
+</div>
+<div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 py-2">
+<span class="w-40 shrink-0 font-bold text-slate-800 text-xs">Deadline:</span>
+<span class="text-rose-700 font-bold font-mono">15/11/2026</span>
+</div>
+</div>
+<!-- Technical Clarification Notice -->
+<div class="mt-6 p-4 rounded-lg bg-amber-50/70 border border-amber-200 text-xs text-amber-900 flex items-start gap-3">
+<svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+<div class="space-y-1">
+<div class="font-bold text-amber-950">Technical Clarification (توضيح فني هام للموردين):</div>
+<p class="leading-relaxed">
+                Confirm the intended application, required grade, quantity and physical form before requesting quotations or submitting the final pricing proposal.
+              </p>
+<p class="text-[11px] text-amber-800 font-medium">
+                (يُرجى من المصانع المصرية توضيح الشهادات التحليلية COA المتوفرة مع العرض المقدم).
+              </p>
+</div>
+</div>
+</article>
+<!-- SUBMIT QUOTATION SECTION (Human-scale form) -->
+<article class="no-print bg-white border border-slate-200 rounded-xl p-6 sm:p-7 shadow-sm" id="submit-bid" hidden>
+<div class="flex items-center gap-3 border-b border-slate-200 pb-4 mb-5">
+<div class="w-8 h-8 rounded-lg bg-brand-50 border border-brand-100 flex items-center justify-center text-brand font-bold">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<div>
+<h3 class="text-base font-bold text-slate-900">نموذج تسجيل وتحديث بيانات العرض والطلب (RFQ Form)</h3>
+<p class="text-xs text-slate-500">يصل العرض مباشرة إلى مسؤولي المشتريات المعنيين بالطلب</p>
+</div>
+</div>
+<form class="space-y-4" id="supplier-form"><div class="p-3.5 rounded-lg bg-amber-50/70 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5"><svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg><div class="leading-relaxed"><strong class="font-bold text-amber-950 block mb-0.5">الطلب بيتسجّل كطلب حقيقي وبيتبعت تلقائياً للمصانع المسجّلة المطابقة:</strong>لو «منشور»، بيظهر في صفحة طلبات الأسعار من غير اسم العميل ولا تليفونه ولا إيميله. يرجى توضيح المواصفات بدقة لضمان دراسة العرض والحصول على أفضل تسعير معتمد.</div></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label class="block text-xs font-semibold text-slate-700 mb-1">اسم العميل / الجهة (المصنع / الشركة) *</label><input class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm" placeholder="مثال: الشركة العامة للتوريدات والمصانع المعتمدة" required="" type="text"></div><div><label class="block text-xs font-semibold text-slate-700 mb-1">الجوال / رقم الهاتف</label><input class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm" dir="ltr" placeholder="010xxxxxxxx أو +974..." type="tel"></div></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label class="block text-xs font-semibold text-slate-700 mb-1">البريد الإلكتروني *</label><input class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm" dir="ltr" placeholder="name@example.com" required="" type="email"></div><div><label class="block text-xs font-semibold text-slate-700 mb-1">قناة الطلب</label><select class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm"><option value="phone">اتصال هاتفي</option><option value="whatsapp">واتساب (WhatsApp)</option><option value="email">بريد إلكتروني</option><option value="field_visit">زيارة ميدانية / المعرض</option></select></div></div><div><label class="block text-xs font-semibold text-slate-700 mb-1">المنتج / الخدمة المطلوبة *</label><input class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm" placeholder="مثال: Paraffin Wax أو All fabric kind for workwear" required="" type="text"></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label class="block text-xs font-semibold text-slate-700 mb-1">الكمية</label><input class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm" placeholder="الكمية التقديرية" type="text"></div><div><label class="block text-xs font-semibold text-slate-700 mb-1">الوحدة</label><select class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm"><option value="ton">طن</option><option value="kg">كيلوجرام (كجم)</option><option value="piece">قطعة</option><option value="meter">متر</option><option value="liter">لتر</option><option value="container">حاوية (Container)</option></select></div></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label class="block text-xs font-semibold text-slate-700 mb-1">القطاع</label><select class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm"><option value="">— القطاع —</option><option value="chemicals">الصناعات الكيماوية والبتروكيماويات</option><option value="textiles">الغزل والنسيج والملابس</option><option value="engineering">الصناعات الهندسية والمعدنية</option><option value="food">الصناعات الغذائية</option><option value="packaging">التعبئة والتغليف والورق</option><option value="building">مواد البناء والتشييد</option></select></div><div><label class="block text-xs font-semibold text-slate-700 mb-1">مدينة التسليم</label><input class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm" placeholder="مثال: السادس من أكتوبر / الدوحة / ميناء الإسكندرية" type="text"></div></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label class="block text-xs font-semibold text-slate-700 mb-1">المحافظة</label><select class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm"><option value="">— المحافظة —</option><option value="cairo">القاهرة</option><option value="giza">الجيزة</option><option value="alex">الإسكندرية</option><option value="sharqia">الشرقية (العاشر من رمضان)</option><option value="qalyubia">القليوبية</option><option value="outside">خارج RFQ Desk</option></select></div><div><label class="block text-xs font-semibold text-slate-700 mb-1">آخر موعد للعروض (YYYY-MM-DD)</label><input class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm font-mono" placeholder="yyyy-mm-dd" type="date" value="2026-11-15"></div></div><div><div class="flex items-center justify-between mb-1"><label class="block text-xs font-semibold text-slate-700">تفاصيل الطلب *</label><span class="text-[10px] text-brand font-medium">حقل إلزامي لضمان قبول الطلب ومطابقته</span></div><textarea class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm" placeholder="لابد من كتابة تفاصيل العرض والطلب بدقة لتفعيل الإرسال وضمان قبول الطلب ومطابقته للمواصفات الفنية المطلوبة..." required="" rows="4"></textarea></div><div><label class="block text-xs font-semibold text-slate-700 mb-1">الحالة</label><select class="w-full text-xs rounded-lg border-slate-300 focus:border-brand focus:ring-brand shadow-sm"><option selected="" value="published">منشور في سوق الطلبات</option><option value="draft">مسودة (غير معلن)</option><option value="direct">طلب موجه لمصانع محددة</option></select></div><div><label class="block text-xs font-semibold text-slate-700 mb-1">المرفقات والمستندات الداعمة (اختياري)</label><div class="border-2 border-dashed border-slate-200 hover:border-brand/40 rounded-lg p-3.5 text-center transition bg-slate-50 cursor-pointer"><input class="hidden" id="fileUploadRFQ" multiple="" type="file"><label class="cursor-pointer flex flex-col items-center justify-center gap-1.5" for="fileUploadRFQ"><svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg><span class="text-xs text-slate-700 font-semibold">انقر لاختيار وإرفاق ملفات كراسة الشروط أو جداول التسعير (PDF, Excel, Max 10MB)</span><span class="text-[10px] text-slate-400">يمكنك إرفاق ملف المواصفات الفنية أو شيت الكميات</span></label></div></div><div class="flex items-center justify-between pt-4 border-t border-slate-100"><button class="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 transition shadow-sm" type="button">إلغاء</button><div class="flex items-center gap-2"><button class="px-5 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition shadow-sm inline-flex items-center gap-1.5" type="submit"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg><span>حفظ وإرسال الطلب</span></button></div></div></form>
+</article>
+</div>
+<!-- SIDEBAR COLUMN (4 Cols) -->
+<aside class="lg:col-span-4 space-y-6">
+<!-- CARD 1: Company Information -->
+<div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm print-shadow-none">
+<div class="flex items-center gap-2 border-b border-slate-200 pb-3 mb-4">
+<div class="w-7 h-7 rounded-md bg-slate-100 flex items-center justify-center text-slate-700">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="text-sm font-bold text-slate-900">بيانات الجهة الطالبة / Company</h3>
+</div>
+<div class="space-y-3 text-xs">
+<div class="flex items-start justify-between py-1 border-b border-slate-100">
+<span class="text-slate-500">اسم الكيان:</span>
+<span class="font-bold text-slate-800 text-left">الشركة العامة للاستيراد والتوزيع</span>
+</div><div class="flex items-start justify-between py-1 border-b border-slate-100"><span class="text-slate-500">القطاع:</span><span class="font-medium text-slate-800 text-left">الكيماويات والبتروكيماويات / Industrial Chemicals</span></div>
+<div class="flex items-start justify-between py-1 border-b border-slate-100">
+<span class="text-slate-500">الهاتف / Phone:</span>
+<a class="font-mono font-bold text-brand hover:underline" dir="ltr" href="tel:+97450650653">
+                +974 5065 0653
+              </a>
+</div>
+<div class="flex items-start justify-between py-1 border-b border-slate-100">
+<span class="text-slate-500">المنطقة / Location:</span>
+<span class="font-medium text-slate-800">Eastern Province</span>
+</div>
+<div class="flex items-start justify-between py-1">
+<span class="text-slate-500">الدولة / المدينة:</span>
+<span class="font-medium text-slate-800">City: Qatar</span>
+</div><div class="flex items-start justify-between py-1 border-t border-slate-100"><span class="text-slate-500">البريد / Email:</span><a class="font-mono font-medium text-brand hover:underline text-left" dir="ltr" href="mailto:procurement@al-amma-import.com">procurement@al-amma-import.com</a></div>
+</div>
+<div class="mt-4 pt-3 border-t border-slate-100 no-print">
+<a class="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition" href="tel:+97450650653">
+<svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+<span>اتصال مباشر بصاحب الطلب</span>
+</a><a class="w-full inline-flex items-center justify-center gap-2 py-2 px-3 mt-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition" href="mailto:procurement@al-amma-import.com"><svg class="w-3.5 h-3.5 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg><span>إرسال إيميل لصاحب الطلب</span></a>
+</div>
+</div>
+<!-- CARD 2: Attachments -->
+<div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm print-shadow-none">
+<div class="flex items-center gap-2 border-b border-slate-200 pb-3 mb-4">
+<div class="w-7 h-7 rounded-md bg-slate-100 flex items-center justify-center text-slate-700">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<h3 class="text-sm font-bold text-slate-900">المرفقات (Attachments)</h3>
+</div>
+<div class="space-y-2.5">
+<a class="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition group" download="" href="#">
+<div class="flex items-center gap-2.5 overflow-hidden">
+<span class="w-8 h-8 rounded bg-rose-50 text-rose-700 flex items-center justify-center font-bold text-[10px] shrink-0">
+                  PDF
+                </span>
+<div class="truncate">
+<div class="text-xs font-bold text-slate-800 group-hover:text-brand truncate">RFQ_Paraffin_Specs.pdf</div>
+<div class="text-[10px] text-slate-400 font-mono">1.4 MB • كراسة المواصفات</div>
+</div>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-700 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</a>
+<a class="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition group" download="" href="#">
+<div class="flex items-center gap-2.5 overflow-hidden">
+<span class="w-8 h-8 rounded bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-[10px] shrink-0">
+                  XLSX
+                </span>
+<div class="truncate">
+<div class="text-xs font-bold text-slate-800 group-hover:text-brand truncate">Price_Offer_Template.xlsx</div>
+<div class="text-[10px] text-slate-400 font-mono">320 KB • جدول التسعير الموحد</div>
+</div>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-700 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+<path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</a>
+</div>
+</div>
+<!-- CARD 3: Verification & Metadata -->
+<div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm text-xs space-y-3 print-shadow-none">
+<div class="font-bold text-slate-900 border-b border-slate-100 pb-2 flex items-center justify-between">
+<span>معلومات النشر والتوثيق</span>
+<span class="text-emerald-700 bg-emerald-50 text-[10px] font-bold px-1.5 py-0.5 rounded border border-emerald-200">موثق</span>
+</div>
+<div class="flex justify-between text-slate-600">
+<span>الرقم المرجعي:</span>
+<span class="font-mono font-semibold text-slate-800">EGY-RFQ-2026-11</span>
+</div>
+<div class="flex justify-between text-slate-600">
+<span>كود التحقق الرقمي:</span>
+<span class="font-mono text-slate-700">8F92-BC44-9011</span>
+</div>
+<div class="flex justify-between text-slate-600">
+<span>المنصة المصدرة:</span>
+<span class="font-medium text-slate-800">RFQ Desk</span>
+</div>
+</div>
+</aside>
+</div>
+</main>
+<!-- ================= FOOTER ================= -->
+</body></html>

@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "status": {
+    "service": "rfq-ai-bridge",
+    "enabled": false,
+    "authenticated": false,
+    "endpoint": "http://127.0.0.1:8791/mcp",
+    "publish_connected": false
+  },
+  "user_proposals": 0,
+  "agent_key_configured": false,
+  "owner_file_exists": true,
+  "scope": "Empty disabled local service; private credentials excluded"
+}

@@ -1,0 +1,53 @@
+{
+  "ok": false,
+  "fixture": false,
+  "checks": [
+    {
+      "name": "advanced tools ready after startup",
+      "pass": true
+    },
+    {
+      "name": "selection survives strike and superscript toolbar operations",
+      "pass": true
+    },
+    {
+      "name": "block format, alignment and explicit direction",
+      "pass": true
+    },
+    {
+      "name": "Ctrl K inserts safe link without losing selected text",
+      "pass": true
+    },
+    {
+      "name": "table counts and direct DOM undo redo",
+      "pass": true
+    },
+    {
+      "name": "merge right and split restore table grid",
+      "pass": true
+    },
+    {
+      "name": "raster insertion alt dimensions and budget-safe compression",
+      "pass": true
+    },
+    {
+      "name": "save reload and preview retain formatting",
+      "pass": true
+    },
+    {
+      "name": "sanitizer security and safe-format positive controls",
+      "pass": true
+    },
+    {
+      "name": "area-only focus and Escape return",
+      "pass": true
+    },
+    {
+      "name": "desktop menu items stay inside viewport and escape card clipping",
+      "pass": false,
+      "error": "Expected values to be strictly equal:\n\nfalse !== true\n"
+    }
+  ],
+  "errors": [],
+  "external": []
+}

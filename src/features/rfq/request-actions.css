@@ -1,0 +1,184 @@
+.rfq-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  white-space: nowrap;
+}
+.rfq-row-action {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  color: var(--rfq-navy);
+  border: 1px solid transparent;
+}
+.rfq-row-action:hover {
+  border-color: var(--rfq-line);
+  background: var(--rfq-soft);
+}
+.rfq-row-action.rfq-action-archive {
+  color: #a47631;
+}
+.rfq-row-action.rfq-action-delete {
+  color: #bc4d58;
+}
+.rfq-row-action.rfq-action-restore {
+  color: var(--rfq-emerald);
+}
+.rfq-table td:last-child,
+.rfq-table th:last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 1;
+  background: var(--rfq-surface);
+  min-width: 158px;
+  border-inline-start: 1px solid var(--rfq-line);
+}
+.rfq-table th:last-child {
+  background: var(--rfq-canvas);
+}
+.dark .rfq-row-action.rfq-action-archive {
+  color: #efc58b;
+}
+.dark .rfq-row-action.rfq-action-delete {
+  color: #ff9ba6;
+}
+.rfq-local-dialog {
+  font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+  background: #fff;
+  color: #162b43;
+  border-color: #e2e9f0;
+}
+.dark .rfq-local-dialog {
+  background: #141f2e;
+  color: #e5edf5;
+  border-color: #2a394c;
+}
+.rfq-sync-platforms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rfq-sync-platforms li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 0;
+  border-bottom: 1px solid #64748b33;
+  font-size: 12px;
+}
+.rfq-sync-platforms li > span:last-child {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #7890a6;
+}
+.rfq-storage-warning {
+  border: 1px solid #c4983d;
+  color: #ac7a2a;
+}
+@media (max-width: 640px) {
+  .rfq-app .rfq-table,
+  .rfq-app .rfq-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .rfq-app .rfq-table thead {
+    display: none;
+  }
+  .rfq-app .rfq-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px 12px;
+    padding: 14px 16px;
+  }
+  .rfq-app .rfq-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    white-space: normal;
+  }
+  .rfq-app .rfq-table td:first-child {
+    grid-column: 1 / -1;
+    order: 0;
+    padding: 0;
+  }
+  .rfq-app .rfq-table .rfq-request-link {
+    width: 100%;
+    min-width: 0;
+    gap: 9px;
+  }
+  .rfq-app .rfq-table .rfq-request-link > span:last-child {
+    min-width: 0;
+  }
+  .rfq-app .rfq-table .rfq-request-link strong {
+    max-width: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    font-size: 12px;
+  }
+  .rfq-app .rfq-table td:nth-child(2) {
+    grid-column: 1;
+    order: 1;
+  }
+  .rfq-app .rfq-table td:nth-child(3) {
+    grid-column: 2;
+    order: 2;
+    text-align: end;
+  }
+  .rfq-app .rfq-table td:nth-child(4) {
+    grid-column: 1;
+    order: 3;
+    font-size: 10px;
+    color: var(--rfq-muted);
+  }
+  .rfq-app .rfq-table td:nth-child(4)::before {
+    content: 'آخر موعد: ';
+  }
+  .rfq-app[lang='en'] .rfq-table td:nth-child(4)::before {
+    content: 'Deadline: ';
+  }
+  .rfq-app .rfq-table td:nth-child(5) {
+    grid-column: 2;
+    order: 4;
+    text-align: end;
+    font-size: 10px;
+    color: var(--rfq-muted);
+  }
+  .rfq-app .rfq-table td:nth-child(5)::before {
+    content: 'العروض: ';
+  }
+  .rfq-app[lang='en'] .rfq-table td:nth-child(5)::before {
+    content: 'Offers: ';
+  }
+  .rfq-app .rfq-table td:last-child {
+    position: static;
+    grid-column: 1 / -1;
+    order: 5;
+    min-width: 0;
+    padding: 7px 0 0;
+    border-top: 1px solid var(--rfq-line);
+  }
+  .rfq-app .rfq-table .rfq-row-actions {
+    justify-content: flex-start;
+    gap: 12px;
+  }
+  .rfq-sync-label {
+    display: none;
+  }
+  .rfq-row-action {
+    width: 40px;
+    height: 40px;
+  }
+  .rfq-table td:last-child,
+  .rfq-table th:last-child {
+    min-width: 170px;
+    padding-inline: 7px;
+  }
+  .rfq-sync-platforms li {
+    flex-wrap: wrap;
+  }
+}

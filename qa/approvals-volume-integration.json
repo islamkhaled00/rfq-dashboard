@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "count": 200,
+  "checks": [
+    {
+      "name": "200 agent drafts accepted as pending_review with actor=agent",
+      "ok": true
+    }
+  ],
+  "browser_exit_code": 0,
+  "private_test_state_removed": true
+}

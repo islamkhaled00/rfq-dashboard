@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "preview": "http://127.0.0.1:8788/rfq",
+  "tested_dist_matches_main": true,
+  "index_readback_matches": true,
+  "qa_listener_closed": true,
+  "v10_dist_preserved": true,
+  "main_browser_smoke": "14 cards plus correct made-sa/all-period report scope",
+  "source_folder": "E:\\ux\\ui\\rfq-reports-admin",
+  "scope": "Local catalog/navigation only; no new dependencies or live/private access"
+}

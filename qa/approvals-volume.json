@@ -1,0 +1,59 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "200 AI-submitted drafts appear as pending with arrival counts",
+      "ok": true
+    },
+    {
+      "name": "Header bell carries the 200 pending arrivals",
+      "ok": true
+    },
+    {
+      "name": "Board notifications summarise arrivals, review and publishing",
+      "ok": true
+    },
+    {
+      "name": "Arrival filter keeps only arrivals",
+      "ok": true
+    },
+    {
+      "name": "Mark all read keeps outstanding work and jumps to approvals",
+      "ok": true
+    },
+    {
+      "name": "Pending-only filter and reference search narrow the queue",
+      "ok": true
+    },
+    {
+      "name": "Show more reveals the rest of a 200-item queue",
+      "ok": true
+    },
+    {
+      "name": "Arabic notification labels describe arrivals and edits",
+      "ok": true
+    },
+    {
+      "name": "Bulk approval of all 200 binds the exact selected platforms",
+      "ok": true
+    },
+    {
+      "name": "Every approved item still reports no publication",
+      "ok": true
+    },
+    {
+      "name": "A blocked attempt is counted as blocked, never as published",
+      "ok": true
+    },
+    {
+      "name": "Bell shows remaining attention (blocked attempts), not fake success",
+      "ok": true
+    },
+    {
+      "name": "Layout stays inside the viewport with 200 rows",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "scope": "Synthetic 200-draft arrival through the real owner API, board notifications and primary approvals UI; no platform connector"
+}

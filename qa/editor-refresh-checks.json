@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Direct sidebar editor opens full page 1440",
+      "ok": true
+    },
+    {
+      "name": "Generic branding and navy palette 1440",
+      "ok": true
+    },
+    {
+      "name": "Dark palette matches shell",
+      "ok": true
+    },
+    {
+      "name": "Preview branding removed in Arabic and English",
+      "ok": true
+    },
+    {
+      "name": "Return to dashboard 1440",
+      "ok": true
+    },
+    {
+      "name": "Direct sidebar editor opens full page 390",
+      "ok": true
+    },
+    {
+      "name": "Generic branding and navy palette 390",
+      "ok": true
+    },
+    {
+      "name": "Return to dashboard 390",
+      "ok": true
+    }
+  ],
+  "errors": []
+}

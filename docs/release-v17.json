@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "timestamp_utc": "2026-12-10T16:57:03.846682+00:00",
+  "archive": "E:\\dvp made in egypt\\RFQ-Desk\\releases\\RFQ-Desk-v17-improvements.zip",
+  "sha256": "e0fcac3935011b4cfdb4c92b15b4992b4c950a7e7d811463a9fbc1cec57c31c7",
+  "bytes": 14989383,
+  "members": 817,
+  "acceptance": true,
+  "baseline_untouched": "E:\\dvp made in egypt\\RFQ-Desk\\versions\\v14-baseline",
+  "previous_version": "E:\\dvp made in egypt\\RFQ-Desk\\versions\\v16-central",
+  "production_ready": false,
+  "live_platforms": false
+}

@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Preview preserves canonical workflow draft",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow pending",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow approved",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow published",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow closed",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null
+}

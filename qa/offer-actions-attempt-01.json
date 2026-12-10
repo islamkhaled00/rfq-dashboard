@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "scope": "Synthetic isolated local offers; no real profile, parent request changes or MCP writes",
+  "checks": [
+    {
+      "name": "Offer lifecycle UI failure",
+      "ok": false,
+      "error": "Expected values to be strictly equal:\n\n0 !== 1\n"
+    }
+  ],
+  "errors": []
+}

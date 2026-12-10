@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "Icon acceptance failure",
+      "ok": false,
+      "error": "rfq-tool-undo\n\n0 !== 1\n"
+    }
+  ],
+  "errors": [],
+  "external": []
+}

@@ -1,0 +1,16 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "CF-02 delayed canonical ACK preserves new local-only request",
+      "ok": false,
+      "error": "TimeoutError: locator.click: Timeout 12000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByTestId('nav-requests')\u001b[22m\n\u001b[2m    - locator resolved to <button title=\"Requests\" class=\"rfq-nav-item\" aria-label=\"Requests\" data-testid=\"nav-requests\">…</button>\u001b[22m\n\u001b[2m  - attempting click action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    23 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m       - element is not visible\u001b[22m\n\u001b[2m     - retrying click action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n"
+    },
+    {
+      "name": "CF-03 server commit plus quota refusal reports partial save honestly",
+      "ok": false,
+      "error": "TimeoutError: locator.waitFor: Timeout 12000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByText(/Server saved revision 2/) to be visible\u001b[22m\n"
+    }
+  ],
+  "scope": "Synthetic isolated real owner API; timing interleaving and quota refusal"
+}

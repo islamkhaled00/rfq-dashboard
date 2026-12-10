@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "method": "Native Chromium PDF viewer screenshots inspected with assistant vision; not HTML reconstruction",
+  "pdf": "qa/report-exports/visual-ar.pdf",
+  "pdf_sha256": "681b1755ff3fd2cfcd0dda25050015df9c55686f8f8a1013d131d8935a60b6b0",
+  "image": "qa/report-pdf-corrected.png",
+  "image_sha256": "7c96915bb8da041af0546f6f71859a78b2fe22839e933f418019dfc086c7ee00",
+  "export_source_sha256": "3f151ad36ee99149cd8a83f1b365c966de0b36791e7eeca99d13814c53d43345",
+  "checks": [
+    "Arabic connected/readable",
+    "Original reference and ISO dates display in order",
+    "Control marks removed before glyph encoding"
+  ],
+  "scope": "Representative Arabic PDF sample; four actual browser download checks are separate"
+}

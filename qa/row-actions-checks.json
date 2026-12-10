@@ -1,0 +1,68 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Overview rows expose preview/edit/archive/delete shortcuts",
+      "ok": true
+    },
+    {
+      "name": "Row preview opens the correct document directly",
+      "ok": true
+    },
+    {
+      "name": "Explicit draft save updates request metadata without publishing",
+      "ok": true
+    },
+    {
+      "name": "Archive removes the row from active requests",
+      "ok": true
+    },
+    {
+      "name": "Archive survives reload and remains read-only until restoration",
+      "ok": true
+    },
+    {
+      "name": "Archive restoration retains the edited title as a draft",
+      "ok": true
+    },
+    {
+      "name": "Delete cancellation leaves the request untouched",
+      "ok": true
+    },
+    {
+      "name": "Recycle-bin preview is retained but cannot enter edit mode",
+      "ok": true
+    },
+    {
+      "name": "Recycle bin survives reload without destroying the document",
+      "ok": true
+    },
+    {
+      "name": "Deleted request can be restored as an unapproved draft",
+      "ok": true
+    },
+    {
+      "name": "Staff cannot move a request to the bin",
+      "ok": true
+    },
+    {
+      "name": "Sync reports disconnected APIs instead of a fabricated success",
+      "ok": true
+    },
+    {
+      "name": "Local refresh preserves records and clearly distinguishes platform sync",
+      "ok": true
+    },
+    {
+      "name": "Mobile row shortcuts open the selected preview",
+      "ok": true
+    },
+    {
+      "name": "Mobile delete dialog cancels safely without viewport overflow",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "scope": "local prototype, no real platform synchronization"
+}

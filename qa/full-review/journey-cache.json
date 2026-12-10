@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Stale cache never silently wins over canonical preview; draft remains recoverable",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null
+}

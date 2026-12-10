@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "checks": [],
+  "errors": [],
+  "external": [],
+  "error": "AssertionError [ERR_ASSERTION]: Canonical platform is metadata, never an invalid legacy enum\n+ actual - expected\n\n+ 'made-sa'\n- 'supply'\n\n    at file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:8:490\n    at async run (file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:6:28)\n    at async file:///E:/ux/ui/rfq-full-review/tools/check-full-dashboard.mjs:8:37"
+}

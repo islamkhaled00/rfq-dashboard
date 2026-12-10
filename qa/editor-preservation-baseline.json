@@ -1,0 +1,23 @@
+{
+  "sha256": {
+    "public/rfq-module/assets/language.js": "8d00a32f11da1042409250421eb7b7b596be1c97e1b6c3971a4c37598083f7bc",
+    "public/rfq-module/assets/supplier-language.js": "099bfe84109ad79c9c35a0123ab080ec687254390e4644bd5ded9748cf2ad694",
+    "src/features/rfq/model.ts": "9ba2e72899d7407cf229983cd6383c12c466341f01617e65c3028d127e64370c",
+    "src/features/rfq/request-lifecycle.ts": "23571f7c2e99c3236ef81439c8b2b1bc9ccfe19caf581acc3c605e2855ae9c83",
+    "src/features/rfq/embedded-workspace.tsx": "56bf4a0090004c7acece0c14101497d57e366f908575013bf540594d6199e970",
+    "tools/embed-storage.js": "3fb24f95855aa069e0fe67dbf21ea3a5b1e83d1b9a2bca7793ca4f6f5606e512",
+    "sources/rfq-editor-source.zip": "829720a679a0a0d7da5fcfd718cf62e9a767f8ce5e1eef68405192ae635b92c9"
+  },
+  "fields": {
+    "title": "<input id=\"title\" dir=\"auto\" maxlength=\"160\" required placeholder=\"مثال: توريد ٥٠٠ عبوة بلاستيكية للتعبئة\">",
+    "company": "<input id=\"company\" dir=\"auto\" maxlength=\"160\" placeholder=\"اسم المنشأة أو الشركة\">",
+    "phone": "<input id=\"phone\" type=\"tel\" dir=\"ltr\" maxlength=\"32\" placeholder=\"01xxxxxxxxx\">",
+    "email": "<input id=\"email\" type=\"email\" dir=\"ltr\" maxlength=\"254\" placeholder=\"name@company.com\">",
+    "expiry": "<input id=\"expiry\" type=\"date\" aria-describedby=\"expiry-help\" value=\"2026-12-14\">",
+    "reference": "<input id=\"reference\" dir=\"ltr\" maxlength=\"80\" placeholder=\"مثال: RFQ-2026-001\">",
+    "status": "<select id=\"status\">",
+    "publication": "<select id=\"publication\">",
+    "delivery-location": "<input id=\"delivery-location\" dir=\"auto\" maxlength=\"250\">",
+    "delivery-terms": "<input id=\"delivery-terms\" dir=\"auto\" maxlength=\"500\">"
+  }
+}

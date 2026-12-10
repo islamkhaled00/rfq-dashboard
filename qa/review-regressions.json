@@ -1,0 +1,20 @@
+{
+  "source_sha256": {
+    "src/features/rfq/index.tsx": "b1ed6ce607c958540b160203ae1d98cf0cba0a96b654f5318e93a207279f920a",
+    "src/features/rfq/central-api.ts": "876b267bf63dd06376b55fbd278687cef04a096e47bdbecf0714f27813f4c2e4",
+    "src/features/rfq/embedded-workspace.tsx": "562c8c820750e85cbb11a067986b64c3f38f8f974f149c6bb989aa04988b7e4b"
+  },
+  "generated_at": "2026-12-10T15:42:12.186Z",
+  "ok": true,
+  "checks": [
+    {
+      "name": "CF-02 delayed canonical ACK preserves new local-only request",
+      "ok": true
+    },
+    {
+      "name": "CF-03 server commit plus quota refusal reports partial save honestly",
+      "ok": true
+    }
+  ],
+  "scope": "Synthetic isolated real owner API; timing interleaving and quota refusal"
+}

@@ -1,0 +1,8 @@
+{
+  "ok": false,
+  "base": "http://127.0.0.1:8788",
+  "checks": [],
+  "errors": [],
+  "external": [],
+  "scope": "Read-only synthetic browser contexts; not platform connectivity"
+}

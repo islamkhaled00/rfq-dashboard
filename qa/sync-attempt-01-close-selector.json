@@ -1,0 +1,21 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "name": "SyncStatus bytes and reloadLocal function exact accepted-v14 equality",
+      "ok": true
+    },
+    {
+      "name": "Sync disclosure and cancel nonmutation ar-1440",
+      "ok": true
+    },
+    {
+      "name": "Existing local reload rereads changed stored record ar-1440",
+      "ok": true
+    }
+  ],
+  "sync_sha256": "33cc09393e043c44962bb5a234ab16af107664c7dd316da7f589eb9fd8d302a0",
+  "errors": [],
+  "external": [],
+  "scope": "Unchanged v14 local refresh and truthful disconnected status; no live platform synchronization"
+}

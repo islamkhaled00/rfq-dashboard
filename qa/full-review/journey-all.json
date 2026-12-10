@@ -1,0 +1,68 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Create inside canonical platform filter is reload-valid",
+      "ok": true
+    },
+    {
+      "name": "500-request cap rejects creation before canonical persistence",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports ar 390",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports en 1440",
+      "ok": true
+    },
+    {
+      "name": "Request field/body save stays language-isolated and feeds reports en 390",
+      "ok": true
+    },
+    {
+      "name": "Request save awaits canonical host ACK and rejects quota failure",
+      "ok": true
+    },
+    {
+      "name": "Stale cache never silently wins over canonical preview; draft remains recoverable",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow draft",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow pending",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow approved",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow published",
+      "ok": true
+    },
+    {
+      "name": "Preview preserves canonical workflow closed",
+      "ok": true
+    },
+    {
+      "name": "Reset requires explicit confirmation and cancellation preserves data",
+      "ok": true
+    },
+    {
+      "name": "Second attachment slot remains intact across language and reload",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "error": null
+}

@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Icon-only tools and accessible tooltips ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Menu and focus actions retain behavior ar 1440",
+      "ok": true
+    },
+    {
+      "name": "Icon-only tools and accessible tooltips en 1440",
+      "ok": true
+    },
+    {
+      "name": "Menu and focus actions retain behavior en 1440",
+      "ok": true
+    },
+    {
+      "name": "Icon-only tools and accessible tooltips ar 390",
+      "ok": true
+    },
+    {
+      "name": "Menu and focus actions retain behavior ar 390",
+      "ok": true
+    },
+    {
+      "name": "Icon-only tools and accessible tooltips en 390",
+      "ok": true
+    },
+    {
+      "name": "Menu and focus actions retain behavior en 390",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}
