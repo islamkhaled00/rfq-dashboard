@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Export centre is reachable with filters",
+      "ok": true
+    },
+    {
+      "name": "Master workbook keeps the exact 12 columns",
+      "ok": true
+    },
+    {
+      "name": "Unverified links are written as Not provided, never invented",
+      "ok": true
+    },
+    {
+      "name": "CSV and ZIP exports download with a manifest",
+      "ok": true
+    }
+  ]
+}

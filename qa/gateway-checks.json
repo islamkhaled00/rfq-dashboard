@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "Owner can mint a scoped client",
+      "ok": true
+    },
+    {
+      "name": "Read tool allowed for read scope",
+      "ok": true
+    },
+    {
+      "name": "Write tool rejected without rfq.update scope",
+      "ok": true
+    },
+    {
+      "name": "Kill switch blocks the MCP surface",
+      "ok": true
+    },
+    {
+      "name": "Revoked credential is rejected",
+      "ok": true
+    },
+    {
+      "name": "Audit records allowed and denied calls",
+      "ok": true
+    },
+    {
+      "name": "OpenAPI document lists scopes and tools",
+      "ok": true
+    }
+  ],
+  "private_test_state_removed": true
+}

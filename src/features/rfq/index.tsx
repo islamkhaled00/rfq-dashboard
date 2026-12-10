@@ -74,6 +74,7 @@ import './central-shell.css'
 import { persistCollectionMove } from './collection-store'
 import './editor-focus.css'
 import { EmbeddedWorkspace } from './embedded-workspace'
+import { ExportCenter } from './export-center'
 import { loadPresets, removePreset, savePreset } from './filter-presets'
 import { RfqIconAction } from './icon-action'
 import {
@@ -1616,6 +1617,17 @@ export function RfqDashboard() {
           {(view === 'reports' ||
             (view === 'workspace' && workspaceReturn === 'reports')) && (
             <div hidden={view !== 'reports'}>
+              <ExportCenter
+                records={records}
+                lang={lang}
+                links={Object.fromEntries(
+                  centralItems.flatMap((item) =>
+                    (item.delivery ?? [])
+                      .filter((d) => d.published && d.url)
+                      .map((d) => [item.id, d.url as string])
+                  )
+                )}
+              />
               <PlatformReports
                 key={reportPlatform}
                 outcomes={centralItems.flatMap((item) =>

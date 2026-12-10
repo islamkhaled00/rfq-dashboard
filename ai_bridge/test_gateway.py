@@ -1,0 +1,92 @@
+"""Gateway unit tests: scopes, expiry, rotation, revocation, controls, rate limit, audit, idempotency."""
+import json, tempfile, time, unittest
+from pathlib import Path
+
+from .gateway import Gateway, SCOPES, RATE_LIMIT
+from .store import Store, BridgeError
+
+
+class GatewayTests(unittest.TestCase):
+    def setUp(self):
+        scratch = Path(__file__).resolve().parents[2] / 'gateway-qa-scratch'
+        scratch.mkdir(exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=scratch)
+        self.g = Gateway(Store(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_scope_enforcement_and_unknown_scope(self):
+        client = self.g.create_client('reader', ['mcp.access', 'rfq.read'])
+        verified = self.g.verify(client['token'], 'rfq.read')
+        self.assertEqual(verified['id'], client['id'])
+        with self.assertRaises(BridgeError) as missing:
+            self.g.verify(client['token'], 'rfq.publish')
+        self.assertEqual(missing.exception.status, 403)
+        with self.assertRaises(BridgeError):
+            self.g.create_client('bad', ['mcp.access', 'rfq.launch'])
+        with self.assertRaises(BridgeError):
+            self.g.create_client('bad', ['rfq.read'])
+
+    def test_revoke_rotate_and_expiry(self):
+        client = self.g.create_client('chatgpt', ['mcp.access', 'rfq.read'], expires_in_hours=1)
+        rotated = self.g.rotate_client(client['id'])
+        with self.assertRaises(BridgeError):
+            self.g.verify(client['token'])
+        self.assertEqual(self.g.verify(rotated['token'])['id'], client['id'])
+        self.g.revoke_client(client['id'])
+        with self.assertRaises(BridgeError):
+            self.g.verify(rotated['token'])
+        short = self.g.create_client('short', ['mcp.access'], expires_in_hours=1)
+        with self.g.store.tx() as db:
+            db.execute('UPDATE clients SET expires_at=? WHERE id=?', (time.time() - 5, short['id']))
+        with self.assertRaises(BridgeError):
+            self.g.verify(short['token'])
+        self.assertEqual(len(self.g.clients()), 2)
+        with self.assertRaises(BridgeError):
+            self.g.verify('not-a-token')
+
+    def test_kill_switch_and_individual_controls(self):
+        state = self.g.controls()
+        self.assertFalse(state['kill_switch'])
+        self.assertTrue(state['enable_crm'])
+        self.g.ensure_enabled('enable_crm')
+        self.g.set_control('enable_publish', False)
+        with self.assertRaises(BridgeError):
+            self.g.ensure_enabled('enable_publish')
+        self.g.set_control('kill_switch', True)
+        with self.assertRaises(BridgeError) as stopped:
+            self.g.ensure_enabled()
+        self.assertEqual(stopped.exception.status, 503)
+        with self.assertRaises(BridgeError):
+            self.g.set_control('unknown_switch', True)
+
+    def test_rate_limit_blocks_after_window_capacity(self):
+        client = self.g.create_client('burst', ['mcp.access'])
+        for _ in range(RATE_LIMIT):
+            self.g.rate_check(client['id'])
+        with self.assertRaises(BridgeError) as limited:
+            self.g.rate_check(client['id'])
+        self.assertEqual(limited.exception.status, 429)
+        self.g.rate_check('another-client')
+
+    def test_audit_and_idempotency(self):
+        client = self.g.create_client('writer', ['mcp.access', 'rfq.create'])
+        self.g.audit(client['id'], 'create_rfq', 'rfq.create', True, 'ok')
+        self.g.audit(client['id'], 'create_rfq', 'rfq.create', False, 'missing scope')
+        logs = self.g.audit_logs(10)
+        self.assertEqual(len(logs), 2)
+        self.assertTrue(logs[0]['ok'] is False)
+        self.assertIsNone(self.g.remember('k1', 'fp'))
+        self.g.store_result('k1', 'fp', {'id': 'A'})
+        self.assertEqual(self.g.remember('k1', 'fp'), {'id': 'A'})
+        with self.assertRaises(BridgeError):
+            self.g.remember('k1', 'other')
+
+    def test_scopes_cover_the_spec_surface(self):
+        required = {'dashboard.read', 'rfq.read', 'rfq.create', 'rfq.update', 'rfq.approve', 'rfq.publish', 'rfq.unpublish', 'rfq.delete', 'rfq.restore', 'attachments.read', 'attachments.write', 'attachments.delete', 'sectors.read', 'sectors.write', 'suppliers.read', 'customers.read', 'quotations.read', 'mail.read', 'mail.send', 'mail.hold', 'mail.approve', 'reports.read', 'reports.export', 'data.export', 'backup.download', 'platforms.read', 'platforms.sync', 'mcp.access', 'audit.read'}
+        self.assertEqual(required, set(SCOPES))
+
+
+if __name__ == '__main__':
+    unittest.main()

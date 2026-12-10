@@ -17,6 +17,7 @@ export type CentralEntry = {
     status: string
     published: boolean
     error?: string
+    url?: string
   }[]
 }
 export type CentralEvent = {

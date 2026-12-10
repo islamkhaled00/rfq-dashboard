@@ -1,64 +1,131 @@
-# RFQ Desk — لوحة طلبات عروض الأسعار
+# Shadcn Admin Dashboard
 
-لوحة محلية (loopback) لاستقبال طلبات عروض الأسعار من المنصات، صياغتها في محرر واحد مع معاينة مطابقة،
-ثم اعتمادها **بموافقة المالك فقط** قبل أي نشر، مع تقارير 14 منصة وتصدير PDF وExcel وإشعارات.
+Admin Dashboard UI crafted with Shadcn and Vite. Built with responsiveness and accessibility in mind.
 
-> نسخة تشغيل/مراجعة محلية. موصلات المنصات غير مربوطة، لذلك لا يُدّعى نشر حقيقي:
-> كل محاولة نشر تُسجَّل **موقوفة**، و«نُشر بنجاح» يبقى 0 حتى يُربط موصل فعلي.
+![alt text](public/images/shadcn-admin.png)
 
-## المزايا
+I've been creating dashboard UIs at work and for my personal projects. I always wanted to make a reusable collection of dashboard UI for future projects; and here it is now. While I've created a few custom components, some of the code is directly adapted from ShadcnUI examples.
 
-- **محرر واحد ومعاينة واحدة**: الحقول والأدوات الأصلية، عربي/إنجليزي، مرفقات بثلاث خانات.
-- **اعتماد مرتبط بالنسخة والمنصات**: كل حفظ يعلّق نسخة ويلغي الاعتماد السابق ويُنشئ إشعارًا.
-- **اعتماد فردي أو جماعي** بنافذة تأكيد تسرد النسخ والمنصات؛ الإلغاء لا يغيّر شيئًا.
-- **إشعارات للوحة كلها**: شارة للقرارات المنتظرة، أرقام (وارد/معلّق/نُشر/موقوف/محذوف)، تصفية منصات، وفتح الطلب بضغطة.
-- **سجل نسخ + مقارنة فرق** بين أي نسختين، وتصدير سجل الاعتماد Excel.
-- **14 منصة** (صنع في/مناقصات × 7 دول) بفلاتر وتصدير XLSX وPDF بخط Amiri المحلي.
-- **محذوفات قابلة للاسترجاع** + زر «رجّع» فوري.
-- **MCP + API**: أدوات مسودات فقط بلا اعتماد أو نشر أو حذف للوكيل.
-- **مزامنة كما هي** مع حالة صريحة «API غير مربوط».
-- **فلاتر محفوظة**، بحث مرجعي دقيق، تحديد متعدد وأرشفة/استرجاع جماعي.
+> This is not a starter project (template) though. I'll probably make one in the future.
 
-## التشغيل
+## Features
+
+- Light/dark mode
+- Responsive
+- Accessible
+- With built-in Sidebar component
+- Global search command
+- 10+ pages
+- Extra custom components
+- RTL support
+
+<details>
+<summary>Customized Components (click to expand)</summary>
+
+This project uses Shadcn UI components, but some have been slightly modified for better RTL (Right-to-Left) support and other improvements. These customized components differ from the original Shadcn UI versions.
+
+If you want to update components using the Shadcn CLI (e.g., `npx shadcn@latest add <component>`), it's generally safe for non-customized components. For the listed customized ones, you may need to manually merge changes to preserve the project's modifications and avoid overwriting RTL support or other updates.
+
+> If you don't require RTL support, you can safely update the 'RTL Updated Components' via the Shadcn CLI, as these changes are primarily for RTL compatibility. The 'Modified Components' may have other customizations to consider.
+
+### Modified Components
+
+- scroll-area
+- sonner
+- separator
+
+### RTL Updated Components
+
+- alert-dialog
+- calendar
+- command
+- dialog
+- dropdown-menu
+- select
+- table
+- sheet
+- sidebar
+- switch
+
+**Notes:**
+
+- **Modified Components**: These have general updates, potentially including RTL adjustments.
+- **RTL Updated Components**: These have specific changes for RTL language support (e.g., layout, positioning).
+- For implementation details, check the source files in `src/components/ui/`.
+- All other Shadcn UI components in the project are standard and can be safely updated via the CLI.
+
+</details>
+
+## Tech Stack
+
+**UI:** [ShadcnUI](https://ui.shadcn.com) (TailwindCSS + RadixUI)
+
+**Build Tool:** [Vite](https://vitejs.dev/)
+
+**Routing:** [TanStack Router](https://tanstack.com/router/latest)
+
+**Type Checking:** [TypeScript](https://www.typescriptlang.org/)
+
+**Linting/Formatting:** [ESLint](https://eslint.org/) & [Prettier](https://prettier.io/)
+
+**Icons:** [Lucide Icons](https://lucide.dev/icons/), [Tabler Icons](https://tabler.io/icons) (Brand icons only)
+
+## Run Locally
+
+Clone the project
 
 ```bash
-pnpm install
-pnpm build
-python -m ai_bridge --port 8798 --data-dir ./private --ui-origin http://127.0.0.1:8797
-python tools/serve-layout-candidate.py --directory dist --port 8797
-# http://127.0.0.1:8797/rfq
+  git clone https://github.com/satnaing/shadcn-admin.git
 ```
 
-جلسة المالك من `private/owner-access.html` (محلي، لا يُرفع). متطلبات Python في `ai_bridge/requirements.txt`.
-
-## الاختبارات
+Go to the project directory
 
 ```bash
-node node_modules/typescript/bin/tsc -b
-node node_modules/eslint/bin/eslint.js .
-node node_modules/vitest/vitest.mjs run --config vitest.rfq.config.ts   # 72
-python -m unittest ai_bridge.test_central -v                            # 6
-python tools/preflight.py
-python tools/verify-v17.py     # البوابة الكاملة؛ تتطلب 8797/8798 حرّة
+  cd shadcn-admin
 ```
 
-## البنية
+Install dependencies (pnpm 10 or newer)
 
-```
-src/features/rfq/         السجل، المحرر/المعاينة، الاعتماد، الإشعارات، التقارير
-src/features/rfq/reports/ تقارير 14 منصة وتصدير XLSX/PDF
-ai_bridge/                خادم loopback: MCP + API المالك + SQLite
-tools/                    حراس البناء والقبول
-public/rfq-module/        أصول المحرر والمعاينة
+```bash
+  pnpm install
 ```
 
-## الحدود
+Start the server
 
-- لا موصلات منصات ولا بريد/Push، ولا ادعاء نشر.
-- localStorage/SQLite/IndexedDB ليست معاملة موزعة؛ التبويبات المتعددة خارج النطاق.
-- فحص الوصولية يغطي أسطح القراءة لا شهادة WCAG.
-- لا تُرفع بيانات المالك أو ملفات SQLite أو المفاتيح.
+```bash
+  pnpm run dev
+```
 
-## الترخيص
+## Sponsoring this project ❤️
 
-مبني على `satnaing/shadcn-admin` (MIT). انظر `LICENSE` و`NOTICE.md` و`README-upstream.md`.
+If you find this project helpful or use this in your own work, consider [sponsoring me](https://github.com/sponsors/satnaing) to support development and maintenance. You can [buy me a coffee](https://buymeacoffee.com/satnaing) as well. Don’t worry, every penny helps. Thank you! 🙏
+
+For questions or sponsorship inquiries, feel free to reach out at [satnaingdev@gmail.com](mailto:satnaingdev@gmail.com).
+
+### Current Sponsors
+
+<table>
+  <tr>
+    <td align="center" width="140">
+      <a href="https://www.shadcnblocks.com/admin-dashboard">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset=".github/assets/sponsors/shadcnblocks-white.svg">
+          <img src=".github/assets/sponsors/shadcnblocks.svg" alt="" height="64">
+        </picture>
+        <br>
+        <b>Shadcnblocks</b>
+      </a>
+    </td>
+    <td align="center" width="140">
+      <a href="mailto:satnaingdev@gmail.com?subject=shadcn-admin%20sponsorship">Your logo here</a>
+    </td>
+  </tr>
+</table>
+
+## Author
+
+Crafted with 🤍 by [@satnaing](https://github.com/satnaing)
+
+## License
+
+Licensed under the [MIT License](https://choosealicense.com/licenses/mit/)

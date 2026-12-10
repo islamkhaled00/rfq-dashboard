@@ -1,0 +1,77 @@
+# IMPLEMENTATION_STATUS — RFQ Desk v18 (gateway wave)
+
+**Built from:** `versions/v18-gateway` (copy of the accepted v17 build; v14/v16/v17 untouched).
+**Date:** 2026-12-11 · **Version string:** `18.0.0`
+
+## 1. Done and verified in this build
+
+| Area | What exists | Evidence |
+|---|---|---|
+| Master Excel export | `RFQ_Master_Report.xlsx` with the exact 12 columns in order, clickable hyperlinks only for verified URLs, frozen header, autofilter, RTL/LTR, formula-injection guarding, “Not provided” for missing values | `qa/v18-export-checks.json` (4/4), `qa/v18-master.xlsx` reopened with ExcelJS |
+| Export & backup centre | XLSX / CSV / JSON / ZIP with `manifest.json` + `manifest.sha256` + per-file SHA-256, filters (platform/sector/status) | same file; ZIP signature and manifest asserted |
+| Scoped client credentials | Create / rotate / revoke, expiry, per-tool scopes, `mcp.access` requirement, SHA-256 hashed storage | `ai_bridge/test_gateway.py` 6/6; `qa/gateway-checks.json` |
+| Owner gateway API | `/api/ai/clients`, `/clients/{id}/rotate`, `/clients/{id}/revoke`, `/api/ai/controls`, `/api/ai/audit`, `/api/ai/openapi` | `qa/gateway-checks.json` |
+| MCP scope enforcement | 14 tools, per-tool scope map, denial audited, rate limit 120/min, kill switch blocks the surface, revoked token rejected | `qa/gateway-checks.json` 7/7 with a real MCP client |
+| Owner controls | kill switch + 8 feature switches, enforced server-side before any tool runs | `qa/gateway-checks.json` |
+| Audit trail | every tool call recorded with client, tool, scope, ok/fail, detail | `qa/gateway-checks.json` |
+| OpenAPI | `GET /api/ai/openapi` → OpenAPI 3.1 with paths, scopes list, MCP tool map | `qa/gateway-checks.json` |
+| Frontend | Export centre inside Reports; delivery outcomes strip; existing approvals/notifications unchanged | `qa/v18-export-checks.json` |
+| Regressions | 78 frontend unit tests, 6 central backend tests, 6 gateway tests, backend smoke | all green |
+
+Test commands:
+
+```bash
+python -m unittest ai_bridge.test_gateway ai_bridge.test_central -v
+python -m ai_bridge.check_backend
+python tools/check-gateway.py           # real MCP scopes/revocation/kill switch/audit
+node tools/check-v18-export.mjs         # real XLSX/CSV/ZIP downloads
+node node_modules/vitest/vitest.mjs run --config vitest.rfq.config.ts
+```
+
+## 2. Partially implemented (real, but not the full spec)
+
+- **MCP tool surface:** 14 of the ~45 requested tools exist and are enforced. Missing handlers:
+  `list_platforms`(full catalogue), `list_suppliers`, `list_customers`, `list_quotations`,
+  `get_email_status`, attachment upload/download/delete, sector CRUD, every `mail.*`,
+  `generate_report`, `export_pdf`, `export_archive`, `download_backup`,
+  `sync_platform`, `sync_all_platforms`, `test_platform_connection`,
+  `publish_rfq`, `unpublish_rfq`.
+  They need data or connectors that do not exist in this repository yet.
+- **Master Excel:** “Email Status”, “Suppliers Count” and “Published Link” read optional connector
+  fields and print **Not provided** until a connector supplies them. The columns, order, filters and
+  format are complete.
+- **Export ZIP:** includes records JSON, links CSV, manifest and checksums. Binary attachments and
+  product images are **not** bundled because their bytes live in the browser store, not the server;
+  the manifest lists them by name/size/SHA-256 when present.
+- **Frontend pages for the gateway:** the API exists and is tested; the dashboard UI for
+  “AI Integrations” and “Owner Control Center” is not built yet (only the export centre was added
+  in this wave). The owner still manages clients with an HTTP call until that screen lands.
+
+## 3. Blocked — cannot be completed inside this repository
+
+| Item | Why it is blocked |
+|---|---|
+| Native ChatGPT / Apps SDK connection | Requires a **public HTTPS** endpoint with OAuth 2.1; this app is loopback-only by design. No tunnel, domain, or OpenAI workspace access was provided, and creating a public endpoint needs separate approval. |
+| Engineer platform connectors (14 platforms) | No endpoints, credentials, or API documentation from the platform provider. Publishing/withdrawing/sync cannot be implemented or tested, so they are **not exposed as tools** (no fake success). |
+| Email hold/approve/send | No mail provider or mailbox integration exists; `Email Status` stays “Not provided”. |
+| Suppliers / customers / quotations as first-class data | The current store keeps quotation counts inside RFQ records only; there is no supplier/customer registry to read. |
+| Free-tier remote gateway (Cloudflare Workers) | Deployment requires an account, DNS and credentials; not performed. |
+| Live platform acceptance (publish/unpublish) | Explicitly prohibited without owner authorisation and staging access. |
+
+None of the blocked items is claimed as working anywhere in the UI or in this document.
+
+## 4. Security posture in this build
+
+- Client tokens are random, returned once, stored only as SHA-256; revocation is immediate.
+- Every MCP request: Host check → credential check → kill switch → rate limit → per-tool scope →
+  audit. Denials are audited before the error is returned.
+- Owner session remains a separate httpOnly cookie; a client bearer token can never act as the owner.
+- Master workbook and CSV neutralise formula injection (`= + - @`); ZIP entries carry checksums.
+- No shell, SQL, filesystem or platform-admin capability is exposed through MCP.
+
+## 5. External dependencies still required from the engineer
+
+1. Connector contract implementation (see `docs/PLATFORM-CONTRACT.md`).
+2. Read endpoints for suppliers / quotations / email status, or confirmation that they stay “Not provided”.
+3. Attachment byte access (or a signed download URL) so the ZIP bundle can include binaries.
+4. A public HTTPS deployment for the MCP endpoint if ChatGPT must connect directly.

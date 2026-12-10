@@ -215,7 +215,12 @@ class HTTPTests(unittest.TestCase):
                         initialized = await session.initialize()
                         self.assertEqual(initialized.server_info.name, 'rfq-ai-bridge')
                         tools = await session.list_tools()
-                        self.assertEqual(sorted(t.name for t in tools.tools), sorted(['rfq_get_request', 'rfq_list_requests', 'rfq_submit_request', 'rfq_update_request','rfq_list_drafts','rfq_get_draft','rfq_update_draft']))
+                        names = {t.name for t in tools.tools}
+                        legacy = {'rfq_get_request', 'rfq_list_requests', 'rfq_submit_request', 'rfq_update_request', 'rfq_list_drafts', 'rfq_get_draft', 'rfq_update_draft'}
+                        self.assertTrue(legacy <= names)
+                        v18 = {'get_dashboard', 'list_rfqs', 'get_rfq', 'search_rfqs', 'get_audit_logs', 'get_published_links', 'get_platform_status'}
+                        self.assertTrue(v18 <= names)
+                        self.assertFalse(any(word in name for name in names for word in ('shell', 'sql', 'exec')))
                         result = await session.call_tool('rfq_submit_request', {'data': submission('http-001')})
                         self.assertFalse(result.is_error, str(result))
                         import json
