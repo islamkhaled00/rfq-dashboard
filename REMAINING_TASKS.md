@@ -1,11 +1,14 @@
 # CHECKPOINT — resume here
 
-Verified state: branch `v19`, commit `79743b0` + this commit (Task 1 complete).
+Verified state: branch `v19`, commit `8c22df6` + this commit (Task 1 and Task 2 done).
 **Task 1 (seven admin screens) is DONE and browser-tested** against a live bridge
 (8798) and vite (8788); 52 Playwright assertions across 6 files.
-Backend green: 31/31 unittest, 78/78 vitest, tsc -b clean.
-Next unfinished task **Task 2: MCP tool coverage** (see below). Nothing else in
-Task 1 remains.
+**Task 2 (MCP coverage) is DONE**: 52 tools registered, exercised over a real MCP
+session in `test_task2_tool_coverage_is_real` (one pre-existing broken tool fixed:
+`create_rfq` always failed because it passed `revision=None`).
+Backend green: 32/32 unittest, 78/78 vitest, tsc -b clean.
+Next unfinished: the three email aliases (`send_rfq_email`, `resume_email_sending`,
+`cancel_email`), then Task 4 (binary attachment bytes) and Task 5 (engineer package).
 
 Evidence: `qa/admin-*-screen.png` (gitignored), `tools/check-admin-*.mjs`.
 
@@ -60,18 +63,22 @@ Known gaps in these screens (not bugs, missing server support):
 - `GET /clients` does not return per-client OAuth token state, so `connected` relies on
   audit evidence rather than a token endpoint.
 
-## 2. MCP tool coverage — 34 tools registered; still missing
-- [x] create_rfq, update_rfq, delete_rfq (soft), restore_rfq, add_supplier, add_quotation,
-      approve_email, send_email, publish_rfq (503), sync_platform (503)
-- [ ] approve_rfq UI-level approval tool, unpublish_rfq, sector tools, attachments (upload/download/delete),
-      export_* (excel/csv/json/pdf/archive), download_backup, generate_report, get_dashboard_stats,
-      search_suppliers, get_quotation, get_email_delivery_report, sync_all_platforms
-- create_rfq, update_rfq, approve_rfq, unpublish_rfq, delete_rfq, restore_rfq
-- sync_all_platforms, export_*, generate_report, download_backup
-- get_attachments, upload_attachment, download_attachment, delete_attachment
-- send_rfq_email, approve_email, resume_email_sending, cancel_email, get_email_delivery_report
-- search_suppliers (search variant), get_quotation, get_dashboard_stats
-(Existing: 25 tools registered; new ones need handlers over the same services.)
+## 2. MCP tool coverage — 52 tools registered (was 33)
+- [x] create_rfq (**was broken**: it passed `revision=None` to `central.save`, which
+      only accepts ints — the tool always returned 422; now passes 0), update_rfq,
+      delete_rfq (soft), restore_rfq, add_supplier, add_quotation, approve_email,
+      send_email, publish_rfq (503), sync_platform (503)
+- [x] approve_rfq, unpublish_rfq (503), list_sectors, get_attachments,
+      upload/download/delete_attachment (503: no byte store), export_json, export_csv,
+      export_archive (real ZIP + SHA-256), export_excel/export_pdf (503: no writer),
+      download_backup (SQLite backup API → ZIP + manifest + SHA-256), generate_report,
+      get_dashboard_stats, search_suppliers, get_quotation, get_email_delivery_report,
+      sync_all_platforms (real attempt per platform, all report integration_unavailable)
+- [ ] send_rfq_email / resume_email_sending / cancel_email aliases (MCP surface only;
+      `send_email` and the REST cancel action already work)
+- Verified by `HTTPTests.test_task2_tool_coverage_is_real` (MCP session, real rows):
+  32/32 unittest, 78/78 vitest, tsc clean.
+- Still open by design: binary attachment bytes and Excel/PDF writers (see Task 4/5).
 
 ## 3. Owner-controlled Cloudflare Worker — DONE (local)
 - [x] worker.js, schema.sql, wrangler.toml, README, worker.test.mjs (4/4 via `node --test`)

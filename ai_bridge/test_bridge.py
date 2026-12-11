@@ -283,5 +283,107 @@ class HTTPTests(unittest.TestCase):
         self.assertNotIn('token', c.get('/api/ai/config').json())
 
 
+    def test_task2_tool_coverage_is_real(self):
+        """Every Task 2 tool either reads/writes real rows or fails with integration_unavailable."""
+        import asyncio
+        import json
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+        c = self.client
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
+        token = c.post('/api/ai/agent-key', json={}, headers=self.headers).json()['token']
+        expected = {
+            'approve_rfq', 'unpublish_rfq', 'list_sectors', 'get_attachments', 'upload_attachment',
+            'download_attachment', 'delete_attachment', 'export_json', 'export_csv', 'export_archive',
+            'export_excel', 'export_pdf', 'download_backup', 'generate_report', 'get_dashboard_stats',
+            'search_suppliers', 'get_quotation', 'get_email_delivery_report', 'sync_all_platforms',
+        }
+        record = {
+            'id': 'QA-T2-1', 'title': {'ar': 'طلب اختبار', 'en': 'Task 2 test'},
+            'company': {'ar': '', 'en': ''}, 'sector': {'ar': 'قطاع الاختبار', 'en': 'Test sector'},
+            'description': {'ar': '', 'en': ''}, 'location': {'ar': '', 'en': ''},
+            'platform': 'supply', 'status': 'draft', 'expiry': '2027-01-01',
+            'offers': [], 'activity': [],
+        }
+
+        async def protocol():
+            raw = c.post('/mcp', json={
+                'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                'params': {'protocolVersion': '2025-06-18', 'capabilities': {},
+                           'clientInfo': {'name': 'qa', 'version': '1'}},
+            }, headers={'Authorization': 'Bearer ' + token})
+            self.assertEqual(raw.status_code, 200, raw.text[:400])
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+
+                        def payload(result):
+                            return result.structured_content or json.loads(result.content[0].text)
+
+                        def text(result):
+                            return ' '.join(getattr(part, 'text', '') for part in result.content)
+
+                        names = {tool.name for tool in (await session.list_tools()).tools}
+                        self.assertTrue(expected <= names, 'missing: ' + ', '.join(sorted(expected - names)))
+
+                        created = await session.call_tool('create_rfq', {'record': record})
+                        self.assertFalse(created.is_error, str(created))
+                        item = payload(created)
+
+                        approved = await session.call_tool('approve_rfq', {'id': item['id'], 'revision': item['revision'], 'targets': ['made-eg']})
+                        self.assertFalse(approved.is_error, text(approved))
+                        self.assertEqual(payload(approved)['status'], 'approved')
+
+                        manifests = payload(await session.call_tool('get_attachments', {'id': item['id']}))
+                        self.assertEqual(manifests['total'], 0)
+                        upload = await session.call_tool('upload_attachment', {'rfq_id': item['id'], 'language': 'ar', 'slot': 0})
+                        self.assertTrue(upload.is_error)
+                        download = await session.call_tool('download_attachment', {'rfq_id': item['id'], 'language': 'ar', 'slot': 0})
+                        self.assertTrue(download.is_error)
+                        delete = await session.call_tool('delete_attachment', {'rfq_id': item['id'], 'language': 'ar', 'slot': 0})
+                        self.assertTrue(delete.is_error)
+
+                        exported = payload(await session.call_tool('export_json', {}))
+                        self.assertIn(item['id'], exported['content'])
+                        rows = json.loads(exported['content'])
+                        self.assertTrue(all(set(row) == set(rows[0]) for row in rows))
+                        csv_body = payload(await session.call_tool('export_csv', {}))
+                        self.assertTrue(csv_body['content'].startswith('id,revision,status'))
+                        archive = payload(await session.call_tool('export_archive', {}))
+                        self.assertEqual(len(archive['sha256']), 64)
+                        self.assertTrue(Path(archive['path']).is_file())
+                        backup = payload(await session.call_tool('download_backup', {}))
+                        self.assertTrue(Path(backup['path']).is_file())
+                        self.assertEqual(len(backup['sha256']), 64)
+                        self.assertTrue((await session.call_tool('export_excel', {})).is_error)
+                        self.assertTrue((await session.call_tool('export_pdf', {})).is_error)
+                        self.assertTrue((await session.call_tool('unpublish_rfq', {'id': item['id']})).is_error)
+
+                        report = payload(await session.call_tool('generate_report', {}))
+                        self.assertGreaterEqual(report['requests']['total'], 1)
+                        stats = payload(await session.call_tool('get_dashboard_stats', {}))
+                        self.assertGreaterEqual(stats['requests']['total'], 1)
+
+                        await session.call_tool('add_supplier', {'id': 'qa-supplier-1', 'name': 'Qa Supplier'})
+                        found = payload(await session.call_tool('search_suppliers', {'query': 'Qa'}))
+                        self.assertEqual(found['total'], 1)
+                        await session.call_tool('add_quotation', {'id': 'qa-quote-1', 'rfq_id': 'QA-RFQ', 'supplier_id': 'qa-supplier-1', 'amount': '10'})
+                        quote = payload(await session.call_tool('get_quotation', {'id': 'qa-quote-1'}))
+                        self.assertEqual(quote['id'], 'qa-quote-1')
+                        per_rfq = payload(await session.call_tool('generate_report', {'rfq_id': 'QA-RFQ'}))
+                        self.assertEqual(per_rfq['rfq']['quotations']['lowest'], 10.0)
+
+                        delivery = payload(await session.call_tool('get_email_delivery_report', {}))
+                        self.assertEqual(delivery['total'], 0)
+                        sectors = payload(await session.call_tool('list_sectors', {}))
+                        self.assertEqual(sectors['total'], 1)
+                        sync = payload(await session.call_tool('sync_all_platforms', {}))
+                        self.assertEqual(sync['connected'], 0)
+
+        asyncio.run(protocol())
+
+
 if __name__ == '__main__':
     unittest.main()
