@@ -1,21 +1,27 @@
 # CHECKPOINT — resume here
 
-Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit closes the email
-module). `HEAD` was pushed to `origin/v19` after a full green run.
+Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the Excel
+writer). `HEAD` was pushed to `origin/v19` after a full green run.
 **Task 1 (seven admin screens) is DONE and browser-tested** against a live bridge
-(8798) and vite (8788); 52 Playwright assertions across 6 files.
-**Task 2 (MCP coverage) is DONE**: 52 tools registered, exercised over a real MCP
+(8798) and vite (8788); the assertion count is whatever the alpha.3 rerun prints (older
+notes said 52, the alpha.3 brief said 60 — neither is asserted anywhere).
+**Task 2 (MCP coverage) is DONE**: 55 tools registered, exercised over a real MCP
 session in `test_task2_tool_coverage_is_real` (one pre-existing broken tool fixed:
 `create_rfq` always failed because it passed `revision=None`).
-**Email MCP tools are DONE** (this module): `send_rfq_email`, `resume_email_sending` and
+**Email MCP tools are DONE**: `send_rfq_email`, `resume_email_sending` and
 `cancel_email` run over the existing `Mailer` engine — no simulation, no new state machine.
-Registry is now **55 tools**. Refusals used to reach MCP clients as the useless
+Refusals used to reach MCP clients as the useless
 `Error executing tool <name>` because MCPServer hides any non-`ToolError` exception; every
 tool is now registered through a small `tool()` guard that re-raises `BridgeError` as
 `ToolError`, so a client sees `email_not_approved (refused 409)` and friends.
 Evidence: `test_bridge.py::test_unified_email_tools_are_real` (real MCP session).
-Backend green: 33/33 unittest, 78/78 vitest, tsc -b clean.
-Next unfinished: Excel/PDF server writers, binary attachment bytes, engineer package, alpha.3.
+**Excel master report is DONE**: `export_excel(language)` writes a real openpyxl workbook
+(`ai_bridge/spreadsheet.py`) with the twelve columns, clickable links, frozen header,
+auto-filter, RTL for Arabic, live `directory.counts` numbers and the v18 injection guard.
+Evidence: `test_workbook_master_export_is_real` reopens the produced file;
+`test_master_workbook_columns_and_injection_guard` covers the hyperlink and `safe_cell` cases.
+Backend green: 35/35 unittest, 78/78 vitest, tsc -b clean.
+Next unfinished: PDF writer, binary attachment bytes, engineer package, alpha.3.
 `IMPLEMENTATION_STATUS.md` was reconciled with this file and the actual source (it pointed at
 a non-existent `versions/v19-production` and still called the screens/Worker NI).
 
@@ -79,7 +85,8 @@ Known gaps in these screens (not bugs, missing server support):
       send_email, publish_rfq (503), sync_platform (503)
 - [x] approve_rfq, unpublish_rfq (503), list_sectors, get_attachments,
       upload/download/delete_attachment (503: no byte store), export_json, export_csv,
-      export_archive (real ZIP + SHA-256), export_excel/export_pdf (503: no writer),
+      export_archive (real ZIP + SHA-256), export_excel (real openpyxl workbook, see below),
+      export_pdf (503: no writer),
       download_backup (SQLite backup API → ZIP + manifest + SHA-256), generate_report,
       get_dashboard_stats, search_suppliers, get_quotation, get_email_delivery_report,
       sync_all_platforms (real attempt per platform, all report integration_unavailable)
@@ -98,6 +105,23 @@ Known gaps in these screens (not bugs, missing server support):
 ## 3. Owner-controlled Cloudflare Worker — DONE (local)
 - [x] worker.js, schema.sql, wrangler.toml, README, worker.test.mjs (4/4 via `node --test`)
 - [ ] `wrangler dev` run and remote deployment (needs Cloudflare account)
+
+## 3b. Server-side Excel writer — DONE
+- [x] `ai_bridge/spreadsheet.py` — openpyxl workbook, the same twelve columns and the same
+      order as `src/features/rfq/master-export.ts`, header frozen at `A2`, auto-filter over
+      `A1:L{n}`, RTL sheet view for `language='ar'`, wrapped Description column, clickable
+      `Link` cells with the v18 blue/underline style, widths 12..60.
+- [x] `safe_cell` keeps the v18 formula-injection guard (`= + - @ \t \r` → prefixed `'`);
+      counters are written as **numbers** so the owner can sort/filter them, not strings.
+- [x] Values come only from stored rows: `central.list()` payloads, `directory.counts()`,
+      the latest `emails.state` per RFQ, and `documents[lang].attachmentManifest` names.
+      First `submitted` audit event is the Received Date; absent values are `Not provided`,
+      an RFQ with no email row is `No email`, and `Link` stays `Not provided` until a real
+      connector returns a published URL (publishing is still 503).
+- [x] `export_excel(language)` writes `<data-dir>/exports/RFQ_Master_Report.xlsx` and returns
+      path, byte size and SHA-256; the test reopens the file with openpyxl and checks every
+      cell, plus `get_rfq_recipients` parity for the counts.
+- Dependency declared in the new `requirements.txt` (openpyxl 3.1.5).
 
 ## 4. Binary attachment export
 - IndexedDB reader in the browser export path (blobs → ZIP with relative paths + SHA-256)

@@ -26,6 +26,7 @@ from .oauth import OAuth
 from .connectors import Connectors, Unavailable
 from .mailer import Mailer
 from .directory import Directory
+from .spreadsheet import MASTER_COLUMNS, build_master_workbook, html_to_text, NOT_PROVIDED
 import contextvars
 
 TOOLS = [
@@ -406,11 +407,74 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return {'format': 'zip', 'count': len(rows), 'path': str(path),
                 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest()}
 
+    COUNTRY_BY_PLATFORM = {'eg': 'Egypt', 'sa': 'Saudi Arabia', 'ae': 'United Arab Emirates',
+                           'qa': 'Qatar', 'bh': 'Bahrain', 'kw': 'Kuwait', 'om': 'Oman'}
+
+    def _received_dates():
+        """First `submitted` event per draft: the only real receipt timestamp in this store."""
+        received = {}
+        with store.tx() as db:
+            events = db.execute('SELECT payload FROM central_events ORDER BY seq ASC').fetchall()
+        for (payload,) in events:
+            event = json.loads(payload)
+            if event.get('action') == 'submitted' and event.get('id') not in received:
+                received[event['id']] = event.get('at', '')
+        return received
+
+    def _email_states():
+        """Latest stored email state per RFQ; an absent row means no email was ever created."""
+        with store.tx() as db:
+            rows = db.execute('SELECT rfq_id, state FROM emails ORDER BY created_at ASC').fetchall()
+        return {rfq: state for rfq, state in rows if rfq}
+
+    def _master_rows(language='ar'):
+        """The twelve master columns, every value read from a stored row or reported as absent."""
+        lang = 'en' if language == 'en' else 'ar'
+        received = _received_dates()
+        email_state = _email_states()
+        rows = []
+        for item in central.list():
+            record = item.get('record') or {}
+            ident = item.get('id')
+            reporting = record.get('reporting') or {}
+            documents = (record.get('documents') or {}).get(lang) or {}
+            description = html_to_text(documents.get('html') or '') or (record.get('description') or {}).get(lang, '')
+            published = [entry.get('url') for entry in item.get('delivery') or []
+                         if entry.get('published') and entry.get('url')]
+            platform = reporting.get('platformId') or ''
+            country = (record.get('location') or {}).get(lang) or COUNTRY_BY_PLATFORM.get(platform.rsplit('-', 1)[-1], '')
+            counts = directory.counts(ident)
+            manifest = [entry.get('name', '') for entry in documents.get('attachmentManifest') or []
+                        if entry.get('name')]
+            rows.append([
+                (record.get('title') or {}).get(lang) or NOT_PROVIDED,
+                published[0] if published else NOT_PROVIDED,
+                reporting.get('reference') or record.get('reference') or ident,
+                reporting.get('expiresAt') or record.get('expiry') or NOT_PROVIDED,
+                country or NOT_PROVIDED,
+                (record.get('sector') or {}).get(lang) or NOT_PROVIDED,
+                description or NOT_PROVIDED,
+                received.get(ident) or NOT_PROVIDED,
+                email_state.get(ident) or 'No email',
+                counts['suppliers_count'],
+                counts['quotations_count'],
+                ' | '.join(manifest) if manifest else NOT_PROVIDED,
+            ])
+        return rows
+
     @tool()
-    def export_excel() -> dict:
-        """No spreadsheet writer is installed in this build."""
+    def export_excel(language: str = 'ar') -> dict:
+        """Write RFQ_Master_Report.xlsx from stored rows and return its path, size and SHA-256."""
         require('export_excel')
-        raise BridgeError(503, 'integration_unavailable: no Excel writer is installed')
+        lang = 'en' if language == 'en' else 'ar'
+        rows = _master_rows(lang)
+        blob = build_master_workbook(rows, lang)
+        folder = store.directory / 'exports'
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = folder / 'RFQ_Master_Report.xlsx'
+        path.write_bytes(blob)
+        return {'format': 'xlsx', 'language': lang, 'count': len(rows), 'columns': list(MASTER_COLUMNS),
+                'path': str(path), 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest()}
 
     @tool()
     def export_pdf() -> dict:

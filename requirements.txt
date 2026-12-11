@@ -1,0 +1,12 @@
+# RFQ Desk v19 — bridge dependencies (engineer-hosted, local only).
+# Install with:  uv pip install --python <venv python> -r requirements.txt
+# No writer or storage dependency is optional: a missing one must fail loudly, never silently.
+
+# runtime
+mcp==2.3.0
+starlette==1.9.0
+uvicorn==0.54.0
+openpyxl==3.1.5      # server-side Excel master report (export_excel)
+
+# tests only
+httpx2==2.15.1
