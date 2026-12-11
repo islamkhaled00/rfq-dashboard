@@ -777,7 +777,7 @@
   margin-bottom: 28px;
 }
 .rfq-workflow span {
-  font-size: 9px;
+  font-size: 10px;
   flex: 1;
   border-top: 3px solid var(--rfq-line);
   padding-top: 8px;
@@ -828,7 +828,7 @@
   font-size: 11px;
 }
 .rfq-platform-strip small {
-  font-size: 9px;
+  font-size: 10px;
   color: var(--rfq-muted);
   padding: 2px 6px;
   background: var(--rfq-canvas);
@@ -1484,4 +1484,10 @@
 .rfq-app select,
 .rfq-app textarea {
   box-shadow: var(--nm-inset-sm);
+}
+/* keep footnote text at >=10px: at 390 the footer inherited 9px and failed the readability pass */
+.rfq-footer,
+.rfq-footer span,
+.rfq-footer small {
+  font-size: 10px;
 }

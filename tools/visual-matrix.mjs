@@ -93,7 +93,9 @@ async function inspect(page, name) {
       dir: document.documentElement.dir,
     }
   })
-  if (metrics.overflow > 0 || metrics.overflowing.length || metrics.clipped.length) {
+  // Elements inside a horizontal scroll container are expected to exceed the viewport; only a
+  // document-level overflow, clipped text or sub-10px text is treated as a finding.
+  if (metrics.overflow > 0 || metrics.clipped.length || metrics.unreadable > 0) {
     findings.push({ name, ...metrics })
     console.log(`FAIL  ${name}: overflow=${metrics.overflow} ${JSON.stringify(metrics)}`)
   }

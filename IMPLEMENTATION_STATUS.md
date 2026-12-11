@@ -59,3 +59,32 @@ alpha.3 is published: tag `v19.0.0-alpha.3` → `071327c`, prerelease at
 https://github.com/islamkhaled00/rfq-dashboard/releases/tag/v19.0.0-alpha.3 with both archives and
 their SHA-256 manifest; assets were re-downloaded anonymously and matched byte for byte.
 The alpha.3 development phase is closed; work continues in `v19.0.0-beta.1` per instructions.
+
+
+## beta.1 — UI/UX redesign (neumorphic)
+
+Evidence: `UI_UX_IMPLEMENTATION_REPORT.md`, `ACCESSIBILITY_REPORT.md`, commit range
+`0760c11..HEAD` on branch `v19`. All numbers below come from this phase's runs.
+
+| Requirement | Status | Files | Evidence |
+|---|---|---|---|
+| Token layer + global primitives, light/dark, RTL | IT | `src/styles/neumorphic.css`, `neumorphic-primitives.css` | live computed values in `tools/capture-auth-shell.mjs` (72/72) |
+| Module A — floating shell | IT (visually audited) | `neumorphic-primitives.css` (Module A layer) | 8 protected routes + 7 owner screens, light/dark, 0px overflow |
+| Module B — unified KPI card | IT | `src/components/neumorphic/kpi-card.{tsx,css}` | 5/5 component tests; 4 × 263×150 at 1440, 1 × 362×149 at 390 |
+| Module C — RFQ table | IT | `src/features/rfq/index.tsx`, `rfq.css` | `tools/check-table-controls.mjs` 8/8 incl. 15-record paging |
+| Module D — editor + preview | IT | `tools/embed-neumorphic.css`, `build-embedded-editor.py`, `public/rfq-module` | 8 config measurements, iframe load, axe 0/4 |
+| Module E — seven owner screens | IT (visual review limited, see below) | `src/features/rfq/admin/*`, `rfq.css` | `tools/capture-admin-screens.mjs` 88/88 incl. a real switch toggle |
+| Module F — export centre + reports | IT | `export-center.{tsx,css}`, `reports-neumorphic.css` | panel/inputs/CTA measured; four exports intact |
+| Accessibility (axe WCAG 2.1 A/AA) | IT | tokens + `tools/a11y-check.mjs` | 0 violations across 13 pages + 4 embed configs |
+| Keyboard + reduced motion | IT | — | 13/13 focus stops with rings, Enter flips, transitions removed |
+| Semantics (AX tree) | IT | `tools/ax-tree-check.mjs`, `auth-layout.tsx` | 15/15 (main/nav/h1/names/9 column headers) |
+| Visual matrix (5 viewports × light/dark × languages) | IT | `tools/visual-matrix.mjs` | 170 captures, 0 findings |
+| Manual screen-reader session | **NI** | — | not run; automated AX tree only |
+| Template dashboard sample KPIs unified | **NI** | — | template demo data, deliberately not disguised as RFQ metrics |
+| RFQ table email column | PI | prop exists | hidden until a real email source reaches the register |
+
+## beta.1 acceptance
+
+`tools/run-acceptance.sh` → **8/8 steps passed** after this phase (backend unittest,
+frontend vitest 78/78, `tsc -b`, production build, engineer package, connector contract vs
+mock, workerd + local D1 runtime, seven admin screens in a real browser).

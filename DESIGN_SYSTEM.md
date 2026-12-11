@@ -76,26 +76,37 @@ Other rules kept from the reference: `:focus-visible` ring 2px offset 4px (the r
 `outline:none` variant is **not** adopted), and `prefers-reduced-motion` removes the
 press/raise transitions.
 
-## 5. What is implemented today
+## 5. What is implemented today (beta.1)
 
 | Layer | State |
 |---|---|
-| `src/styles/neumorphic.css` — token layer, light + dark, mapped onto the existing shadcn variable names so no component changes | **done**, imported after `theme.css` |
-| Global shell surface: body background `rgb(225,225,225)`, ink `rgb(20,20,20)`, IBM Plex Sans Arabic active | **verified** in a live browser (`tools/audit-skin.sh`) |
-| `.nm-raised` / `.nm-inset` / `.nm-btn` / `.nm-hot` / `.nm-display` / `.nm-label` primitives | **done**, available to components |
-| Screenshot harness for the five reference viewports, light + dark, dashboard + control centre (`tools/shot-redesign.sh` → `qa/redesign/`) | **done**, 12 captures produced |
-| RFQ feature surfaces (`rfq.css`, `central-shell.css`, admin screens, tables, editor) | **not yet** — these still paint their own hardcoded palette (`#102b4e`, `#52796b`, `rgb(244,247,250)` cards). The audit shows a white card and a navy accent button on the neumorphic body, which is the exact seam this redesign has to close. |
-| Uiverse animated login (module 7) | **not started** — reference page is behind a Cloudflare challenge |
-| Visual regression baselines per breakpoint | harness exists; baselines to be captured once the feature surfaces are reskinned |
+| `src/styles/neumorphic.css` — tokens, light + dark, mapped onto the shadcn names | **done**; solid action `#e0301a` (white 4.56:1), accent text `--nm-hot-ink`, dark ink `--nm-on-hot` |
+| `src/styles/neumorphic-primitives.css` — global shadcn mapping + Module A shell layer | **done**; sidebar pillar (30px radius, raise, 10px gap), 20px header bar with `width: calc(100% - 16px)`, active nav inset, `text-primary` → ink |
+| `src/components/neumorphic/kpi-card.{tsx,css}` — the single KPI card | **done**; used by the RFQ overview with real counts, empty + loading states |
+| RFQ register table — sorting, column menu, pagination, data columns | **done**; `tools/check-table-controls.mjs` 8/8 |
+| `src/components/neumorphic/neumorphic-login-form.*` (Uiverse, MIT) | **done**; 384px card, keyboard flip, reduced motion |
+| `tools/embed-neumorphic.css` — editor + preview skin (zip-built module) | **done**; linked last by `tools/build-embedded-editor.py`, axe 0/4 |
+| Seven owner screens | **done**; `tools/capture-admin-screens.mjs` 88/88 |
+| Export centre + reports (`export-center.css`, `reports-neumorphic.css`) | **done**; all four real exports intact |
+| Visual matrix (5 viewports × light/dark × real languages) | **done**; 170 captures, 0 findings in `tools/visual-matrix.mjs` |
+| Manual screen-reader pass | **open** — automated AX-tree check 15/15, no NVDA/JAWS/VoiceOver session |
 
-## 6. Next modules (in order, each with a gate)
+### Known seams
 
-1. Re-skin the RFQ feature palette by *renaming* its hardcoded colours into the neumorphic tokens
-   (no layout change) — this is where brand identity must be decided.
-2. Application shell + navigation (rail, top bar, breadcrumb) on `.nm-raised`.
-3. Unified KPI cards; table wells on `.nm-inset`; row hover/pressed states.
-4. Editor + forms on recessed surfaces, keeping the rich-text behaviour untouched.
-5. Admin screens (seven) — token swap plus raised/inert panels, keeping every `data-testid` intact
-   so the 60 Playwright assertions keep passing.
-6. Login page from the Uiverse reference (requires fetching it or the owner pasting its markup).
-7. Reports/export centre, responsive pass at the five viewports, then the a11y re-measure.
+- The shadcn template dashboard (`/`) still shows its four sample KPI cards. They are
+  template demo content, not RFQ statistics; unifying them would either invent numbers or
+  wire an owner-only endpoint into a session-less page. Flagged, not disguised.
+- The shadcn template screens are English-only; their tables scroll inside their card at
+  390px instead of clipping.
+- The RFQ table's email column has a real prop (`emailStates`) but no data source on this
+  screen, so it stays hidden rather than showing a fabricated status.
+
+## 6. Gates used for this phase
+
+1. `tools/a11y-check.mjs` — axe WCAG 2.1 A/AA (0 violations on 13 pages + 4 embed configs).
+2. `tools/ax-tree-check.mjs` — landmarks, headings, names, table headers (15/15).
+3. `tools/check-table-controls.mjs` — sorting/columns/pagination (8/8).
+4. `tools/capture-admin-screens.mjs` — seven owner screens, 1440/390, light/dark (88/88).
+5. `tools/visual-matrix.mjs` — 5 viewports × light/dark × real languages (170 captures, 0 findings).
+6. `tools/run-acceptance.sh` — backend, vitest, tsc, build, engineer package, connector
+   contract, workerd + D1, admin browser suite (8/8 steps).

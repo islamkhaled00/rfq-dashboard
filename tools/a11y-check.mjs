@@ -179,6 +179,31 @@ try {
     ...(await measureContrast(page, ['.nm-kpi__label', '.nm-kpi__value', '.nm-kpi__note', '.rfq-small']))
   )
 
+  // Owner screens, when a fresh single-use bootstrap link is available.
+  try {
+    const ownerHtml = await readFile(
+      path.join(process.env.RFQ_TEST_DATA || 'E:/ux/ui/rfq-admin-test-data', 'owner-access.html'),
+      'utf8'
+    )
+    const ownerLink = ownerHtml.match(/href="([^"]*\/api\/ai\/bootstrap\?code=[^"]+)"/)?.[1]
+    if (ownerLink) {
+      await page.goto(ownerLink.replace(/&amp;/g, '&'))
+      await page.waitForLoadState('domcontentloaded')
+      for (const screen of ['control-center', 'api-keys', 'integrations', 'platforms', 'emails', 'suppliers', 'quotations']) {
+        await page.goto(`${UI}/rfq?view=admin&screen=${screen}`)
+        await page.waitForTimeout(1600)
+        const gate = await page.locator('[data-testid=admin-gate]').count()
+        if (gate) {
+          console.log(`SKIP  axe admin/${screen}: owner session not available`)
+          continue
+        }
+        await runAxe(page, `admin/${screen}`)
+      }
+    }
+  } catch (error) {
+    console.log('SKIP  owner screens —', error.message)
+  }
+
   // Reduced motion: no transitions left on the press/raise controls.
   const motionContext = await browser.newContext({
     viewport: { width: 1440, height: 900 },

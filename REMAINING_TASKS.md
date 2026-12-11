@@ -319,3 +319,31 @@ GitHub release needs owner GitHub authentication; local `git push` currently ask
 ## Genuine external blockers (unchanged)
 public HTTPS endpoint, ChatGPT workspace eligibility, production platform connectors and
 credentials, production SMTP credentials, Cloudflare account authorization.
+
+## 13. beta.1 — UI/UX phase closed (checkpoint 5)
+
+State: modules A–F implemented and measured on the production bundle; acceptance gate 8/8.
+Commits: `41fed5d` (A verified + B), `c543ab0` (C), `f38f1d9` (a11y/contrast + mobile),
+`6439af0` (E + F), `8ad515e` (D + accent token).
+
+What is proven (commands, not claims):
+- `tools/capture-auth-shell.mjs` → 72/72: real sign-in, 8 protected routes and the 7 owner
+  screens in light/dark, 0px overflow, raised pillar/header, recessed active nav.
+- `tools/check-table-controls.mjs` → 8/8: sorting cycle, column hide/restore, paging over a
+  15-record clone set, stored supplier/quotation/attachment counts, filter reset.
+- `tools/capture-admin-screens.mjs` → 88/88 (production bundle): 7 screens × 1440/390 ×
+  light/dark, no gate, 0px overflow, raised cards, server-backed switch toggle.
+- `tools/a11y-check.mjs` → 0 axe violations on 13 pages + editor/preview (light+dark).
+- `tools/ax-tree-check.mjs` → 15/15 landmarks/headings/names/table headers.
+- `tools/visual-matrix.mjs --admin` → 170 captures, 0 findings.
+- `tools/run-acceptance.sh` → 8/8 steps.
+
+Open and honest:
+- no manual screen-reader session (AX tree only);
+- the shadcn template dashboard still shows its four demo KPI cards (not RFQ statistics);
+- the RFQ table's email column has no data source yet, so it stays hidden;
+- pixel-diff visual regression was not run; baselines are the alpha.3 captures.
+
+Owner actions still required for anything outside the local machine: GitHub release of the
+beta.1 archives (the `gh` session is the same one used for alpha.3), public HTTPS endpoint,
+production connectors/SMTP, Cloudflare account authorization.

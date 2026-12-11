@@ -281,3 +281,8 @@ select:focus-visible {
 [dir='rtl'] [data-slot='textarea'] {
   box-shadow: inset -3px -3px 7px var(--nm-lo-2), inset 3px 3px 7px var(--nm-hi);
 }
+/* --primary is the action *surface* (#e0301a, 4.56:1 under white text) but only 3.48:1 as
+   text on the neumorphic background; accent text uses the dedicated ink token. */
+.text-primary {
+  color: var(--nm-hot-ink);
+}
