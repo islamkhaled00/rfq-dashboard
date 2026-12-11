@@ -1,3 +1,23 @@
+# CHECKPOINT — resume here
+
+Verified state: branch `v19`, local commit `5236c71` (34 MCP tools, central archive/restore),
+backend 31/31 OK, vitest 78/78, tsc clean, owner-gateway 4/4 local.
+Next unfinished task **Task 1: the seven admin screens** — nothing has been written for them yet.
+
+Resume instructions:
+1. Read `src/features/rfq/index.tsx` for routing/nav patterns and `central-shell.css` for tokens.
+2. Build screens in `src/features/rfq/admin/`, one file each, calling the endpoints listed below.
+3. After each screen: `node tools/check-admin-<name>.mjs` (Playwright) → then commit.
+4. Do not start Task 2 until all seven screens pass their browser tests.
+
+Owner endpoints already implemented and unit-tested:
+`GET/POST /api/ai/controls`, `GET/POST /api/ai/clients`, `/api/ai/clients/{id}/rotate|revoke|enable`,
+`GET /api/ai/usage`, `GET /api/ai/audit`, `GET /api/ai/openapi`, `POST /api/ai/recovery[?redeem=1]`,
+`GET/POST /api/ai/platforms`, `/api/ai/platforms/{id}|enable|test`,
+`GET/POST /api/ai/emails`, `/api/ai/emails/{id}|{action}`, `/api/ai/connectors/{id}[|{op}]`,
+`GET/POST /api/ai/suppliers`, `/api/ai/suppliers/{id}/contacts`, `POST /api/ai/dispatches`,
+`GET/POST /api/ai/quotations`, `GET /api/ai/counts`.
+
 # REMAINING TASKS — alpha.3 (exact checklist, saved on interruption)
 
 State at save time: backend green (31 unittest + 78 vitest + tsc). No admin screens yet.
