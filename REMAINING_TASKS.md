@@ -288,6 +288,18 @@ GitHub release needs owner GitHub authentication; local `git push` currently ask
       Uiverse login (needs the component source — the page is behind Cloudflare), a11y re-measure,
       visual baselines per breakpoint.
 
+## 11. beta.1 redesign — checkpoint 3 (login)
+- [x] `src/components/neumorphic/neumorphic-login-form.{tsx,css}`: supplied Uiverse component adapted
+      (React state flip, `.nm-login`-scoped selectors, type=password kept, inert hidden face,
+      focus-visible ring, reduced-motion, MIT credit in both files).
+- [x] `/sign-in` renders it; front face = the project's real `UserAuthForm`, back face = recovery /
+      activation workflow. No new authentication was invented.
+- [x] tsc clean, vite build ok, 78/78 vitest, 60/60 admin Playwright (module 2 run).
+- [ ] Remaining: shell/nav rail, unified KPI component, RFQ table + editor, the seven admin screens
+      re-skinned with neumorphic switches, export centre, per-breakpoint visual baselines and the
+      accessibility re-measure; then `UI_UX_IMPLEMENTATION_REPORT.md`, before/after screenshots and
+      the beta.1 archive. Nothing of that is claimed done.
+
 ## Genuine external blockers (unchanged)
 public HTTPS endpoint, ChatGPT workspace eligibility, production platform connectors and
 credentials, production SMTP credentials, Cloudflare account authorization.
