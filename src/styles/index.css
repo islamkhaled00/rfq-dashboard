@@ -4,6 +4,8 @@
 /* v19.0.0-beta.1 neumorphic skin: re-maps the same shadcn token names, so no component
    needs to change. Imported last so its values win over the flat defaults. */
 @import './neumorphic.css';
+/* global primitive mapping: removes the flat shadcn look from every page (spec 11.18) */
+@import './neumorphic-primitives.css';
 
 @custom-variant dark (&:is(.dark *));
 

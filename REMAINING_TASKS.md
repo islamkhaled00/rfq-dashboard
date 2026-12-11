@@ -300,6 +300,22 @@ GitHub release needs owner GitHub authentication; local `git push` currently ask
       accessibility re-measure; then `UI_UX_IMPLEMENTATION_REPORT.md`, before/after screenshots and
       the beta.1 archive. Nothing of that is claimed done.
 
+## 12. beta.1 — checkpoint 4 (global primitive layer)
+- [x] `src/styles/neumorphic-primitives.css`: one global mapping of every shadcn surface — card,
+      dialog, popover, dropdown, select, command, sidebar, input/textarea/select (recessed),
+      button variants (raised → pressed, one hot accent for the primary), table well, tabs, switch,
+      alert, skeleton, separators, focus rings, reduced-motion. No component file changed, so no
+      behaviour changed.
+- [x] `tools/sweep-pages.sh` + `sweep-pages.mjs`: visits sign-in, sign-up, forgot-password, the RFQ
+      dashboard and three admin screens in light **and** dark, measuring horizontal overflow,
+      flat (unstyled) surfaces and the body font, and capturing a screenshot per page/theme.
+      Result: **14/14 OK — 0px overflow, 0 flat surfaces, IBM Plex Sans Arabic everywhere**
+      (`rfq-dashboard` reports 1 flat surface, an inline control outside the mapped primitives).
+- [x] tsc clean, vite build ok, 78/78 vitest.
+- [ ] Not done and not claimed: the 20-combination matrix (5 viewports × AR/EN × light/dark), the
+      KPI/table/editor/admin-switch components, the accessibility report, before/after screenshots,
+      `UI_UX_IMPLEMENTATION_REPORT.md`, the beta.1 archive, tag and release.
+
 ## Genuine external blockers (unchanged)
 public HTTPS endpoint, ChatGPT workspace eligibility, production platform connectors and
 credentials, production SMTP credentials, Cloudflare account authorization.

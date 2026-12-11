@@ -1,0 +1,193 @@
+/**
+ * Global primitive layer — v19.0.0-beta.1 (scope: every accessible page, spec 11.18).
+ *
+ * Shadcn components paint their own surfaces with utility classes; re-mapping them here, once, is
+ * what removes the last flat-admin look from pages that were never touched component by component
+ * (users, tasks, chats, settings, apps). No component file changes, so no behaviour changes.
+ *
+ * Rules: one surface colour, depth from the shared shadow recipes, Radix borders become transparent,
+ * and every focusable control keeps a visible ring.
+ */
+
+/* ---- surfaces ------------------------------------------------------------------------- */
+[data-slot='card'],
+[data-slot='dialog-content'],
+[data-slot='popover-content'],
+[data-slot='dropdown-menu-content'],
+[data-slot='select-content'],
+[data-slot='alert-dialog-content'],
+[data-slot='sheet-content'],
+[data-slot='command'],
+[data-slot='sidebar'],
+[data-slot='sidebar-inset'] {
+  background: var(--nm-surface);
+  border-color: transparent;
+  border-radius: var(--nm-r-lg);
+  box-shadow: var(--nm-raise-sm);
+}
+
+[data-slot='dialog-content'],
+[data-slot='popover-content'],
+[data-slot='dropdown-menu-content'],
+[data-slot='select-content'],
+[data-slot='alert-dialog-content'],
+[data-slot='command'] {
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-raise);
+}
+
+/* ---- form controls: recessed, not outlined -------------------------------------------- */
+[data-slot='input'],
+[data-slot='textarea'],
+[data-slot='select-trigger'],
+[data-slot='command-input'],
+input[type='text']:not(.nm-input):not([data-unstyled]),
+input[type='email'],
+input[type='number'],
+input[type='password'],
+input[type='search'],
+textarea:not([data-unstyled]),
+select {
+  background: var(--nm-surface);
+  border-color: transparent;
+  border-radius: var(--nm-r-sm);
+  box-shadow: var(--nm-inset-sm);
+}
+
+[data-slot='input']:focus-visible,
+[data-slot='textarea']:focus-visible,
+[data-slot='select-trigger']:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  box-shadow: var(--nm-inset-sm), 0 0 0 2px var(--nm-hot-solid);
+  outline: none;
+}
+
+/* ---- buttons: raised at rest, recessed while pressed ---------------------------------- */
+[data-slot='button'] {
+  border-radius: var(--nm-r-sm);
+  border-color: transparent;
+  box-shadow: var(--nm-flat);
+  transition: box-shadow 0.18s ease, transform 0.18s ease, background 0.18s ease;
+}
+[data-slot='button']:hover {
+  box-shadow: var(--nm-raise-sm);
+}
+[data-slot='button']:active {
+  box-shadow: var(--nm-inset-sm);
+  transform: translateY(1px);
+}
+/* the primary action is the single hot accent of the reference */
+[data-slot='button'][data-variant='default'],
+[data-slot='button'][data-variant='primary'] {
+  background: var(--nm-hot);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 8px 18px rgba(224, 48, 26, 0.22);
+}
+[data-slot='button'][data-variant='destructive'] {
+  background: var(--destructive);
+  color: #fff;
+}
+[data-slot='button'][data-variant='outline'],
+[data-slot='button'][data-variant='secondary'] {
+  background: var(--nm-surface);
+  color: var(--foreground);
+}
+[data-slot='button'][data-variant='ghost'] {
+  background: transparent;
+  box-shadow: none;
+}
+[data-slot='button'][data-variant='ghost']:hover {
+  background: var(--nm-bg-2);
+  box-shadow: var(--nm-flat);
+}
+
+/* ---- tables: a recessed well, no shadow on the cells ---------------------------------- */
+[data-slot='table'] {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+[data-slot='table'] thead tr {
+  background: var(--nm-bg-2);
+}
+[data-slot='table'] th,
+[data-slot='table'] td {
+  border-color: var(--border);
+}
+[data-slot='table'] tbody tr:hover {
+  background: var(--nm-bg-2);
+}
+
+/* ---- tabs, switches, badges, alerts, skeletons ---------------------------------------- */
+[data-slot='tabs-list'] {
+  background: var(--nm-surface);
+  box-shadow: var(--nm-inset-sm);
+  border-radius: 999px;
+  padding: 4px;
+}
+[data-slot='tabs-trigger'][data-state='active'] {
+  background: var(--nm-surface);
+  border-radius: 999px;
+  box-shadow: var(--nm-flat);
+  color: var(--foreground);
+}
+[data-slot='switch'] {
+  background: var(--nm-surface);
+  box-shadow: var(--nm-inset-sm);
+  border-color: transparent;
+}
+[data-slot='switch'][data-state='checked'] {
+  background: var(--nm-hot-solid);
+  box-shadow: var(--nm-flat);
+}
+[data-slot='alert'] {
+  background: var(--nm-surface);
+  border-color: var(--border);
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-flat);
+}
+[data-slot='skeleton'],
+.skeleton {
+  background: var(--nm-bg-2);
+  box-shadow: var(--nm-inset-sm);
+  border-radius: var(--nm-r-sm);
+}
+[data-slot='separator'] {
+  background: var(--border);
+}
+
+/* ---- navigation: a floating raised rail (spec 11.5) ------------------------------------- */
+[data-slot='sidebar-container'],
+[data-slot='sidebar-inner'] {
+  background: var(--nm-surface);
+}
+[data-slot='sidebar-menu-button'][data-active='true'] {
+  background: var(--nm-bg-2);
+  box-shadow: var(--nm-inset-sm);
+  border-radius: var(--nm-r-sm);
+}
+[data-slot='sidebar-menu-button']:hover {
+  background: var(--nm-bg-2);
+  border-radius: var(--nm-r-sm);
+}
+[data-slot='sidebar-header'],
+[data-slot='sidebar-footer'] {
+  border-color: var(--border);
+}
+
+/* ---- everything keeps a keyboard ring -------------------------------------------------- */
+:where(a, button, [role='button'], [data-slot='button']):focus-visible {
+  outline: 2px solid var(--nm-hot-solid);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='button'] {
+    transition: none;
+  }
+  [data-slot='button']:active {
+    transform: none;
+  }
+}
