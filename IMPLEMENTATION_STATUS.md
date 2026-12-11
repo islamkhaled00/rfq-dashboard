@@ -2,32 +2,46 @@
 
 Status categories: **IT** implemented+tested · **INT** implemented, not fully tested ·
 **PI** partial · **ECB** external connection blocked · **NI** not implemented.
-This file reflects the actual source in `versions/v19-production`.
+
+Source of truth for this table is this repository only:
+`E:\dvp made in egypt\rfq-dashboard-repo`, branch `v19`. An earlier revision of this file
+claimed the source lived in `versions/v19-production` (no such directory exists) and still
+listed the seven admin screens, the Worker and the MCP expansion as NI after they had
+shipped. Both are corrected here.
 
 | Requirement | Status | Files | Tests |
 |---|---|---|---|
-| OAuth 2.1 + PKCE + discovery + rotation/revocation | IT | `ai_bridge/oauth.py`, `server.py` | `test_oauth.py` 4/4 (code flow, PKCE fail, reuse, owner consent) |
-| Scoped client credentials, kinds, enable/disable, rate limits, usage | IT | `ai_bridge/gateway.py` | `test_gateway.py` 8/8 |
-| Owner controls (13 keys) + kill switch + recovery code | IT | `gateway.py`, `/api/ai/controls`, `/api/ai/recovery` | `V19Tests` |
-| Platform registry + SSRF guard (url-level) | IT | `ai_bridge/platforms.py` | `test_platforms.py` 2/2 |
+| OAuth 2.1 + PKCE + discovery + rotation/revocation | IT | `ai_bridge/oauth.py`, `server.py` | `test_oauth.py` (code flow, PKCE fail, reuse, owner consent) |
+| Scoped client credentials, kinds, enable/disable, rate limits, usage | IT | `ai_bridge/gateway.py` | `test_gateway.py` |
+| Owner controls (13 keys) + kill switch + recovery code | IT | `gateway.py`, `/api/ai/controls`, `/api/ai/recovery` | `test_bridge.py` |
+| Platform registry + SSRF guard (url-level only) | IT | `ai_bridge/platforms.py` | `test_platforms.py` |
 | DNS-resolution / redirect / rebinding SSRF checks | **NI** | — | — |
 | Connector framework + `integration_unavailable` | IT | `ai_bridge/connectors.py` | `test_modules.py` |
-| Email engine (10 states, test+SMTP providers, dedupe) | IT | `ai_bridge/mailer.py` | `test_modules.py` 2/2 |
+| Email engine (10 states, test+SMTP providers, dedupe) | IT | `ai_bridge/mailer.py` | `test_modules.py` |
+| MCP email tools `send_rfq_email` / `resume_email_sending` / `cancel_email` | IT | `server.py` (`_dispatch_email`) | `test_bridge.py::test_unified_email_tools_are_real` — real MCP session: draft/`pending_approval` refused, approved→sent, held→sent, cancel terminal, `mail.send` cannot approve, audit rows per tool name |
 | Suppliers/contacts/dispatch/quotations + real counts | IT | `ai_bridge/directory.py` | `test_modules.py` |
-| MCP tools (25 registered incl. 11 new) | INT | `server.py` | real MCP client in `test_bridge.py` |
-| MCP write tools (create/update/approve/publish/delete/restore) | PI | `publish_rfq` returns 503 | — |
-| Administrative React screens | **NI** | — | — |
-| Owner-controlled Cloudflare Worker | **NI** | — | — |
-| Binary attachments inside ZIP | **NI** | — | — |
+| MCP tools — **55 registered** (52 at end of Task 2 + 3 email tools) | IT | `server.py` (`TOOLS`, `TOOL_SCOPES`) | real MCP client sessions in `test_bridge.py`; `/api/ai/openapi` publishes the live list |
+| MCP refusal text visible to the calling model (`BridgeError` → `ToolError`) | IT | `server.py` (`tool()` guard) | asserted in `test_unified_email_tools_are_real` (e.g. `email_not_approved (refused 409)`) |
+| MCP write tools publishing/unpublishing | PI | `server.py` | deliberate 503 `integration_unavailable` — no platform connector exists |
+| Administrative React screens (7) + owner gate + `?view=admin&screen=` | IT | `src/features/rfq/admin/*` | `tools/check-admin-*.mjs` against live bridge 8798 + vite 8788 |
+| Owner-controlled Cloudflare Worker (code + schema + tests) | INT | `worker/` | `worker.test.mjs` 4/4 via `node --test`; `wrangler dev` runtime not yet exercised locally |
+| Binary attachments inside ZIP (bytes) | **NI** | — | upload/download/delete still return 503 |
+| Excel 12 columns + hyperlinks + injection guard — **server/MCP writer** | **NI** | — | MCP `export_excel` returns 503. The browser writer `src/features/rfq/master-export.ts` is IT (`tools/check-v18-export.mjs`, 4/4) and is the reference for the server writer |
+| PDF export (server/MCP writer, Arabic shaping) | **NI** | — | MCP `export_pdf` returns 503 |
 | Engineer integration package zip | **NI** | — | — |
-| Excel 12 columns + hyperlinks + injection guard | IT | `master-export.ts` | `check-v18-export.mjs` 4/4 |
-| PDF export | PI | existing report path | — |
-| Public HTTPS / ChatGPT authorization | ECB | — | — |
-| Production connectors / SMTP | ECB | — | — |
+| Public HTTPS endpoint / ChatGPT workspace authorization | ECB | — | — |
+| Production connectors / SMTP credentials | ECB | — | — |
 
-Tests actually run in this wave: `python -m unittest ai_bridge.test_gateway test_modules test_oauth
-test_platforms test_central test_bridge` → **31 OK**; `vitest` → **78 passed / 13 files**; `tsc -b` clean.
+## Last verified run
 
-Exact remaining work is enumerated in `REMAINING_TASKS.md`. No alpha.3 archive was produced because
-the functional gate (screens, Worker, attachments) is not satisfied.
+`python -m unittest discover -s ai_bridge -p "test_*.py" -t .` → **33 tests OK**
+`./node_modules/.bin/vitest run --config vitest.rfq.config.ts` → **78 passed / 13 files**
+`./node_modules/.bin/tsc -b` → clean
 
+The Playwright admin scripts are rerun as part of the alpha.3 gate; the assertion count is
+whatever that run prints. Older notes cite 52 and the brief cites 60 — neither is repeated
+here as a fact, and no script asserts a hardcoded tool count (the Integrations screen compares
+its rendered list against `x-mcp-tools` from `/api/ai/openapi`).
+
+No alpha.3 archive exists: the functional gate (attachment bytes, Excel/PDF writers,
+engineer package) is not satisfied. Exact remaining work is in `REMAINING_TASKS.md`.

@@ -1,6 +1,7 @@
 """Official SDK v2 MCP transport and separately authenticated human-review API."""
 from __future__ import annotations
 import csv
+import functools
 import hashlib
 import io
 import json
@@ -12,6 +13,7 @@ from pathlib import Path
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlsplit
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse
@@ -36,6 +38,8 @@ TOOLS = [
     'get_email_status', 'hold_email', 'publish_rfq',
     'create_rfq', 'update_rfq', 'delete_rfq', 'restore_rfq', 'add_supplier', 'add_quotation',
     'approve_email', 'send_email',
+    # Email pipeline aliases over the same Mailer engine (audit + scopes per name).
+    'send_rfq_email', 'resume_email_sending', 'cancel_email',
     # Task 2 coverage — every one of these reads or writes real stored rows, or
     # raises integration_unavailable where this build has no implementation.
     'approve_rfq', 'unpublish_rfq', 'list_sectors',
@@ -59,6 +63,7 @@ TOOL_SCOPES = {
     'publish_rfq': 'rfq.publish', 'create_rfq': 'rfq.create', 'update_rfq': 'rfq.update',
     'delete_rfq': 'rfq.delete', 'restore_rfq': 'rfq.restore', 'add_supplier': 'rfq.update',
     'add_quotation': 'rfq.update', 'approve_email': 'mail.approve', 'send_email': 'mail.send',
+    'send_rfq_email': 'mail.send', 'resume_email_sending': 'mail.send', 'cancel_email': 'mail.send',
     'approve_rfq': 'rfq.approve', 'unpublish_rfq': 'rfq.unpublish',
     'list_sectors': 'sectors.read', 'get_attachments': 'attachments.read',
     'upload_attachment': 'attachments.write', 'download_attachment': 'attachments.read',
@@ -107,61 +112,80 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     private_file = store.bootstrap(endpoint, ui_origin)
     server = MCPServer('rfq-ai-bridge', instructions='Use rfq_list_drafts/rfq_get_draft/rfq_update_draft for the central dashboard. All draft edits revoke owner approval. The four *_request tools retain the separate legacy proposal API for compatibility only. Source labels are caller-declared. Publishing, unpublishing, binary attachment transfer, Excel and PDF writing are unavailable and return integration_unavailable; approve_rfq only records an owner-scope decision and never publishes.', log_level='CRITICAL')
 
-    @server.tool()
+    def tool():
+        """Register a tool whose anticipated refusals stay readable to the calling model.
+
+        MCPServer converts anything that is not a ToolError into the generic text
+        `Error executing tool <name>`, so a refused call would reach ChatGPT with no
+        reason at all. BridgeError is always an anticipated refusal (missing scope,
+        kill switch, invalid_transition, integration_unavailable, ...), so it is
+        re-raised as a ToolError carrying the same message and status.
+        """
+        def decorate(function):
+            @functools.wraps(function)
+            def guarded(*args, **kwargs):
+                try:
+                    return function(*args, **kwargs)
+                except BridgeError as failure:
+                    raise ToolError(f'{failure} (refused {failure.status})') from None
+            return server.tool()(guarded)
+        return decorate
+
+    @tool()
     def list_platforms() -> dict:
         """Registered platforms with capabilities and status; no live connection is implied."""
         require('list_platforms')
         return {'items': platforms.list()}
 
-    @server.tool()
+    @tool()
     def test_platform_connection(id: str) -> dict:
         """Never returns success without a connector implementation."""
         require('test_platform_connection')
         return platforms.test(id)
 
-    @server.tool()
+    @tool()
     def list_suppliers(query: str | None = None) -> dict:
         """Supplier directory entries actually stored in this deployment."""
         require('list_suppliers')
         return {'items': directory.suppliers(query)}
 
-    @server.tool()
+    @tool()
     def get_supplier(id: str) -> dict:
         """One supplier record."""
         require('list_suppliers')
         return directory.supplier(id)
 
-    @server.tool()
+    @tool()
     def list_quotations(rfq_id: str) -> dict:
         """Quotations actually recorded for an RFQ."""
         require('list_quotations')
         return {'items': directory.quotations(rfq_id)}
 
-    @server.tool()
+    @tool()
     def get_rfq_recipients(rfq_id: str) -> dict:
         """Suppliers actually dispatched to, not suggestions."""
         require('list_quotations')
         return directory.counts(rfq_id)
 
-    @server.tool()
+    @tool()
     def get_email_status(id: str) -> dict:
         """Email state and provider events."""
         require('get_email_status')
         return mailer.get(id)
 
-    @server.tool()
+    @tool()
     def hold_email(id: str) -> dict:
         """Place a pending email on hold (owner approval still required to send)."""
         require('hold_email')
         return mailer.transition(id, 'held', 'agent')
 
-    @server.tool()
+    @tool()
     def list_connector_operations(platform_id: str) -> dict:
         """Connector operation log; every entry is a real attempt."""
         require('list_platforms')
         return {'items': [row for row in connectors.history() if row['platform'] == platform_id]}
 
-    @server.tool()
+    @tool()
     def sync_platform(id: str) -> dict:
         """Returns integration_unavailable until a connector exists."""
         require('sync_platform', 'enable_sync')
@@ -170,19 +194,19 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         except Unavailable:
             raise BridgeError(503, f'integration_unavailable: sync on {id}')
 
-    @server.tool()
+    @tool()
     def publish_rfq(record: dict) -> dict:
         """Publishing requires a connected platform; never faked."""
         require('publish_rfq', 'enable_publish')
         raise BridgeError(503, 'integration_unavailable: publish requires a connected platform')
 
-    @server.tool()
+    @tool()
     def create_rfq(record: dict) -> dict:
         """Create a pending draft (never published); every create needs owner approval later."""
         require('create_rfq', 'enable_create')
         return central.save(record, 0, 'agent')
 
-    @server.tool()
+    @tool()
     def update_rfq(id: str, patch: dict, revision: int) -> dict:
         """Edit revokes any previous approval; revision required."""
         require('update_rfq', 'enable_edit')
@@ -190,44 +214,83 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         merged = {**(current.get('record') or {}), **patch}
         return central.save(merged, revision, 'agent')
 
-    @server.tool()
+    @tool()
     def delete_rfq(id: str) -> dict:
         """Soft delete only; the record stays restorable."""
         require('delete_rfq', 'enable_delete')
         return central.archive(id, 'agent')
 
-    @server.tool()
+    @tool()
     def restore_rfq(id: str) -> dict:
         """Restore a soft-deleted record."""
         require('restore_rfq')
         return central.restore(id, 'agent')
 
-    @server.tool()
+    @tool()
     def add_supplier(id: str, name: str, country: str | None = None) -> dict:
         """Add a supplier record; counts come only from real rows."""
         require('add_supplier')
         return directory.add_supplier(id, name, country, [], [])
 
-    @server.tool()
+    @tool()
     def add_quotation(id: str, rfq_id: str, supplier_id: str, amount: str | None = None) -> dict:
         """Record a received quotation."""
         require('add_quotation')
         return directory.add_quotation(id, rfq_id, supplier_id, 'received', amount, None, [])
 
-    @server.tool()
+    @tool()
     def approve_email(id: str) -> dict:
         """Approve a pending email (sending still requires a separate authorized send)."""
         require('approve_email')
         return mailer.transition(id, 'approved', 'agent')
 
-    @server.tool()
-    def send_email(id: str) -> dict:
-        """Queue then send through the configured provider; never claims delivery."""
-        require('send_email', 'enable_email')
+    def _dispatch_email(tool, id):
+        """Queue and send one stored email through the configured Mailer provider.
+
+        Shared by send_email / send_rfq_email / resume_email_sending so all three obey
+        the same state machine, the same control key and the same audit row (per tool name).
+        Nothing here may claim delivery: the returned state is whatever the provider reported.
+        """
+        require(tool, 'enable_email')
         mail = mailer.get(id)
-        if mail['state'] == 'approved':
+        state = mail['state']
+        if state == 'draft':
+            # A draft was never submitted for owner approval, so there is nothing to send.
+            raise BridgeError(409, 'email_not_submitted')
+        if state == 'sending':
+            # The engine recorded an in-flight attempt and never wrote a result; resending
+            # could duplicate a real delivery, so this is refused instead of guessed.
+            raise BridgeError(409, 'email_in_flight')
+        if state == 'pending_approval':
+            raise BridgeError(409, 'email_not_approved')
+        if state in ('sent', 'delivered'):
+            raise BridgeError(409, 'email_already_sent')
+        if state == 'cancelled':
+            raise BridgeError(409, 'email_cancelled')
+        if state in ('approved', 'held', 'failed'):
             mailer.transition(id, 'queued', 'agent')
         return mailer.send(id)
+
+    @tool()
+    def send_email(id: str) -> dict:
+        """Queue then send through the configured provider; never claims delivery."""
+        return _dispatch_email('send_email', id)
+
+    @tool()
+    def send_rfq_email(id: str) -> dict:
+        """Send an approved RFQ email through the mail engine (owner approval still required)."""
+        return _dispatch_email('send_rfq_email', id)
+
+    @tool()
+    def resume_email_sending(id: str) -> dict:
+        """Resume an approved/held/failed email; an in-flight 'sending' row is refused, not resent."""
+        return _dispatch_email('resume_email_sending', id)
+
+    @tool()
+    def cancel_email(id: str) -> dict:
+        """Cancel a not-yet-sent email. Sent/in-flight rows cannot be cancelled."""
+        require('cancel_email', 'enable_email')
+        return mailer.transition(id, 'cancelled', 'agent')
 
     def _record_rows():
         """Flat rows built only from drafts that actually exist in this store."""
@@ -250,19 +313,19 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     CSV_FIELDS = ['id', 'revision', 'status', 'title_ar', 'title_en', 'company_ar', 'company_en',
                   'sector_ar', 'sector_en', 'platform', 'expiry', 'collection', 'updated_at']
 
-    @server.tool()
+    @tool()
     def approve_rfq(id: str, revision: int, targets: list[str]) -> dict:
         """Approve the exact current revision for the given platform targets. Publishing stays unavailable."""
         require('approve_rfq', 'enable_crm')
         return central.review([{'id': id, 'revision': revision}], targets, 'approve')[0]
 
-    @server.tool()
+    @tool()
     def unpublish_rfq(id: str) -> dict:
         """Nothing was ever published by this bridge, so there is nothing to unpublish."""
         require('unpublish_rfq', 'enable_publish')
         raise BridgeError(503, 'integration_unavailable: no publication exists to withdraw')
 
-    @server.tool()
+    @tool()
     def list_sectors() -> dict:
         """Sectors aggregated from stored requests; empty sectors are ignored, nothing is invented."""
         require('list_sectors')
@@ -275,7 +338,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         items = [{'ar': ar, 'en': en, 'requests': total} for (ar, en), total in sorted(counts.items())]
         return {'items': items, 'total': len(items)}
 
-    @server.tool()
+    @tool()
     def get_attachments(id: str) -> dict:
         """Attachment manifests already stored with a request. This bridge holds no bytes."""
         require('get_attachments')
@@ -287,32 +350,32 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return {'items': items, 'total': len(items),
                 'note': 'Manifests only: upload/download/delete return integration_unavailable.'}
 
-    @server.tool()
+    @tool()
     def upload_attachment(rfq_id: str, language: str, slot: int) -> dict:
         """Attachment bytes have no storage or transport in this build; never faked."""
         require('upload_attachment', 'enable_edit')
         raise BridgeError(503, 'integration_unavailable: attachment storage is not implemented')
 
-    @server.tool()
+    @tool()
     def download_attachment(rfq_id: str, language: str, slot: int) -> dict:
         """No attachment bytes exist server-side; only the manifest can be read."""
         require('download_attachment')
         raise BridgeError(503, 'integration_unavailable: attachment bytes are not stored by this bridge')
 
-    @server.tool()
+    @tool()
     def delete_attachment(rfq_id: str, language: str, slot: int) -> dict:
         """No attachment bytes exist server-side, so there is nothing to delete."""
         require('delete_attachment', 'enable_delete')
         raise BridgeError(503, 'integration_unavailable: attachment bytes are not stored by this bridge')
 
-    @server.tool()
+    @tool()
     def export_json() -> dict:
         """Every stored request as JSON text, exactly as stored."""
         require('export_json')
         rows = _record_rows()
         return {'format': 'json', 'count': len(rows), 'content': json.dumps(rows, ensure_ascii=False)}
 
-    @server.tool()
+    @tool()
     def export_csv() -> dict:
         """Every stored request as CSV text with a fixed header."""
         require('export_csv')
@@ -323,7 +386,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         writer.writerows(rows)
         return {'format': 'csv', 'count': len(rows), 'content': buffer.getvalue()}
 
-    @server.tool()
+    @tool()
     def export_archive() -> dict:
         """Write a real ZIP (JSON + CSV) inside the owner data directory and hash it."""
         require('export_archive')
@@ -343,19 +406,19 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return {'format': 'zip', 'count': len(rows), 'path': str(path),
                 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest()}
 
-    @server.tool()
+    @tool()
     def export_excel() -> dict:
         """No spreadsheet writer is installed in this build."""
         require('export_excel')
         raise BridgeError(503, 'integration_unavailable: no Excel writer is installed')
 
-    @server.tool()
+    @tool()
     def export_pdf() -> dict:
         """No PDF writer is installed in this build."""
         require('export_pdf')
         raise BridgeError(503, 'integration_unavailable: no PDF writer is installed')
 
-    @server.tool()
+    @tool()
     def download_backup() -> dict:
         """Consistent SQLite backup plus a manifest, zipped with its SHA-256."""
         require('download_backup')
@@ -386,7 +449,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return {'path': str(path), 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest(),
                 'manifest': manifest}
 
-    @server.tool()
+    @tool()
     def generate_report(rfq_id: str | None = None) -> dict:
         """Numbers computed from stored rows: statuses, and per-RFQ counts/quotation range."""
         require('generate_report')
@@ -411,7 +474,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             }
         return report
 
-    @server.tool()
+    @tool()
     def get_dashboard_stats() -> dict:
         """Live counters straight from the stores; nothing is estimated."""
         require('get_dashboard_stats')
@@ -434,7 +497,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                       'failed': sum(1 for row in logs if not row['ok'])},
         }
 
-    @server.tool()
+    @tool()
     def search_suppliers(query: str, limit: int = 50) -> dict:
         """Name search over stored suppliers, bounded."""
         require('search_suppliers')
@@ -442,13 +505,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         found = directory.suppliers(query)
         return {'items': found[:limit], 'total': len(found)}
 
-    @server.tool()
+    @tool()
     def get_quotation(id: str) -> dict:
         """One recorded quotation."""
         require('get_quotation')
         return directory.quotation(id)
 
-    @server.tool()
+    @tool()
     def get_email_delivery_report(id: str | None = None) -> dict:
         """Delivery facts from the engine: one message, or state totals across stored messages."""
         require('get_email_delivery_report')
@@ -463,7 +526,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 'delivered_or_sent': sum(1 for mail in messages if mail['state'] in ('sent', 'delivered')),
                 'failed_ids': [mail['id'] for mail in messages if mail['state'] == 'failed']}
 
-    @server.tool()
+    @tool()
     def sync_all_platforms() -> dict:
         """Attempts sync on every registered platform; reports each real failure."""
         require('sync_all_platforms', 'enable_sync')
@@ -479,57 +542,57 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 'connected': sum(1 for row in results if row['ok']),
                 'results': results}
 
-    @server.tool()
+    @tool()
     def rfq_list_requests() -> dict:
         """List this local integration's proposals, not browser records."""
         require('rfq_list_requests')
         return {'items': store.list()}
 
-    @server.tool()
+    @tool()
     def rfq_get_request(id: str) -> dict:
         """Read one proposal from this integration."""
         require('rfq_get_request')
         return store.get(id)
 
-    @server.tool()
+    @tool()
     def rfq_submit_request(data: Submission) -> dict:
         """Submit plain bilingual text for human review; external_id is idempotent."""
         require('rfq_submit_request', 'enable_crm')
         return store.submit(data.model_dump())
 
-    @server.tool()
+    @tool()
     def rfq_update_request(id: str, revision: int, data: Submission) -> dict:
         """Optimistically update a pending proposal only. Cannot change decisions."""
         require('rfq_update_request', 'enable_edit')
         return store.update(id, revision, data.model_dump(), 'agent')
 
-    @server.tool()
+    @tool()
     def rfq_list_drafts() -> dict:
         """List central draft snapshots; no approval or distribution capability."""
         require('rfq_list_drafts')
         return {'items': central.list()}
 
-    @server.tool()
+    @tool()
     def rfq_get_draft(id: str) -> dict:
         """Read a versioned central draft."""
         require('rfq_get_draft')
         return central.get(id)
 
-    @server.tool()
+    @tool()
     def rfq_update_draft(record: dict, revision: int) -> dict:
         """Create/update pending central draft; every edit revokes approval."""
         require('rfq_update_draft', 'enable_edit')
         return central.save(record, revision, 'agent')
 
     # ---------- v18 gateway tools ----------
-    @server.tool()
+    @tool()
     def get_dashboard() -> dict:
         """Totals plus platform connection state."""
         require('get_dashboard')
         items = central.list()
         return {'total': len(items), 'pending': sum(1 for i in items if i['status'] == 'pending_review'), 'approved': sum(1 for i in items if i['status'] == 'approved'), 'publish_connected': False, 'controls': gateway.controls()}
 
-    @server.tool()
+    @tool()
     def list_rfqs(platform: str = 'all', status: str = 'all', limit: int = 50) -> dict:
         """List drafts with optional platform/status filters."""
         require('list_rfqs')
@@ -537,13 +600,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         items = [i for i in central.list() if (platform == 'all' or i['record'].get('reporting', {}).get('platformId') == platform) and (status == 'all' or i['status'] == status)]
         return {'items': items[:limit], 'total': len(items)}
 
-    @server.tool()
+    @tool()
     def get_rfq(id: str) -> dict:
         """Read one draft."""
         require('get_rfq')
         return central.get(id)
 
-    @server.tool()
+    @tool()
     def search_rfqs(query: str) -> dict:
         """Search by id, reference or title."""
         require('search_rfqs')
@@ -553,20 +616,20 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         found = [i for i in central.list() if needle in ' '.join([i['id'], str(i['record'].get('reporting', {}).get('reference') or ''), i['record'].get('title', {}).get('ar', ''), i['record'].get('title', {}).get('en', '')]).lower()]
         return {'items': found[:50], 'total': len(found)}
 
-    @server.tool()
+    @tool()
     def get_audit_logs(limit: int = 50) -> dict:
         """Recent audited operations."""
         require('get_audit_logs')
         return {'items': gateway.audit_logs(limit)}
 
-    @server.tool()
+    @tool()
     def get_published_links() -> dict:
         """Only links a real connector returned; empty until one is configured."""
         require('get_published_links')
         links = [{'id': i['id'], 'platform': d['platformId'], 'url': d.get('url')} for i in central.list() for d in i.get('delivery', []) if d.get('published') and d.get('url')]
         return {'items': links, 'note': 'Empty means nothing was published; it is not an error.'}
 
-    @server.tool()
+    @tool()
     def get_platform_status() -> dict:
         """Connector state per platform; none are wired in this build."""
         require('get_platform_status')

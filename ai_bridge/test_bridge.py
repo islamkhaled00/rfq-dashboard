@@ -384,6 +384,121 @@ class HTTPTests(unittest.TestCase):
 
         asyncio.run(protocol())
 
+    def test_unified_email_tools_are_real(self):
+        """send_rfq_email / resume_email_sending / cancel_email drive the real Mailer engine."""
+        import asyncio
+        import json
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+        c = self.client
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
+        scoped = c.post('/api/ai/clients', json={
+            'name': 'email-qa', 'scopes': ['mcp.access', 'mail.send', 'mail.read'],
+            'platforms': [], 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
+        }, headers=self.headers)
+        self.assertEqual(scoped.status_code, 200, scoped.text[:300])
+        token = scoped.json()['token']
+
+        def draft(subject):
+            response = c.post('/api/ai/emails', json={
+                'rfq_id': 'QA-MAIL-1', 'subject': subject,
+                'body': 'Synthetic body', 'recipients': ['qa@example.test'],
+            }, headers=self.headers)
+            self.assertEqual(response.status_code, 200, response.text[:300])
+            return response.json()['id']
+
+        def owner(ident, action):
+            response = c.post(f'/api/ai/emails/{ident}/{action}', json={}, headers=self.headers)
+            self.assertEqual(response.status_code, 200, response.text[:300])
+            return response.json()
+
+        def approved_email(subject):
+            ident = draft(subject)
+            self.assertEqual(owner(ident, 'submit')['state'], 'pending_approval')
+            self.assertEqual(owner(ident, 'approve')['state'], 'approved')
+            return ident
+
+        async def protocol():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+
+                        def payload(result):
+                            return result.structured_content or json.loads(result.content[0].text)
+
+                        def text(result):
+                            return ' '.join(getattr(part, 'text', '') for part in result.content)
+
+                        names = {tool.name for tool in (await session.list_tools()).tools}
+                        self.assertTrue({'send_rfq_email', 'resume_email_sending', 'cancel_email'} <= names,
+                                        'missing: ' + ', '.join(sorted({'send_rfq_email', 'resume_email_sending', 'cancel_email'} - names)))
+
+                        # rejected: a draft was never submitted, so there is nothing to send
+                        unsubmitted = draft('QA draft must not send')
+                        refused = await session.call_tool('send_rfq_email', {'id': unsubmitted})
+                        self.assertTrue(refused.is_error)
+                        self.assertIn('email_not_submitted', text(refused))
+                        self.assertEqual(c.get(f'/api/ai/emails/{unsubmitted}', headers=self.headers).json()['state'], 'draft')
+
+                        # rejected: submitted but not owner-approved
+                        pending = draft('QA pending must not send')
+                        owner(pending, 'submit')
+                        not_approved = await session.call_tool('send_rfq_email', {'id': pending})
+                        self.assertTrue(not_approved.is_error)
+                        self.assertIn('email_not_approved', text(not_approved))
+                        self.assertEqual(c.get(f'/api/ai/emails/{pending}', headers=self.headers).json()['state'], 'pending_approval')
+
+                        # cancel from pending_approval is allowed and terminal for that row
+                        self.assertEqual(payload(await session.call_tool('cancel_email', {'id': pending}))['state'], 'cancelled')
+
+                        # rejected: mail.send does not imply mail.approve
+                        cannot_approve = await session.call_tool('approve_email', {'id': pending})
+                        self.assertTrue(cannot_approve.is_error)
+                        self.assertIn('mail.approve', text(cannot_approve))
+
+                        # permitted: approved email is dispatched by the engine
+                        first = approved_email('QA send through engine')
+                        sent = payload(await session.call_tool('send_rfq_email', {'id': first}))
+                        self.assertEqual(sent['state'], 'sent')
+                        self.assertEqual(sent['provider'], 'test')
+                        self.assertTrue(sent['provider_id'].startswith('test-'))
+                        self.assertIn('sending', [event['event'] for event in sent['events']])
+
+                        # rejected: the same email is never delivered twice
+                        again = await session.call_tool('send_rfq_email', {'id': first})
+                        self.assertTrue(again.is_error)
+                        self.assertIn('email_already_sent', text(again))
+
+                        # resume: held -> queued -> sent
+                        held = draft('QA resume from held')
+                        owner(held, 'submit')
+                        self.assertEqual(owner(held, 'hold')['state'], 'held')
+                        self.assertEqual(payload(await session.call_tool('resume_email_sending', {'id': held}))['state'], 'sent')
+
+                        # resume: approved -> queued -> sent
+                        third = approved_email('QA resume from approved')
+                        self.assertEqual(payload(await session.call_tool('resume_email_sending', {'id': third}))['state'], 'sent')
+
+                        # cancel: terminal, and a cancelled email cannot be resumed
+                        doomed = approved_email('QA cancel')
+                        cancelled = payload(await session.call_tool('cancel_email', {'id': doomed}))
+                        self.assertEqual(cancelled['state'], 'cancelled')
+                        self.assertIn('cancelled', [event['event'] for event in cancelled['events']])
+                        self.assertTrue((await session.call_tool('cancel_email', {'id': doomed})).is_error)
+                        resumed = await session.call_tool('resume_email_sending', {'id': doomed})
+                        self.assertTrue(resumed.is_error)
+                        self.assertIn('email_cancelled', text(resumed))
+                        self.assertEqual(c.get(f'/api/ai/emails/{doomed}', headers=self.headers).json()['state'], 'cancelled')
+
+                        # audit rows carry the real tool name, not an alias
+                        audit = json.dumps(c.get('/api/ai/audit', headers=self.headers).json())
+                        for name in ('send_rfq_email', 'resume_email_sending', 'cancel_email'):
+                            self.assertIn(name, audit)
+
+        asyncio.run(protocol())
+
 
 if __name__ == '__main__':
     unittest.main()

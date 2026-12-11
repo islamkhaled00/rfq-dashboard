@@ -1,14 +1,23 @@
 # CHECKPOINT — resume here
 
-Verified state: branch `v19`, commit `8c22df6` + this commit (Task 1 and Task 2 done).
+Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit closes the email
+module). `HEAD` was pushed to `origin/v19` after a full green run.
 **Task 1 (seven admin screens) is DONE and browser-tested** against a live bridge
 (8798) and vite (8788); 52 Playwright assertions across 6 files.
 **Task 2 (MCP coverage) is DONE**: 52 tools registered, exercised over a real MCP
 session in `test_task2_tool_coverage_is_real` (one pre-existing broken tool fixed:
 `create_rfq` always failed because it passed `revision=None`).
-Backend green: 32/32 unittest, 78/78 vitest, tsc -b clean.
-Next unfinished: the three email aliases (`send_rfq_email`, `resume_email_sending`,
-`cancel_email`), then Task 4 (binary attachment bytes) and Task 5 (engineer package).
+**Email MCP tools are DONE** (this module): `send_rfq_email`, `resume_email_sending` and
+`cancel_email` run over the existing `Mailer` engine — no simulation, no new state machine.
+Registry is now **55 tools**. Refusals used to reach MCP clients as the useless
+`Error executing tool <name>` because MCPServer hides any non-`ToolError` exception; every
+tool is now registered through a small `tool()` guard that re-raises `BridgeError` as
+`ToolError`, so a client sees `email_not_approved (refused 409)` and friends.
+Evidence: `test_bridge.py::test_unified_email_tools_are_real` (real MCP session).
+Backend green: 33/33 unittest, 78/78 vitest, tsc -b clean.
+Next unfinished: Excel/PDF server writers, binary attachment bytes, engineer package, alpha.3.
+`IMPLEMENTATION_STATUS.md` was reconciled with this file and the actual source (it pointed at
+a non-existent `versions/v19-production` and still called the screens/Worker NI).
 
 Evidence: `qa/admin-*-screen.png` (gitignored), `tools/check-admin-*.mjs`.
 
@@ -63,7 +72,7 @@ Known gaps in these screens (not bugs, missing server support):
 - `GET /clients` does not return per-client OAuth token state, so `connected` relies on
   audit evidence rather than a token endpoint.
 
-## 2. MCP tool coverage — 52 tools registered (was 33)
+## 2. MCP tool coverage — 55 tools registered (was 33, then 52)
 - [x] create_rfq (**was broken**: it passed `revision=None` to `central.save`, which
       only accepts ints — the tool always returned 422; now passes 0), update_rfq,
       delete_rfq (soft), restore_rfq, add_supplier, add_quotation, approve_email,
@@ -74,8 +83,14 @@ Known gaps in these screens (not bugs, missing server support):
       download_backup (SQLite backup API → ZIP + manifest + SHA-256), generate_report,
       get_dashboard_stats, search_suppliers, get_quotation, get_email_delivery_report,
       sync_all_platforms (real attempt per platform, all report integration_unavailable)
-- [ ] send_rfq_email / resume_email_sending / cancel_email aliases (MCP surface only;
-      `send_email` and the REST cancel action already work)
+- [x] send_rfq_email / resume_email_sending / cancel_email — one `_dispatch_email`
+      helper over the existing engine: draft → `email_not_submitted`, pending_approval →
+      `email_not_approved`, sending → `email_in_flight` (never resent blindly),
+      sent/delivered → `email_already_sent`, cancelled → `email_cancelled`;
+      approved/held/failed queue then send and report whatever the provider returned.
+      `cancel_email` is a terminal `mailer.transition`, refused from sent/in-flight.
+      Permitted **and** rejected paths are exercised over a real MCP session in
+      `test_unified_email_tools_are_real`, including that a `mail.send` client cannot approve.
 - Verified by `HTTPTests.test_task2_tool_coverage_is_real` (MCP session, real rows):
   32/32 unittest, 78/78 vitest, tsc clean.
 - Still open by design: binary attachment bytes and Excel/PDF writers (see Task 4/5).
