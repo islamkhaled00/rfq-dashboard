@@ -60,6 +60,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AiReview } from './ai-review'
+import { AdminConsole } from './admin'
 import {
   centralApi,
   controlledRecord,
@@ -141,6 +142,7 @@ type View =
   | 'archive'
   | 'deleted'
   | 'ai'
+  | 'admin'
 const navigation = [
   { id: 'overview', ar: 'نظرة عامة', en: 'Overview', icon: LayoutDashboard },
   { id: 'requests', ar: 'طلبات عروض الأسعار', en: 'Requests', icon: Files },
@@ -163,6 +165,12 @@ const navigation = [
   { id: 'deleted', ar: 'المحذوفات', en: 'Recycle bin', icon: Trash2 },
   { id: 'sends', ar: 'سجل الإرسال المحلي', en: 'Local send log', icon: Send },
   { id: 'ai', ar: 'الذكاء الاصطناعي / MCP', en: 'AI / MCP', icon: Bot },
+  {
+    id: 'admin',
+    ar: 'الإدارة',
+    en: 'Administration',
+    icon: ShieldCheck,
+  },
   { id: 'settings', ar: 'الإعدادات', en: 'Settings', icon: Settings2 },
 ] as const
 
@@ -303,11 +311,10 @@ export function RfqDashboard() {
   const [lang, setLang] = useState<Language>('ar')
   const { setDir } = useDirection()
   const { resolvedTheme, setTheme } = useTheme()
-  const [view, setView] = useState<View>(() =>
-    new URLSearchParams(window.location.search).get('view') === 'ai'
-      ? 'ai'
-      : 'requests'
-  )
+  const [view, setView] = useState<View>(() => {
+    const requested = new URLSearchParams(window.location.search).get('view')
+    return requested === 'ai' || requested === 'admin' ? requested : 'requests'
+  })
   const [initialStore] = useState(loadLocalRecords)
   const [records, setRecordsState] = useState<RfqRecord[]>(initialStore.records)
   const [persistenceBlocked, setPersistenceBlocked] = useState(
@@ -896,6 +903,7 @@ export function RfqDashboard() {
               'approvals',
               'deleted',
               'ai',
+              'admin',
               'platforms',
               'reports',
             ] as const
@@ -1282,13 +1290,20 @@ export function RfqDashboard() {
                   'ربط AI محلي — موافقات خادم، دون نشر للمنصات',
                   'Local AI integration — server review, no platform publishing'
                 )
-              : t(
-                  'نموذج تفاعلي — بيانات تجريبية، غير متصل بالمنصات',
-                  'Interactive prototype — synthetic data, not connected to platforms'
-                )}
+              : view === 'admin'
+                ? t(
+                    'شاشات المالك — قراءة وكتابة حقيقية على الخدمة المحلية',
+                    'Owner screens — real reads and writes against the local service'
+                  )
+                : t(
+                    'نموذج تفاعلي — بيانات تجريبية، غير متصل بالمنصات',
+                    'Interactive prototype — synthetic data, not connected to platforms'
+                  )}
           </span>
           <span className='rfq-banner-end'>
-            {t('للمراجعة البصرية فقط', 'For visual review only')}
+            {view === 'admin'
+              ? t('جلسة مالك مطلوبة', 'Owner session required')
+              : t('للمراجعة البصرية فقط', 'For visual review only')}
           </span>
         </div>
         <main id='rfq-content' className='rfq-content' tabIndex={-1}>
@@ -1340,6 +1355,11 @@ export function RfqDashboard() {
                       ? t(
                           'المستند الأصلي داخل مساحة العمل، بلا إعادة تصميم أو اتصال خلفي.',
                           'The original document embedded in the workspace, without redesign or backend connections.'
+                        )
+                    : view === 'admin'
+                      ? t(
+                          'إدارة حقيقية على خدمة المالك المحلية: كل أمر يُنفَّذ فعليًا على الخادم ثم يُقرأ مرة أخرى.',
+                          'Real administration on the local owner service: every write runs on the server and is read back.'
                         )
                       : t(
                           'مساحة محلية للمراجعة والتجربة، وليست نظام تشغيل حقيقياً.',
@@ -2196,6 +2216,7 @@ export function RfqDashboard() {
             </>
           )}
           {view === 'ai' && <AiReview lang={lang} />}
+          {view === 'admin' && <AdminConsole lang={lang} />}
           {view === 'platforms' && (
             <PlatformDirectory
               records={records}

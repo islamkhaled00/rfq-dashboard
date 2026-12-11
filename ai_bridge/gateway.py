@@ -233,7 +233,7 @@ class Gateway:
     def clients(self):
         with self.store.tx() as db:
             rows = db.execute(
-                'SELECT id,name,scopes,platforms,created_at,expires_at,revoked,last_used,rotated_at FROM clients ORDER BY created_at DESC'
+                'SELECT id,name,scopes,platforms,created_at,expires_at,revoked,last_used,rotated_at,kind,enabled,rate_limit FROM clients ORDER BY created_at DESC'
             ).fetchall()
         return [
             dict(
@@ -246,6 +246,9 @@ class Gateway:
                 revoked=bool(row[6]),
                 last_used=row[7],
                 rotated_at=row[8],
+                kind=row[9],
+                enabled=bool(row[10]),
+                rate_limit=row[11],
             )
             for row in rows
         ]
