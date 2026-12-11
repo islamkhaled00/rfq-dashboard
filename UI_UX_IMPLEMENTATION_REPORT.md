@@ -101,7 +101,11 @@ The export centre and the reports surface moved onto the design tokens with scop
 only, class names and `data-testid`s unchanged. Measured on the production bundle: panel
 radius 30 with `--nm-raise`, three filters recessed, the master Excel CTA on the solid accent
 (white 4.56:1), 0px overflow at 1440 and 390 in both themes, and all four real export
-buttons (`export-xlsx`, `export-csv`, `export-json`, `export-zip`) still present.
+buttons (`export-xlsx`, `export-csv`, `export-json`, `export-zip`) still present. The four
+downloads were also exercised end to end in the browser and produced real files:
+`RFQ_Master_Report.csv` 3,971 B, `RFQ_Backup.json` 3,325 B, `RFQ_Backup.zip` 971 B,
+`RFQ_Master_Report.xlsx` 7,819 B, and the reports workbook (10,657 B) — same counts
+(`8 طلبًا`) before and after a filter change, no new console errors.
 
 ## 3. Tokens changed for accessibility
 
