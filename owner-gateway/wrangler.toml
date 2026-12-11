@@ -1,0 +1,17 @@
+name = "rfq-owner-gateway"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rfq-owner-gateway"
+database_id = "REPLACE_WITH_D1_ID"
+
+[vars]
+TOKEN_TTL_SECONDS = "3600"
+AUDIENCE = "rfq-owner-gateway"
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   OWNER_TOKEN   long random owner bootstrap value
+#   SIGNING_KEY   HMAC key for client tokens

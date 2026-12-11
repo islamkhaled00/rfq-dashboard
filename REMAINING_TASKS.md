@@ -29,11 +29,9 @@ Nothing below is claimed as done.
 - search_suppliers (search variant), get_quotation, get_dashboard_stats
 (Existing: 25 tools registered; new ones need handlers over the same services.)
 
-## 3. Owner-controlled Cloudflare Worker (`owner-gateway/`)
-- worker.ts (Hono or raw fetch), wrangler.toml, schema.sql (D1), secrets template,
-  auth middleware (owner session + HMAC-signed client tokens), scope enforcement,
-  kill switch, audit table, recovery code, revocation propagation, cache TTL,
-  local `wrangler dev` test script, `node --test` unit tests, deploy checklist.
+## 3. Owner-controlled Cloudflare Worker — DONE (local)
+- [x] worker.js, schema.sql, wrangler.toml, README, worker.test.mjs (4/4 via `node --test`)
+- [ ] `wrangler dev` run and remote deployment (needs Cloudflare account)
 
 ## 4. Binary attachment export
 - IndexedDB reader in the browser export path (blobs → ZIP with relative paths + SHA-256)

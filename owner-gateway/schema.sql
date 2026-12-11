@@ -1,0 +1,19 @@
+-- D1 schema for the owner-controlled gateway (control plane only, no commercial data)
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS clients (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
+  scopes TEXT NOT NULL, platforms TEXT NOT NULL,
+  created_at TEXT NOT NULL, expires_at REAL, revoked INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1, last_used TEXT, request_count INTEGER NOT NULL DEFAULT 0,
+  error_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, client TEXT, action TEXT NOT NULL,
+  scope TEXT, ok INTEGER NOT NULL, detail TEXT
+);
+CREATE TABLE IF NOT EXISTS recovery (
+  hash TEXT PRIMARY KEY, expires_at REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO settings (key, value) VALUES
+  ('kill_switch','0'),('enable_gateway','1'),('enable_mcp','1'),
+  ('enable_chatgpt','1'),('enable_hermes','1'),('enable_platforms','1');
