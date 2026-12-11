@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const state=JSON.parse(await fs.readFile(process.env.RFQ_AI_QA_STATE,'utf8'));
 const checks=[],errors=[],external=[];
 const UI=process.env.RFQ_AI_QA_UI||'http://127.0.0.1:8788';
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')});
+const browser=await chromium.launch({headless:true});
 const context=await browser.newContext({viewport:{width:1440,height:1000},colorScheme:'light'});
 const check=async(name,fn)=>{await fn();checks.push({name,ok:true});console.log('PASS '+name)};
 try{

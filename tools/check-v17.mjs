@@ -21,7 +21,6 @@ const check = async (name, fn) => {
 }
 const browser = await chromium.launch({
   headless: true,
-  executablePath: path.join(process.env.LOCALAPPDATA, 'ms-playwright/chromium-1234/chrome-win64/chrome.exe'),
 })
 const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true })
 await context.addCookies(cookies)

@@ -516,6 +516,80 @@
 .rfq-table {
   font-size: 11px;
 }
+/* Module C: sort affordance, column menu, pagination and the data badges. */
+.rfq-table-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 10px;
+}
+.rfq-table-tools-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rfq-page-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rfq-page-size select {
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--nm-r-sm);
+  background: var(--nm-surface);
+  color: var(--foreground);
+  border: 0;
+  box-shadow: var(--nm-inset-sm);
+}
+.rfq-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+.rfq-sort:hover {
+  color: var(--foreground);
+}
+.rfq-sort .rfq-sort-idle {
+  opacity: 0.45;
+}
+.rfq-sort:focus-visible {
+  outline: 2px solid var(--ring, var(--nm-hot-solid));
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.rfq-attachment-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.rfq-published-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--nm-hot-solid);
+  font-weight: 600;
+}
+.rfq-published-link:hover {
+  text-decoration: underline;
+}
+.rfq-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 14px 16px;
+}
 .rfq-table th {
   font-size: 10px;
   color: var(--rfq-muted);

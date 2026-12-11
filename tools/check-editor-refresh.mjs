@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 const root=path.resolve(import.meta.dirname,'..'),qa=path.join(root,'qa')
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const browser=await chromium.launch({headless:true})
 const checks=[],errors=[]
 const base=process.env.RFQ_QA_BASE||'http://127.0.0.1:8788'
 async function check(name,fn){await fn();checks.push({name,ok:true});console.log('PASS',name)}

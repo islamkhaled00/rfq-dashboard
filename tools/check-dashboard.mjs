@@ -6,8 +6,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const qa = path.join(root, 'qa')
 const base = process.env.RFQ_QA_BASE || 'http://127.0.0.1:8788'
 fs.mkdirSync(qa, { recursive: true })
-const executablePath = path.join(process.env.LOCALAPPDATA, 'ms-playwright/chromium-1234/chrome-win64/chrome.exe')
-const browser = await chromium.launch({ headless: true, executablePath })
+const browser = await chromium.launch({ headless: true })
 const checks = [], errors = [], external = []
 let page
 async function check(name, fn) { await fn(); checks.push({ name, ok: true }); console.log('PASS', name) }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 const root=path.resolve(import.meta.dirname,'..'),qa=path.join(root,'qa'),checks=[],errors=[],external=[]
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const browser=await chromium.launch({headless:true})
 let page
 async function check(name,fn){await fn();checks.push({name,ok:true});console.log('PASS',name)}
 async function setup(viewport){const context=await browser.newContext({viewport});await context.route('**/*',r=>{const u=new URL(r.request().url());if(!['127.0.0.1','localhost'].includes(u.hostname)){external.push(u.origin);return r.abort()}return r.continue()});const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto((process.env.RFQ_QA_BASE||'http://127.0.0.1:8788')+'/rfq');await p.getByTestId('rfq-app').waitFor();return {context,p}}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   BarChart3,
@@ -10,7 +10,12 @@ import {
   Building2,
   CheckCheck,
   ChevronDown,
+  ChevronUp,
+  ChevronsUpDown,
   ClipboardCheck,
+  Columns3,
+  ExternalLink,
+  Paperclip,
   FilePenLine,
   Files,
   Globe2,
@@ -42,6 +47,14 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
   Sheet,
@@ -184,6 +197,36 @@ function StatusBadge({ status, lang }: { status: Status; lang: Language }) {
   )
 }
 
+type RequestColumn =
+  | 'platform'
+  | 'status'
+  | 'deadline'
+  | 'sector'
+  | 'suppliers'
+  | 'quotations'
+  | 'attachments'
+  | 'link'
+
+type RequestSortKey =
+  | 'title'
+  | 'platform'
+  | 'status'
+  | 'deadline'
+  | 'sector'
+  | 'suppliers'
+  | 'quotations'
+
+const REQUEST_COLUMNS: { id: RequestColumn; ar: string; en: string }[] = [
+  { id: 'platform', ar: 'المنصة', en: 'Platform' },
+  { id: 'status', ar: 'الحالة', en: 'Status' },
+  { id: 'deadline', ar: 'آخر موعد • عينة', en: 'Deadline • sample' },
+  { id: 'sector', ar: 'القطاع', en: 'Sector' },
+  { id: 'suppliers', ar: 'الموردون', en: 'Suppliers' },
+  { id: 'quotations', ar: 'عروض الأسعار', en: 'Quotations' },
+  { id: 'attachments', ar: 'المرفقات', en: 'Attachments' },
+  { id: 'link', ar: 'رابط النشر', en: 'Published link' },
+]
+
 function RequestTable({
   records,
   lang,
@@ -191,6 +234,8 @@ function RequestTable({
   rowActions,
   now = new Date(),
   selection,
+  publishedLinks,
+  emailStates,
 }: {
   records: RfqRecord[]
   lang: Language
@@ -202,96 +247,369 @@ function RequestTable({
     toggle: (id: string) => void
     toggleAll: (ids: string[]) => void
   }
+  /** Real published URLs, keyed by RFQ id. Nothing is rendered when a record has no URL. */
+  publishedLinks?: Record<string, string>
+  /** Real email states from the central engine (draft/pending_approval/sent/...), keyed by id. */
+  emailStates?: Record<string, string>
 }) {
   const t = (ar: string, en: string) => (lang === 'ar' ? ar : en)
+  const [sort, setSort] = useState<{
+    key: RequestSortKey
+    dir: 'asc' | 'desc'
+  } | null>(null)
+  // Sector and deadline are already printed inside the request and status cells; they start
+  // hidden so the nine-column table fits a 1440px desktop, and the Columns menu turns them on.
+  const [hidden, setHidden] = useState<RequestColumn[]>(['sector', 'deadline'])
+  const [pageSize, setPageSize] = useState(10)
+  const [page, setPage] = useState(1)
+
+  const shows = (column: RequestColumn) => !hidden.includes(column)
+  const toggleColumn = (column: RequestColumn) =>
+    setHidden((current) =>
+      current.includes(column)
+        ? current.filter((value) => value !== column)
+        : [...current, column]
+    )
+
+  const suppliersOf = (record: RfqRecord) =>
+    new Set(activeOffers(record).map((offer) => offer.company[lang])).size
+  const quotationsOf = (record: RfqRecord) => activeOffers(record).length
+  const attachmentsOf = (record: RfqRecord) =>
+    record.documents?.[lang]?.attachmentManifest?.length ?? 0
+  const deadlineOf = (record: RfqRecord) => {
+    const raw = record.reporting?.expiresAt ?? record.expiry
+    const time = Date.parse(raw)
+    return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY
+  }
+
+  const sorted = useMemo(() => {
+    if (!sort) return records
+    const collator = new Intl.Collator(lang === 'ar' ? 'ar' : 'en', {
+      numeric: true,
+      sensitivity: 'base',
+    })
+    const value = (record: RfqRecord): string | number => {
+      switch (sort.key) {
+        case 'title':
+          return record.title[lang]
+        case 'platform':
+          return registerPlatformName(record, lang)
+        case 'status':
+          return record.status
+        case 'deadline':
+          return deadlineOf(record)
+        case 'sector':
+          return record.sector[lang]
+        case 'suppliers':
+          return suppliersOf(record)
+        case 'quotations':
+          return quotationsOf(record)
+      }
+    }
+    return [...records].sort((a, b) => {
+      const left = value(a)
+      const right = value(b)
+      const order =
+        typeof left === 'number' && typeof right === 'number'
+          ? left - right
+          : collator.compare(String(left), String(right))
+      return sort.dir === 'asc' ? order : -order
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, sort, lang])
+
+  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize))
+  const safePage = Math.min(page, pageCount)
+  const start = (safePage - 1) * pageSize
+  const rows = sorted.slice(start, start + pageSize)
+
+  useEffect(() => {
+    setPage(1)
+  }, [records, pageSize])
+
+  const toggleSort = (key: RequestSortKey) =>
+    setSort((current) =>
+      current?.key !== key
+        ? { key, dir: 'asc' }
+        : current.dir === 'asc'
+          ? { key, dir: 'desc' }
+          : null
+    )
+
+  const sortHead = (key: RequestSortKey, label: string) => (
+    <TableHead
+      aria-sort={
+        sort?.key === key
+          ? sort.dir === 'asc'
+            ? 'ascending'
+            : 'descending'
+          : 'none'
+      }
+    >
+      <button
+        type='button'
+        className='rfq-sort'
+        data-testid={`sort-${key}`}
+        onClick={() => toggleSort(key)}
+      >
+        {label}
+        {sort?.key === key ? (
+          sort.dir === 'asc' ? (
+            <ChevronUp size={13} />
+          ) : (
+            <ChevronDown size={13} />
+          )
+        ) : (
+          <ChevronsUpDown size={13} className='rfq-sort-idle' />
+        )}
+      </button>
+    </TableHead>
+  )
+
   return records.length ? (
-    <Table className='rfq-table'>
-      <TableHeader>
-        <TableRow>
-          {selection && (
-            <TableHead>
-              <input
-                type='checkbox'
-                aria-label={t('تحديد كل المعروض', 'Select all shown')}
-                data-testid='select-all-visible'
-                checked={
-                  records.length > 0 &&
-                  records.every((r) => selection.ids.includes(r.id))
-                }
-                onChange={(e) =>
-                  selection.toggleAll(
-                    e.target.checked ? records.map((r) => r.id) : []
-                  )
-                }
-              />
-            </TableHead>
+    <>
+      <div className='rfq-table-tools'>
+        <span className='rfq-small' data-testid='table-range'>
+          {sorted.length
+            ? `${start + 1}–${Math.min(start + pageSize, sorted.length)} / ${sorted.length}`
+            : '0'}
+        </span>
+        <div className='rfq-table-tools-end'>
+          {sorted.length > 10 && (
+            <label className='rfq-small rfq-page-size'>
+              <span>{t('لكل صفحة', 'Per page')}</span>
+              <select
+                value={pageSize}
+                data-testid='page-size'
+                aria-label={t('عدد الصفوف في الصفحة', 'Rows per page')}
+                onChange={(event) => setPageSize(Number(event.target.value))}
+              >
+                {[10, 25, 50].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
-          <TableHead>
-            {t('الطلب / الرقم المرجعي', 'Request / reference')}
-          </TableHead>
-          <TableHead>{t('المنصة', 'Platform')}</TableHead>
-          <TableHead>{t('الحالة', 'Status')}</TableHead>
-          <TableHead>{t('آخر موعد • عينة', 'Deadline • sample')}</TableHead>
-          <TableHead>{t('القطاع', 'Sector')}</TableHead>
-          <TableHead>{t('الإجراءات', 'Actions')}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {records.map((r) => (
-          <TableRow key={r.id} data-testid={`request-row-${r.id}`}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size='sm'
+                variant='outline'
+                data-testid='column-menu'
+                className='rfq-columns-trigger'
+              >
+                <Columns3 size={14} />
+                {t('الأعمدة', 'Columns')}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end' className='w-52'>
+              <DropdownMenuLabel>
+                {t('أعمدة الجدول', 'Table columns')}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {REQUEST_COLUMNS.map((column) => (
+                <DropdownMenuCheckboxItem
+                  key={column.id}
+                  checked={shows(column.id)}
+                  data-testid={`column-${column.id}`}
+                  onCheckedChange={() => toggleColumn(column.id)}
+                >
+                  {column[lang]}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+      <Table className='rfq-table'>
+        <TableHeader>
+          <TableRow>
             {selection && (
-              <TableCell>
+              <TableHead>
                 <input
                   type='checkbox'
-                  aria-label={`${t('تحديد الطلب', 'Select request')} ${r.id}`}
-                  data-testid={`row-select-${r.id}`}
-                  checked={selection.ids.includes(r.id)}
-                  onChange={() => selection.toggle(r.id)}
+                  aria-label={t('تحديد كل المعروض', 'Select all shown')}
+                  data-testid='select-all-visible'
+                  checked={
+                    records.length > 0 &&
+                    records.every((r) => selection.ids.includes(r.id))
+                  }
+                  onChange={(e) =>
+                    selection.toggleAll(
+                      e.target.checked ? records.map((r) => r.id) : []
+                    )
+                  }
                 />
-              </TableCell>
+              </TableHead>
             )}
-            <TableCell>
-              <button className='rfq-request-link' onClick={() => open(r.id)}>
-                <span className='rfq-file-icon'>
-                  <Files size={18} />
-                </span>
-                <span>
-                  <strong dir='auto'>{r.title[lang]}</strong>
-                  <small>
-                    <bdi>{r.reporting?.reference || r.reference || r.id}</bdi>
-                    <span> / </span>
-                    {r.sector[lang]}
-                  </small>
-                </span>
-              </button>
-            </TableCell>
-            <TableCell className='rfq-platform-cell'>
-              {registerPlatformName(r, lang)}
-            </TableCell>
-            <TableCell>
-              <StatusBadge status={r.status} lang={lang} />
-              <small data-testid={`deadline-${r.id}`}>
-                {t('الموعد: ', 'Deadline: ')}
-                {deadlineLabels[deadlineState(r, now)][lang]}
-              </small>
-            </TableCell>
-            <TableCell>
-              <bdi>
-                {deadlineState(r, now) === 'unknown'
-                  ? '—'
-                  : (r.reporting?.expiresAt ?? r.expiry)}
-              </bdi>
-            </TableCell>
-            <TableCell>
-              <span className='rfq-small'>{r.sector[lang]}</span>
-            </TableCell>
-            <TableCell>
-              <RequestRowActions record={r} lang={lang} {...rowActions} />
-            </TableCell>
+            {sortHead('title', t('الطلب / الرقم المرجعي', 'Request / reference'))}
+            {shows('platform') &&
+              sortHead('platform', t('المنصة', 'Platform'))}
+            {shows('status') && sortHead('status', t('الحالة', 'Status'))}
+            {shows('deadline') &&
+              sortHead('deadline', t('آخر موعد • عينة', 'Deadline • sample'))}
+            {shows('sector') && sortHead('sector', t('القطاع', 'Sector'))}
+            {shows('suppliers') &&
+              sortHead('suppliers', t('الموردون', 'Suppliers'))}
+            {shows('quotations') &&
+              sortHead('quotations', t('عروض الأسعار', 'Quotations'))}
+            {shows('attachments') && (
+              <TableHead>{t('المرفقات', 'Attachments')}</TableHead>
+            )}
+            {shows('link') && (
+              <TableHead>{t('رابط النشر', 'Published link')}</TableHead>
+            )}
+            {emailStates && <TableHead>{t('البريد', 'Email')}</TableHead>}
+            <TableHead>{t('الإجراءات', 'Actions')}</TableHead>
           </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {rows.map((r) => {
+            const url = publishedLinks?.[r.id]
+            const email = emailStates?.[r.id]
+            return (
+              <TableRow key={r.id} data-testid={`request-row-${r.id}`}>
+                {selection && (
+                  <TableCell>
+                    <input
+                      type='checkbox'
+                      aria-label={`${t('تحديد الطلب', 'Select request')} ${r.id}`}
+                      data-testid={`row-select-${r.id}`}
+                      checked={selection.ids.includes(r.id)}
+                      onChange={() => selection.toggle(r.id)}
+                    />
+                  </TableCell>
+                )}
+                <TableCell>
+                  <button
+                    className='rfq-request-link'
+                    onClick={() => open(r.id)}
+                  >
+                    <span className='rfq-file-icon'>
+                      <Files size={18} />
+                    </span>
+                    <span>
+                      <strong dir='auto'>{r.title[lang]}</strong>
+                      <small>
+                        <bdi>{r.reporting?.reference || r.reference || r.id}</bdi>
+                        <span> / </span>
+                        {r.sector[lang]}
+                      </small>
+                    </span>
+                  </button>
+                </TableCell>
+                {shows('platform') && (
+                  <TableCell className='rfq-platform-cell'>
+                    {registerPlatformName(r, lang)}
+                  </TableCell>
+                )}
+                {shows('status') && (
+                  <TableCell>
+                    <StatusBadge status={r.status} lang={lang} />
+                    <small data-testid={`deadline-${r.id}`}>
+                      {t('الموعد: ', 'Deadline: ')}
+                      {deadlineLabels[deadlineState(r, now)][lang]}
+                    </small>
+                  </TableCell>
+                )}
+                {shows('deadline') && (
+                  <TableCell>
+                    <bdi>
+                      {deadlineState(r, now) === 'unknown'
+                        ? '—'
+                        : (r.reporting?.expiresAt ?? r.expiry)}
+                    </bdi>
+                  </TableCell>
+                )}
+                {shows('sector') && (
+                  <TableCell>
+                    <span className='rfq-small'>{r.sector[lang]}</span>
+                  </TableCell>
+                )}
+                {shows('suppliers') && (
+                  <TableCell data-testid={`suppliers-${r.id}`}>
+                    {suppliersOf(r)}
+                  </TableCell>
+                )}
+                {shows('quotations') && (
+                  <TableCell data-testid={`quotations-${r.id}`}>
+                    {quotationsOf(r)}
+                  </TableCell>
+                )}
+                {shows('attachments') && (
+                  <TableCell>
+                    <span
+                      className='rfq-attachment-count'
+                      data-testid={`attachments-${r.id}`}
+                    >
+                      <Paperclip size={13} />
+                      {attachmentsOf(r)}
+                    </span>
+                  </TableCell>
+                )}
+                {shows('link') && (
+                  <TableCell>
+                    {url ? (
+                      <a
+                        href={url}
+                        target='_blank'
+                        rel='noreferrer'
+                        className='rfq-published-link'
+                        data-testid={`published-link-${r.id}`}
+                      >
+                        <ExternalLink size={13} />
+                        {t('فتح', 'Open')}
+                      </a>
+                    ) : (
+                      <span className='rfq-small'>—</span>
+                    )}
+                  </TableCell>
+                )}
+                {emailStates && (
+                  <TableCell>
+                    <span className='rfq-small' dir='ltr'>
+                      {email ?? '—'}
+                    </span>
+                  </TableCell>
+                )}
+                <TableCell>
+                  <RequestRowActions record={r} lang={lang} {...rowActions} />
+                </TableCell>
+              </TableRow>
+            )
+          })}
+        </TableBody>
+      </Table>
+      {pageCount > 1 && (
+        <nav className='rfq-pagination' aria-label={t('ترقيم الصفحات', 'Pagination')}>
+          <Button
+            size='sm'
+            variant='outline'
+            data-testid='page-prev'
+            disabled={safePage === 1}
+            onClick={() => setPage((value) => Math.max(1, value - 1))}
+          >
+            <ArrowLeft size={14} />
+            {t('السابق', 'Previous')}
+          </Button>
+          <span className='rfq-small' data-testid='page-position'>
+            {safePage} / {pageCount}
+          </span>
+          <Button
+            size='sm'
+            variant='outline'
+            data-testid='page-next'
+            disabled={safePage === pageCount}
+            onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+          >
+            {t('التالي', 'Next')}
+            <ArrowRight size={14} />
+          </Button>
+        </nav>
+      )}
+    </>
   ) : (
     <div className='rfq-empty'>
       <Search size={28} />
@@ -430,6 +748,13 @@ export function RfqDashboard() {
   }, [refreshCentral])
   const t = (ar: string, en: string) => (lang === 'ar' ? ar : en)
   const counts = summarize(records)
+  // Only real published URLs from the owner service reach the table; a record without one shows
+  // an em dash rather than a fabricated link.
+  const publishedLinks: Record<string, string> = {}
+  for (const item of centralItems) {
+    const url = item.delivery.find((entry) => entry.published && entry.url)?.url
+    if (url) publishedLinks[item.id] = url
+  }
   const activeRecords = filterRequests(records, {})
   const selected =
     records.find((r) => r.id === selectedId) ??
@@ -1826,6 +2151,7 @@ export function RfqDashboard() {
                   lang={lang}
                   open={open}
                   rowActions={rowActions}
+                  publishedLinks={publishedLinks}
                   selection={{
                     ids: selectedIds,
                     toggle: (id) =>

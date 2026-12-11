@@ -8,7 +8,7 @@ const checks=[],errors=[],external=[]
 const records=Array.from({length:8},(_,i)=>({...structuredClone(fixtures[i%fixtures.length]),id:`LAYOUT-${i}`,status:'pending',title:{ar:`طلب اختبار واجهة ${i}`,en:`Layout QA request ${i}`},offers:i===0?[{id:'LAYOUT-OFFER',company:{ar:'مورد اختبار <img src=x onerror=alert(1)>',en:'QA supplier <img src=x onerror=alert(1)>'},note:{ar:'عرض اصطناعي لاختبار الربط',en:'Synthetic offer for navigation QA'}}]:[]}))
 records.push({...structuredClone(records[0]),id:'LAYOUT-ARCHIVED',collection:'archived'}, {...structuredClone(records[0]),id:'LAYOUT-DELETED',collection:'deleted'})
 const counts=summarize(records)
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const browser=await chromium.launch({headless:true})
 async function check(name,fn){await fn();checks.push({name,ok:true});console.log('PASS',name)}
 try{
  for(const width of [1440,1100,390,1800]){

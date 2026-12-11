@@ -4,7 +4,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 const base=process.env.RFQ_QA_BASE||'http://127.0.0.1:8788',checks=[],errors=[],external=[];
 const ids=Object.keys(JSON.parse(await fs.readFile('tools/editor-icons.json','utf8'))).filter(id=>!id.endsWith('-exit')&&!id.startsWith('legacy-'));
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')});
+const browser=await chromium.launch({headless:true});
 try{
  for(const width of [1440,390]){
   const context=await browser.newContext({viewport:{width,height:1000}});

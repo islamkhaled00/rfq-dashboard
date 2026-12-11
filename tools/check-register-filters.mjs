@@ -8,7 +8,7 @@ const source=ts.transpileModule(await fs.readFile('src/features/rfq/model.ts','u
 const {fixtures}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
 const ids=['made','tenders'].flatMap(type=>['eg','sa','ae','qa','bh','kw','om'].map(country=>`${type}-${country}`))
 const records=ids.map((platformId,i)=>({...structuredClone(fixtures[0]),id:'REG-'+String(i).padStart(2,'0'),status:i%2?'pending':'draft',expiry:'2099-01-01',offers:[],reporting:{platformId,reference:'REF-'+i,expiresAt:i===0?'2020-01-01':i===2?'invalid-date':'2099-01-01'}}));records.push({...structuredClone(fixtures[0]),id:'LEGACY',offers:[]})
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const browser=await chromium.launch({headless:true})
 let ok=false,error=null
 try{for(const width of [1440,390])for(const lang of ['ar','en']){
  const context=await browser.newContext({viewport:{width,height:1000},colorScheme:lang==='ar'?'dark':'light'});await context.route('**/*',route=>{const u=new URL(route.request().url());if(!['127.0.0.1','localhost'].includes(u.hostname)){external.push(u.origin);return route.abort()}return route.continue()});await context.addInitScript(({records,key})=>{if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(records))},{records,key})

@@ -12,7 +12,7 @@ const record=(id,metadata,extra={})=>({...structuredClone(template),id,reporting
 const records=[record('SA-A',{reference:'SPECIAL-009',publishedAt:'2026-11-25'}),...Array.from({length:23},(_,i)=>record('SA-'+i,{reference:'REF-'+i})),record('EXPIRED',{expiresAt:'2026-12-06'}),record('QATAR',{platformId:'made-qa'}),record('CLOSED',{}, {status:'closed'}),record('UNKNOWN',{expiresAt:''}),record('ARCHIVED',{}, {collection:'archived'})]
 const checks=[],errors=[],external=[];let completed=false
 const base=process.env.RFQ_REPORT_QA_BASE||'http://127.0.0.1:8793',key='rfq-prototype-requests-v1'
-const b=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const b=await chromium.launch({headless:true})
 const check=async(name,fn)=>{await fn();checks.push({name,ok:true});console.log('PASS',name)}
 try{
  for(const width of[1440,390])for(const lang of['ar','en']){

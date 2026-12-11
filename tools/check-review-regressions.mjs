@@ -4,7 +4,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 const {cookies}=JSON.parse(await fs.readFile(process.env.RFQ_CENTRAL_STATE,'utf8')),base='http://127.0.0.1:8797',bridge='http://127.0.0.1:8798',key='rfq-prototype-requests-v1'
-const b=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')});const checks=[];let completed=false
+const b=await chromium.launch({headless:true});const checks=[];let completed=false
 const check=async(name,fn)=>{try{await fn();checks.push({name,ok:true});console.log('PASS',name)}catch(e){checks.push({name,ok:false,error:String(e)});console.log('FAIL',name,String(e))}}
 const make=async()=>{const c=await b.newContext({viewport:{width:1440,height:1000}});await c.addCookies(cookies);await c.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());const p=await c.newPage();p.setDefaultTimeout(12000);await p.goto(base+'/rfq');await p.getByTestId('language-toggle').click();return{c,p}}
 try{

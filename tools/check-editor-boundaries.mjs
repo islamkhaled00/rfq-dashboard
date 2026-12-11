@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 const root=path.resolve(import.meta.dirname,'..'),qa=path.join(root,'qa'),checks=[],errors=[]
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const browser=await chromium.launch({headless:true})
 const context=await browser.newContext({viewport:{width:1280,height:900}}),page=await context.newPage()
 page.on('pageerror',e=>errors.push(e.message))
 await context.addInitScript(()=>localStorage.setItem('rfq-prototype-record:BOUNDARY-QA',JSON.stringify({id:'BOUNDARY-QA',fields:{title:'Boundary fixture',expiry:'2099-12-20'},html:'<p>Fixture</p>',sectors:[],attachments:[]})))

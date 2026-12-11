@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 const root=process.cwd(), qa=path.join(root,'qa');await fs.mkdir(qa,{recursive:true});
 const fixture=process.argv.includes('--fixture'), base=process.env.RFQ_QA_BASE||'http://127.0.0.1:8788';
 const checks=[],errors=[],external=[];
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')});
+const browser=await chromium.launch({headless:true});
 const context=await browser.newContext({viewport:{width:1100,height:850}});
 await context.route('**/*',async route=>{
  const url=new URL(route.request().url());if(!['127.0.0.1','localhost'].includes(url.hostname)){external.push(url.origin);return route.abort();}

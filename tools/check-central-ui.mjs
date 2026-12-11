@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 const srcSha=async files=>Object.fromEntries(await Promise.all(files.map(async f=>[f,crypto.createHash('sha256').update(await fs.readFile(path.join(process.cwd(),f))).digest('hex')])));
 const {cookies}=JSON.parse(await fs.readFile(process.env.RFQ_CENTRAL_STATE,'utf8')),base='http://127.0.0.1:8797',bridge='http://127.0.0.1:8798'
-const b=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const b=await chromium.launch({headless:true})
 const checks=[],errors=[],external=[];let completed=false
 const check=async(name,fn)=>{await fn();checks.push({name,ok:true});console.log('PASS',name)}
 try{for(const width of [1440,390])for(const lang of ['ar','en']){

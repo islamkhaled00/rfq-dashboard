@@ -7,7 +7,7 @@ const base=process.env.RFQ_QA_BASE||'http://127.0.0.1:8788',key='rfq-prototype-r
 const offer=(id)=>({id,company:{ar:'مورد اختبار',en:'QA supplier'},note:{ar:'تفاصيل اختبار <img src=x onerror=window.__OFFER_XSS=1>',en:'Synthetic offer details'}})
 const records=[{...structuredClone(fixtures[0]),id:'OFFER-A',status:'approved',offers:[offer('SHARED'),offer('OTHER')]},{...structuredClone(fixtures[1]),id:'OFFER-B',offers:[offer('SHARED')]}]
 const original=structuredClone(records),checks=[],errors=[];let completed=false
-const b=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const b=await chromium.launch({headless:true})
 const check=async(name,fn)=>{await fn();checks.push({name,ok:true});console.log('PASS',name)}
 try{
  for(const width of [1440,390])for(const lang of ['ar','en']){

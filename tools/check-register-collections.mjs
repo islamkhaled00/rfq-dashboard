@@ -6,7 +6,7 @@ import ts from 'typescript'
 const base=process.env.RFQ_QA_BASE||'http://127.0.0.1:8794', key='rfq-prototype-requests-v1', storageOnly=process.argv.includes('--storage-only'),checks=[],errors=[],external=[]
 const src=ts.transpileModule(await fs.readFile('src/features/rfq/model.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
 const {fixtures}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'))
-const browser=await chromium.launch({headless:true,executablePath:path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')})
+const browser=await chromium.launch({headless:true})
 let ok=false,error=null
 try{
  for(const width of [1440,390])for(const lang of ['ar','en']){

@@ -4,8 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 const root=path.resolve(import.meta.dirname,'..'),output=path.join(root,'qa'),base=process.env.RFQ_QA_BASE||'http://127.0.0.1:8788'
 fs.mkdirSync(output,{recursive:true})
-const browserPath=path.join(process.env.LOCALAPPDATA,'ms-playwright/chromium-1234/chrome-win64/chrome.exe')
-const browser=await chromium.launch({headless:true,executablePath:browserPath})
+const browser=await chromium.launch({headless:true})
 const context=await browser.newContext({viewport:{width:1280,height:1000}})
 const errors=[],external=[]
 const page=await context.newPage()
