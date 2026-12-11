@@ -1,0 +1,14 @@
+{
+  "name": "rfq-owner-gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test worker.test.mjs",
+    "test:runtime": "node --test worker.runtime.test.mjs",
+    "d1:local": "wrangler d1 execute rfq-owner-gateway --local --file schema.sql",
+    "dev": "wrangler dev --local --port 8799"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

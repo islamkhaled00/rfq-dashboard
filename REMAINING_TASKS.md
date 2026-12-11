@@ -23,7 +23,7 @@ auto-filter, RTL for Arabic, live `directory.counts` numbers and the v18 injecti
 Evidence: `test_workbook_master_export_is_real` reopens the produced file;
 `test_master_workbook_columns_and_injection_guard` covers the hyperlink and `safe_cell` cases.
 Backend green: 39/39 unittest, 78/78 vitest, tsc -b clean.
-Next unfinished: Playwright rerun, Wrangler/D1 runtime, engineer package, alpha.3.
+Next unfinished: engineer integration package, alpha.3 release gate.
 `IMPLEMENTATION_STATUS.md` was reconciled with this file and the actual source (it pointed at
 a non-existent `versions/v19-production` and still called the screens/Worker NI).
 
@@ -104,9 +104,20 @@ Known gaps in these screens (not bugs, missing server support):
   32/32 unittest, 78/78 vitest, tsc clean.
 - Still open by design: binary attachment bytes and Excel/PDF writers (see Task 4/5).
 
-## 3. Owner-controlled Cloudflare Worker — DONE (local)
-- [x] worker.js, schema.sql, wrangler.toml, README, worker.test.mjs (4/4 via `node --test`)
-- [ ] `wrangler dev` run and remote deployment (needs Cloudflare account)
+## 3. Owner-controlled Cloudflare Worker — DONE locally (workerd + local D1)
+- [x] worker.js, schema.sql, wrangler.toml, README, worker.test.mjs (4/4 in-process `node --test`)
+- [x] **real runtime**: `wrangler 4.173.1` installed (`owner-gateway/package.json`),
+      `schema.sql` applied to local D1, `wrangler dev` (workerd) driven by
+      `owner-gateway/run-runtime-checks.sh`, which generates throwaway `.dev.vars`
+      secrets (gitignored) and tears the worker down afterwards.
+- [x] `worker.runtime.test.mjs` → **5/5 over HTTP**: health/controls from D1; owner auth fails
+      closed (no token, wrong token, `X-RFQ` style header without `Bearer`); issue → verify →
+      scope refusal (`rfq.delete` not granted) → forged signature refused → revoke stops
+      verification; kill switch returns 503 for the data plane while `/health` stays up and
+      `/v1/recover` still works; recovery code redeems once and re-enables the gateway;
+      every decision (including the refused scope) is written to the audit table.
+- [ ] Remote deployment to a Cloudflare account — ECB: needs account authorization and a real
+      D1 id in `wrangler.toml` (`REPLACE_WITH_D1_ID` is intentionally not a fake id).
 
 ## 3b. Server-side Excel writer — DONE
 - [x] `ai_bridge/spreadsheet.py` — openpyxl workbook, the same twelve columns and the same

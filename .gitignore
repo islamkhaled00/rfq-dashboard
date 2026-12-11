@@ -15,3 +15,6 @@ qa/*.pdf
 qa/*.zip
 qa/report-exports/
 qa/**/report-exports/
+.dev.vars
+.wrangler/
+owner-gateway/.wrangler/
