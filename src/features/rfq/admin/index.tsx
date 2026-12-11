@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { KeyRound, RefreshCw, ShieldAlert, SlidersHorizontal } from 'lucide-react'
+import {
+  Globe2,
+  KeyRound,
+  Plug,
+  RefreshCw,
+  ShieldAlert,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { Language } from '../model'
 import { adminApi, errorText } from './api'
 import { ApiKeys } from './api-keys'
 import { ControlCenter } from './control-center'
+import { Integrations } from './integrations'
+import { Platforms } from './platforms'
 
 const SCREENS = [
   {
@@ -15,6 +24,8 @@ const SCREENS = [
     icon: SlidersHorizontal,
   },
   { id: 'api-keys', ar: 'مفاتيح الوصول', en: 'API keys', icon: KeyRound },
+  { id: 'integrations', ar: 'التكاملات', en: 'Integrations', icon: Plug },
+  { id: 'platforms', ar: 'المنصات', en: 'Platforms', icon: Globe2 },
 ] as const
 
 type ScreenId = (typeof SCREENS)[number]['id']
@@ -146,6 +157,8 @@ export function AdminConsole({ lang }: { lang: Language }) {
 
       {screen === 'control-center' && <ControlCenter lang={lang} />}
       {screen === 'api-keys' && <ApiKeys lang={lang} />}
+      {screen === 'integrations' && <Integrations lang={lang} />}
+      {screen === 'platforms' && <Platforms lang={lang} />}
     </section>
   )
 }
