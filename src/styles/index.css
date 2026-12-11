@@ -1,6 +1,9 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import './theme.css';
+/* v19.0.0-beta.1 neumorphic skin: re-maps the same shadcn token names, so no component
+   needs to change. Imported last so its values win over the flat defaults. */
+@import './neumorphic.css';
 
 @custom-variant dark (&:is(.dark *));
 

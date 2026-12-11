@@ -249,6 +249,25 @@ GitHub release needs owner GitHub authentication; local `git push` currently ask
 - Closed: alpha.3 development phase. Next phase is `v19.0.0-beta.1` (UI/UX redesign), not started.
 - Next phase after closure: `v19.0.0-beta.1` (UI/UX redesign), not started, per instructions.
 
+## 9. v19.0.0-beta.1 neumorphic redesign — checkpoint 1
+- [x] `src/styles/neumorphic.css`: token layer extracted from the Line Studio reference
+      (`E:/ux/ui/Neumorphism.html`), light + dark, mapped onto the existing shadcn variable
+      names so no component or business logic changed. Primitives `.nm-raised`, `.nm-inset`,
+      `.nm-btn`, `.nm-hot`, `.nm-display`, `.nm-label`.
+- [x] `DESIGN_SYSTEM.md`: every token, radius, shadow recipe, type stack, the accent, and the
+      three accessibility deviations with measured contrast ratios.
+- [x] `tools/audit-skin.sh` + `tools/audit-skin.mjs`: reads the live computed values. Confirmed
+      body `rgb(225,225,225)` / ink `rgb(20,20,20)` / IBM Plex Sans Arabic in a real browser.
+- [x] `tools/shot-redesign.sh`: 12 captures (five viewports × light/dark + control centre) into
+      `qa/redesign/` (gitignored).
+- [ ] **Seam that this audit exposed**: RFQ feature CSS still paints its own hardcoded palette
+      (`rfq.css`, `central-shell.css`, admin screens), so cards are white and the accent button is
+      navy `rgb(16,43,78)` on the neumorphic body. Re-skinning those surfaces is module 2 of the
+      redesign and requires the owner's brand decision (navy → hot orange changes identity).
+- [ ] Uiverse login (module 7): the reference page is behind a Cloudflare challenge; the markup
+      has not been copied and the component is not implemented.
+- Unchanged and still green: 40 backend tests, 78 vitest, `tsc -b`, `vite build`.
+
 ## Genuine external blockers (unchanged)
 public HTTPS endpoint, ChatGPT workspace eligibility, production platform connectors and
 credentials, production SMTP credentials, Cloudflare account authorization.
