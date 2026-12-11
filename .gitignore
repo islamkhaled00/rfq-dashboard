@@ -18,3 +18,7 @@ qa/**/report-exports/
 .dev.vars
 .wrangler/
 owner-gateway/.wrangler/
+
+# vitest browser artifacts
+.vitest-attachments/
+src/**/__screenshots__/

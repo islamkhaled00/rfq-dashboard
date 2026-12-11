@@ -465,54 +465,12 @@
 .rfq-primary:disabled {
   opacity: 0.5;
 }
+/* Module B: KPI cards are the shared `NeumorphicKpiCard` component
+   (src/components/neumorphic/kpi-card.css). The old `.rfq-stat` rules were removed so the
+   component owns dimensions, padding, shadow depth and the type scale; `.rfq-stat` survives only
+   as the class name the regression checks count. */
 .rfq-stat-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 17px;
   margin-bottom: 25px;
-}
-.rfq-stat {
-  background: var(--rfq-surface);
-  border: 1px solid var(--rfq-line);
-  border-radius: 10px;
-  padding: 20px 22px;
-  text-align: start;
-  min-height: 155px;
-  transition: border-color 0.15s;
-}
-.rfq-stat:hover {
-  border-color: var(--nm-hot-solid);
-}
-.rfq-stat > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12px;
-  font-weight: 600;
-}
-.rfq-stat > div > svg {
-  color: var(--rfq-muted);
-}
-.rfq-stat > strong {
-  font-size: 35px;
-  font-weight: 650;
-  display: block;
-  line-height: 1.6;
-  margin-top: 4px;
-  font-variant-numeric: tabular-nums;
-}
-.rfq-stat > small {
-  color: var(--rfq-muted);
-  font-size: 10px;
-}
-.rfq-stat-1 {
-  border-top: 3px solid var(--nm-hot-solid);
-  padding-top: 18px;
-}
-.rfq-stat-2 {
-  border-top: 3px solid var(--rfq-emerald);
-  padding-top: 18px;
 }
 .rfq-overview-grid {
   display: grid;
@@ -1242,15 +1200,7 @@
   .rfq-mobile-menu {
     display: inline-flex !important;
   }
-  .rfq-stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .rfq-stat > small {
-    font-size: 10px;
-  }
-  .rfq-stat {
-    min-height: 145px;
-  }
+  /* the KPI component owns its grid and type scale (module B) */
   .rfq-banner-end {
     display: none;
   }
@@ -1319,29 +1269,6 @@
   .rfq-stat-grid {
     gap: 10px;
     margin-bottom: 18px;
-  }
-  .rfq-stat {
-    padding: 16px 13px;
-    min-height: 141px;
-  }
-  .rfq-stat-1,
-  .rfq-stat-2 {
-    padding-top: 14px;
-  }
-  .rfq-stat > div {
-    font-size: 11px;
-    gap: 4px;
-  }
-  .rfq-stat > div > svg {
-    width: 15px;
-  }
-  .rfq-stat > strong {
-    font-size: 31px;
-  }
-  .rfq-stat > small {
-    font-size: 9px;
-    line-height: 1.6;
-    display: block;
   }
   .rfq-card [data-slot='card-header'] {
     padding-inline: 16px;

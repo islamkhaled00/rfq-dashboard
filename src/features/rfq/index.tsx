@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 import { useDirection } from '@/context/direction-provider'
 import { useTheme } from '@/context/theme-provider'
+import { NeumorphicKpiCard } from '@/components/neumorphic/kpi-card'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1429,7 +1430,7 @@ export function RfqDashboard() {
           )}
           {view === 'overview' && (
             <>
-              <div className='rfq-stat-grid'>
+              <div className='nm-kpi-grid rfq-stat-grid'>
                 {[
                   {
                     label: t('إجمالي الطلبات', 'All requests'),
@@ -1474,25 +1475,19 @@ export function RfqDashboard() {
                     go: 'approvals' as View,
                   },
                 ].map((stat, i) => (
-                  <button
+                  <NeumorphicKpiCard
                     key={stat.label}
                     className={`rfq-stat rfq-stat-${i}`}
+                    label={stat.label}
+                    value={stat.value}
+                    note={stat.note}
+                    locale={lang === 'ar' ? 'ar-EG' : 'en-US'}
+                    icon={<stat.icon />}
                     onClick={() => {
                       if (stat.go === 'requests') resetFilters()
                       navigate(stat.go)
                     }}
-                  >
-                    <div>
-                      <span>{stat.label}</span>
-                      <stat.icon size={19} />
-                    </div>
-                    <strong>
-                      {stat.value.toLocaleString(
-                        lang === 'ar' ? 'ar-EG' : 'en-US'
-                      )}
-                    </strong>
-                    <small>{stat.note}</small>
-                  </button>
+                  />
                 ))}
               </div>
               <div className='rfq-overview-grid'>
