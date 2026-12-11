@@ -1,7 +1,7 @@
 # CHECKPOINT — resume here
 
-Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the PDF
-writer). `HEAD` was pushed to `origin/v19` after a full green run.
+Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the attachment
+byte store). `HEAD` was pushed to `origin/v19` after a full green run.
 **Task 1 (seven admin screens) is DONE and browser-tested** against a live bridge
 (8798) and vite (8788); the assertion count is whatever the alpha.3 rerun prints (older
 notes said 52, the alpha.3 brief said 60 — neither is asserted anywhere).
@@ -20,8 +20,8 @@ Evidence: `test_bridge.py::test_unified_email_tools_are_real` (real MCP session)
 auto-filter, RTL for Arabic, live `directory.counts` numbers and the v18 injection guard.
 Evidence: `test_workbook_master_export_is_real` reopens the produced file;
 `test_master_workbook_columns_and_injection_guard` covers the hyperlink and `safe_cell` cases.
-Backend green: 37/37 unittest, 78/78 vitest, tsc -b clean.
-Next unfinished: binary attachment bytes, engineer package, alpha.3.
+Backend green: 39/39 unittest, 78/78 vitest, tsc -b clean.
+Next unfinished: Playwright rerun, Wrangler/D1 runtime, engineer package, alpha.3.
 `IMPLEMENTATION_STATUS.md` was reconciled with this file and the actual source (it pointed at
 a non-existent `versions/v19-production` and still called the screens/Worker NI).
 
@@ -138,10 +138,34 @@ Known gaps in these screens (not bugs, missing server support):
 - [x] Test reopens the file with pypdf, counts pages, checks the embedded font name and the
       real stored reference, and asserts the Arabic shaping only touches Arabic strings.
 
-## 4. Binary attachment export
-- IndexedDB reader in the browser export path (blobs → ZIP with relative paths + SHA-256)
-- server endpoint for connector-hosted bytes
-- byte-for-byte verification test (create binary → export → reopen ZIP → compare)
+## 4. Binary attachment store — DONE (server side); two client-side items still open
+- [x] `ai_bridge/attachments.py` — content-addressed blobs under `<data-dir>/blobs/<2 hex>/<sha256>`;
+      the digest is the only path component, so a filename can never escape the directory.
+      Names are **refused** (never rewritten) when they contain separators, `..`, control or
+      reserved characters, a leading dot, a trailing dot/space, or a Windows device name.
+      Slots `0..2`, languages `ar|en`, payload 1 byte .. 10 MiB; digest recomputed on every
+      read, mismatch → 410/500 instead of silent corruption.
+- [x] `upload_attachment(rfq_id, language, slot, name, content_base64, content_type?, sha256?)`
+      and `download_attachment(...)` (base64 out) and `delete_attachment(...)` (blob removed
+      only when no row references it). `get_attachments` now reports `bytes_stored` per
+      manifest slot plus rows that have bytes but no manifest entry.
+- [x] `export_archive` writes records, `links.json`, `manifest.json` (path/size/type/sha256
+      per attachment) and the **actual bytes** at relative paths
+      `attachments/<rfq>/<lang>-<slot>-<name>`, with `completeness.{attachments,stored,missing,complete}`.
+      A manifest entry without bytes is listed in `missing` — never replaced by an empty file.
+- [x] `download_backup` (full SQLite copy) is refused with `backup_owner_only` unless the
+      credential kind is `owner` (or the legacy owner-issued agent key).
+- [x] Byte-for-byte tests for four real payloads — an openpyxl workbook, a reportlab PDF, a
+      nested ZIP and a PNG — comparing stored, downloaded and archived bytes and digests;
+      plus refusal tests for traversal names, `CON.pdf`, bad slots, bad base64, wrong digests,
+      unknown RFQs, oversize payloads and non-owner backups.
+- [ ] Browser IndexedDB reader so the **frontend** export path can pack locally held blobs
+      (server-side packing is done; `src/features/rfq/embedded-workspace.tsx` still builds an
+      empty manifest).
+- [ ] Connector-hosted bytes (external fetch) — ECB: no platform connector is configured, so
+      bytes can only live in the bridge store today.
+- Note: the MCP transport caps a request body at 256 KiB, so a single base64 upload is limited
+  to roughly 190 KiB even though the store itself accepts 10 MiB.
 
 ## 5. Engineer package
 - `RFQ-Desk-Engineer-Integration-v19.zip` (OpenAPI json, connector_sdk, mock server,

@@ -338,10 +338,9 @@ class HTTPTests(unittest.TestCase):
 
                         manifests = payload(await session.call_tool('get_attachments', {'id': item['id']}))
                         self.assertEqual(manifests['total'], 0)
-                        upload = await session.call_tool('upload_attachment', {'rfq_id': item['id'], 'language': 'ar', 'slot': 0})
-                        self.assertTrue(upload.is_error)
                         download = await session.call_tool('download_attachment', {'rfq_id': item['id'], 'language': 'ar', 'slot': 0})
                         self.assertTrue(download.is_error)
+                        self.assertIn('attachment_not_found', text(download))
                         delete = await session.call_tool('delete_attachment', {'rfq_id': item['id'], 'language': 'ar', 'slot': 0})
                         self.assertTrue(delete.is_error)
 
@@ -731,6 +730,200 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(shape_text('QA-PDF-REF-1', 'ar'), 'QA-PDF-REF-1')
         self.assertEqual(shape_text('طلب', 'en'), 'طلب')
         self.assertIn('تقرير', LABELS['ar']['title'])
+
+
+    def test_verification_attachment_store_roundtrips_bytes(self):
+        """Upload/download/ZIP keep every byte: real xlsx, real pdf, a zip and a png, compared exactly."""
+        import asyncio
+        import base64
+        import hashlib
+        import io
+        import json
+        import zipfile
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+        c = self.client
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
+        token = c.post('/api/ai/clients', json={
+            'name': 'attach-qa',
+            'scopes': ['mcp.access', 'rfq.create', 'rfq.read', 'attachments.read',
+                       'attachments.write', 'attachments.delete', 'data.export'],
+            'platforms': [], 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
+        }, headers=self.headers).json()['token']
+        record = {
+            'id': 'QA-ATT-1', 'reference': 'QA-ATT-REF-1',
+            'title': {'ar': 'طلب مرفقات', 'en': 'Attachment RFQ'},
+            'company': {'ar': '', 'en': ''}, 'sector': {'ar': 'قطاع الاختبار', 'en': 'Test sector'},
+            'description': {'ar': '', 'en': ''}, 'location': {'ar': 'مصر', 'en': 'Egypt'},
+            'platform': 'supply', 'status': 'draft', 'expiry': '2027-05-01',
+            'offers': [], 'activity': [],
+        }
+        png = base64.b64decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+        inner_zip = io.BytesIO()
+        with zipfile.ZipFile(inner_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('readme.txt', 'zip payload for the attachment store')
+            archive.writestr('nested/data.json', '{"k": 1}')
+        sources = {}
+        results = {}
+
+        async def protocol():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+
+                        def payload(result):
+                            return result.structured_content or json.loads(result.content[0].text)
+
+                        created = await session.call_tool('create_rfq', {'record': record})
+                        self.assertFalse(created.is_error, str(created))
+                        workbook = payload(await session.call_tool('export_excel', {'language': 'ar'}))
+                        document = payload(await session.call_tool('export_pdf', {'language': 'en'}))
+                        sources['xlsx'] = Path(workbook['path']).read_bytes()
+                        sources['pdf'] = Path(document['path']).read_bytes()
+                        sources['zip'] = inner_zip.getvalue()
+                        sources['png'] = png
+                        placements = {'xlsx': ('ar', 0, 'master.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+                                      'pdf': ('ar', 1, 'report.pdf', 'application/pdf'),
+                                      'zip': ('ar', 2, 'bundle.zip', 'application/zip'),
+                                      'png': ('en', 0, 'preview.png', 'image/png')}
+                        for key, (language, slot, name, content_type) in placements.items():
+                            blob = sources[key]
+                            upload = await session.call_tool('upload_attachment', {
+                                'rfq_id': 'QA-ATT-1', 'language': language, 'slot': slot, 'name': name,
+                                'content_base64': base64.b64encode(blob).decode('ascii'),
+                                'content_type': content_type,
+                                'sha256': hashlib.sha256(blob).hexdigest()})
+                            self.assertFalse(upload.is_error, str(upload))
+                            self.assertEqual(payload(upload)['sha256'], hashlib.sha256(blob).hexdigest())
+                        listing = payload(await session.call_tool('get_attachments', {'id': 'QA-ATT-1'}))
+                        self.assertEqual(listing['stored_total'], 4)
+                        for key, (language, slot, name, _type) in placements.items():
+                            download = await session.call_tool('download_attachment', {
+                                'rfq_id': 'QA-ATT-1', 'language': language, 'slot': slot})
+                            self.assertFalse(download.is_error, str(download))
+                            body = payload(download)
+                            stored = base64.b64decode(body['content_base64'])
+                            self.assertEqual(stored, sources[key], key + ' bytes changed in storage')
+                            self.assertEqual(body['sha256'], hashlib.sha256(sources[key]).hexdigest())
+                        results['archive'] = payload(await session.call_tool('export_archive', {}))
+
+        asyncio.run(protocol())
+
+        archive_path = Path(results['archive']['path'])
+        self.assertTrue(archive_path.is_file())
+        self.assertEqual(results['archive']['attachments'], 4)
+        self.assertTrue(results['archive']['completeness']['complete'])
+        self.assertEqual(results['archive']['completeness']['missing'], [])
+        with zipfile.ZipFile(archive_path) as archive:
+            names = archive.namelist()
+            self.assertIn('manifest.json', names)
+            self.assertIn('links.json', names)
+            manifest = json.loads(archive.read('manifest.json'))
+            self.assertTrue(manifest['completeness']['complete'])
+            self.assertEqual(len(manifest['attachments']), 4)
+            by_name = {entry['name']: entry for entry in manifest['attachments']}
+            for key, (language, slot, name, _type) in {'xlsx': ('ar', 0, 'master.xlsx', ''),
+                                                       'pdf': ('ar', 1, 'report.pdf', ''),
+                                                       'zip': ('ar', 2, 'bundle.zip', ''),
+                                                       'png': ('en', 0, 'preview.png', '')}.items():
+                entry = by_name[name]
+                self.assertTrue(entry['stored'])
+                self.assertFalse(entry['path'].startswith(('/', '\\')), 'absolute path in archive')
+                self.assertEqual(hashlib.sha256(archive.read(entry['path'])).hexdigest(), entry['sha256'])
+                self.assertEqual(archive.read(entry['path']), sources[key])
+
+    def test_verification_attachment_store_refuses_unsafe_input(self):
+        """Unsafe names, oversize payloads, bad digests and non-owner backups are refused."""
+        import base64
+        import asyncio
+        import hashlib
+        import json
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+        from ai_bridge.attachments import MAX_BYTES, Attachments
+        from ai_bridge.store import BridgeError, Store
+        from pathlib import Path as _Path
+        import tempfile
+        c = self.client
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
+        token = c.post('/api/ai/clients', json={
+            'name': 'attach-bad', 'scopes': ['mcp.access', 'rfq.create', 'rfq.read', 'attachments.read',
+                                             'attachments.write', 'attachments.delete', 'backup.download'],
+            'platforms': [], 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
+        }, headers=self.headers).json()['token']
+        record = {
+            'id': 'QA-ATT-2', 'title': {'ar': '', 'en': 'Refusal probe'}, 'company': {'ar': '', 'en': ''},
+            'sector': {'ar': 'قطاع الاختبار', 'en': 'Test sector'}, 'description': {'ar': '', 'en': ''},
+            'location': {'ar': '', 'en': ''}, 'platform': 'supply', 'status': 'draft',
+            'expiry': '2027-06-01', 'offers': [], 'activity': [],
+        }
+        payload = base64.b64encode(b'plain bytes').decode('ascii')
+
+        async def protocol():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+
+                        def text(result):
+                            return ' '.join(getattr(part, 'text', '') for part in result.content)
+
+                        await session.call_tool('create_rfq', {'record': record})
+                        for name, expected in (('../evil.pdf', 'unsafe_attachment_name'),
+                                               ('sub/dir.pdf', 'unsafe_attachment_name'),
+                                               ('C:\\temp\\x.pdf', 'unsafe_attachment_name'),
+                                               ('CON.pdf', 'unsafe_attachment_name')):
+                            refused = await session.call_tool('upload_attachment', {
+                                'rfq_id': 'QA-ATT-2', 'language': 'ar', 'slot': 0, 'name': name,
+                                'content_base64': payload})
+                            self.assertTrue(refused.is_error, name)
+                            self.assertIn(expected, text(refused), name)
+                        bad_slot = await session.call_tool('upload_attachment', {
+                            'rfq_id': 'QA-ATT-2', 'language': 'ar', 'slot': 7, 'name': 'ok.pdf',
+                            'content_base64': payload})
+                        self.assertTrue(bad_slot.is_error)
+                        self.assertIn('invalid_slot', text(bad_slot))
+                        bad_base64 = await session.call_tool('upload_attachment', {
+                            'rfq_id': 'QA-ATT-2', 'language': 'ar', 'slot': 0, 'name': 'ok.pdf',
+                            'content_base64': '***not base64***'})
+                        self.assertTrue(bad_base64.is_error)
+                        self.assertIn('invalid_base64_payload', text(bad_base64))
+                        wrong_digest = await session.call_tool('upload_attachment', {
+                            'rfq_id': 'QA-ATT-2', 'language': 'ar', 'slot': 0, 'name': 'ok.pdf',
+                            'content_base64': payload, 'sha256': '0' * 64})
+                        self.assertTrue(wrong_digest.is_error)
+                        self.assertIn('sha256_mismatch', text(wrong_digest))
+                        unknown = await session.call_tool('upload_attachment', {
+                            'rfq_id': 'NO-SUCH-RFQ', 'language': 'ar', 'slot': 0, 'name': 'ok.pdf',
+                            'content_base64': payload})
+                        self.assertTrue(unknown.is_error)
+                        # a full database copy is not for an ordinary engineer credential
+                        backup = await session.call_tool('download_backup', {})
+                        self.assertTrue(backup.is_error)
+                        self.assertIn('backup_owner_only', text(backup))
+
+        asyncio.run(protocol())
+
+        # the storage layer itself refuses an oversize payload before any transport ever sees it
+        with tempfile.TemporaryDirectory() as folder:
+            local = Attachments(Store(_Path(folder)))
+            with self.assertRaises(BridgeError) as raised:
+                local.save('QA-ATT-2', 'ar', 0, 'huge.pdf', b'x' * (MAX_BYTES + 1))
+            self.assertEqual(raised.exception.status, 413)
+            with self.assertRaises(BridgeError) as raised:
+                local.save('QA-ATT-2', 'ar', 0, 'empty.pdf', b'')
+            self.assertEqual(raised.exception.status, 422)
+            saved = local.save('QA-ATT-2', 'ar', 1, 'ok.pdf', b'plain bytes')
+            self.assertEqual(saved['size'], 11)
+            self.assertFalse(str(local.path_for(saved['sha256'])).startswith('..'))
+            gone = local.delete('QA-ATT-2', 'ar', 1)
+            self.assertTrue(gone['bytes_removed'])
+            with self.assertRaises(BridgeError):
+                local.read('QA-ATT-2', 'ar', 1)
 
 
 if __name__ == '__main__':

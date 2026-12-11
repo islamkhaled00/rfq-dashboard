@@ -1,5 +1,7 @@
 """Official SDK v2 MCP transport and separately authenticated human-review API."""
 from __future__ import annotations
+import base64
+import binascii
 import csv
 import functools
 import hashlib
@@ -28,6 +30,7 @@ from .mailer import Mailer
 from .directory import Directory
 from .spreadsheet import MASTER_COLUMNS, build_master_workbook, html_to_text, NOT_PROVIDED
 from .pdf_report import build_pdf_report
+from .attachments import Attachments
 import contextvars
 
 TOOLS = [
@@ -93,6 +96,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     connectors = Connectors(platforms, store)
     mailer = Mailer(store)
     directory = Directory(store)
+    attachments_store = Attachments(store)
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
 
     def require(name, control=None):
@@ -342,33 +346,53 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     @tool()
     def get_attachments(id: str) -> dict:
-        """Attachment manifests already stored with a request. This bridge holds no bytes."""
+        """Attachment manifests plus the bytes this bridge actually stores for the request."""
         require('get_attachments')
         record = central.get(id).get('record') or {}
+        stored = {(row['language'], row['slot']): row for row in attachments_store.list(id)}
         items = []
         for language, doc in (record.get('documents') or {}).items():
             for entry in doc.get('attachmentManifest', []):
-                items.append({'rfq_id': id, 'language': language, **entry, 'bytes_stored': False})
+                row = stored.pop((language, entry.get('slot')), None)
+                items.append({'rfq_id': id, 'language': language, **entry,
+                              'bytes_stored': bool(row), 'stored': row})
+        for row in stored.values():
+            items.append({'rfq_id': id, 'language': row['language'], 'slot': row['slot'],
+                          'name': row['name'], 'size': row['size'], 'type': row['type'],
+                          'sha256': row['sha256'], 'bytes_stored': True, 'stored': row,
+                          'manifest': False})
         return {'items': items, 'total': len(items),
-                'note': 'Manifests only: upload/download/delete return integration_unavailable.'}
+                'stored_total': sum(1 for item in items if item['bytes_stored'])}
 
     @tool()
-    def upload_attachment(rfq_id: str, language: str, slot: int) -> dict:
-        """Attachment bytes have no storage or transport in this build; never faked."""
+    def upload_attachment(rfq_id: str, language: str, slot: int, name: str,
+                          content_base64: str, content_type: str | None = None,
+                          sha256: str | None = None) -> dict:
+        """Store one attachment's bytes (base64) for a request; the digest is verified, nothing faked."""
         require('upload_attachment', 'enable_edit')
-        raise BridgeError(503, 'integration_unavailable: attachment storage is not implemented')
+        central.get(rfq_id)
+        try:
+            blob = base64.b64decode(content_base64, validate=True)
+        except (binascii.Error, ValueError, TypeError):
+            raise BridgeError(422, 'invalid_base64_payload') from None
+        record = attachments_store.save(rfq_id, language, slot, name, blob, content_type, sha256)
+        return {'format': 'binary', 'stored': record, 'bytes': len(blob),
+                'sha256': record['sha256'], 'bytes_stored': True}
 
     @tool()
     def download_attachment(rfq_id: str, language: str, slot: int) -> dict:
-        """No attachment bytes exist server-side; only the manifest can be read."""
+        """Return the stored bytes as base64 after re-verifying their SHA-256."""
         require('download_attachment')
-        raise BridgeError(503, 'integration_unavailable: attachment bytes are not stored by this bridge')
+        record, blob = attachments_store.read(rfq_id, language, slot)
+        return {'format': 'binary', 'attachment': record, 'bytes': len(blob),
+                'content_base64': base64.b64encode(blob).decode('ascii'),
+                'sha256': record['sha256']}
 
     @tool()
     def delete_attachment(rfq_id: str, language: str, slot: int) -> dict:
-        """No attachment bytes exist server-side, so there is nothing to delete."""
+        """Delete one stored attachment; the blob is removed only when nothing else references it."""
         require('delete_attachment', 'enable_delete')
-        raise BridgeError(503, 'integration_unavailable: attachment bytes are not stored by this bridge')
+        return attachments_store.delete(rfq_id, language, slot)
 
     @tool()
     def export_json() -> dict:
@@ -390,9 +414,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     @tool()
     def export_archive() -> dict:
-        """Write a real ZIP (JSON + CSV) inside the owner data directory and hash it."""
+        """Write a real ZIP: records, links, attachment bytes at relative paths, manifest, digest."""
         require('export_archive')
         rows = _record_rows()
+        entries = _master_entries('ar')
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
         folder = store.directory / 'exports'
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -401,12 +426,43 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         writer = csv.DictWriter(buffer, fieldnames=CSV_FIELDS, extrasaction='ignore')
         writer.writeheader()
         writer.writerows(rows)
+        links = [{'id': entry['id'], 'url': entry['link']} for entry in entries if entry['link'] != NOT_PROVIDED]
+        packed = attachments_store.archive_entries()
+        stored = [entry for entry in packed if entry['bytes'] is not None]
+        missing = [entry for entry in packed if entry['bytes'] is None]
+        manifest = {
+            'created_at': stamp,
+            'requests': len(rows),
+            'links': links,
+            'attachments': [{'rfq_id': entry['record']['rfq_id'], 'language': entry['record']['language'],
+                             'slot': entry['record']['slot'], 'name': entry['record']['name'],
+                             'size': entry['record']['size'], 'type': entry['record']['type'],
+                             'sha256': entry['record']['sha256'], 'path': entry['path'],
+                             'stored': entry['bytes'] is not None} for entry in packed],
+            'completeness': {
+                'attachments': len(packed),
+                'stored': len(stored),
+                'missing': [{'rfq_id': entry['record']['rfq_id'], 'language': entry['record']['language'],
+                             'slot': entry['record']['slot'], 'sha256': entry['record']['sha256']}
+                            for entry in missing],
+                'complete': not missing,
+                'note': 'Manifest entries without bytes are listed in completeness.missing; '
+                        'this archive never substitutes an empty file for a missing attachment.',
+            },
+        }
         with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('requests.json', json.dumps(rows, ensure_ascii=False, indent=1))
             archive.writestr('requests.csv', buffer.getvalue())
+            archive.writestr('links.json', json.dumps(links, ensure_ascii=False, indent=1))
+            archive.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, indent=1))
+            for entry in stored:
+                safe_rfq = ''.join(char for char in entry['record']['rfq_id'] if char.isalnum() or char in '-_')
+                archive.writestr(f"attachments/{safe_rfq}/{entry['record']['language']}-"
+                                 f"{entry['record']['slot']}-{entry['record']['name']}", entry['bytes'])
         blob = path.read_bytes()
-        return {'format': 'zip', 'count': len(rows), 'path': str(path),
-                'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest()}
+        return {'format': 'zip', 'count': len(rows), 'path': str(path), 'bytes': len(blob),
+                'sha256': hashlib.sha256(blob).hexdigest(), 'attachments': len(stored),
+                'completeness': manifest['completeness']}
 
     COUNTRY_BY_PLATFORM = {'eg': 'Egypt', 'sa': 'Saudi Arabia', 'ae': 'United Arab Emirates',
                            'qa': 'Qatar', 'bh': 'Bahrain', 'kw': 'Kuwait', 'om': 'Oman'}
@@ -539,8 +595,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     @tool()
     def download_backup() -> dict:
-        """Consistent SQLite backup plus a manifest, zipped with its SHA-256."""
-        require('download_backup')
+        """Consistent SQLite backup plus a manifest, zipped with its SHA-256. Owner credentials only."""
+        client = require('download_backup')
+        if client.get('kind') not in (None, 'owner'):
+            raise BridgeError(403, 'backup_owner_only: a full database copy requires an owner credential')
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
         folder = store.directory / 'backups'
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)

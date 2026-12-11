@@ -25,16 +25,17 @@ shipped. Both are corrected here.
 | MCP write tools publishing/unpublishing | PI | `server.py` | deliberate 503 `integration_unavailable` — no platform connector exists |
 | Administrative React screens (7) + owner gate + `?view=admin&screen=` | IT | `src/features/rfq/admin/*` | `tools/check-admin-*.mjs` against live bridge 8798 + vite 8788 |
 | Owner-controlled Cloudflare Worker (code + schema + tests) | INT | `worker/` | `worker.test.mjs` 4/4 via `node --test`; `wrangler dev` runtime not yet exercised locally |
-| Binary attachments inside ZIP (bytes) | **NI** | — | upload/download/delete still return 503 |
+| Binary attachments inside ZIP (bytes) | IT | `ai_bridge/attachments.py`, upload/download/delete/export_archive in `server.py` | `test_verification_attachment_store_roundtrips_bytes` (xlsx/pdf/zip/png compared byte-for-byte through store, download and archive) + `..._refuses_unsafe_input` |
 | Excel 12 columns + hyperlinks + injection guard — **server/MCP writer** | IT | `ai_bridge/spreadsheet.py`, `export_excel` in `server.py` | `test_bridge.py::test_workbook_master_export_is_real` (reopens the real file with openpyxl) and `test_master_workbook_columns_and_injection_guard`; the browser twin `src/features/rfq/master-export.ts` stays IT (`tools/check-v18-export.mjs`, 4/4) |
 | PDF export (server/MCP writer, Arabic shaping) | IT | `ai_bridge/pdf_report.py`, `export_pdf` in `server.py` | `test_verification_pdf_report_is_a_real_document` (pypdf reopens the file, embedded Amiri font, real numbers) + `test_pdf_shaping_is_applied_only_to_arabic` |
+| Browser IndexedDB reader for the local export path | **NI** | — | — |
 | Engineer integration package zip | **NI** | — | — |
 | Public HTTPS endpoint / ChatGPT workspace authorization | ECB | — | — |
 | Production connectors / SMTP credentials | ECB | — | — |
 
 ## Last verified run
 
-`python -m unittest discover -s ai_bridge -p "test_*.py" -t .` → **37 tests OK**
+`python -m unittest discover -s ai_bridge -p "test_*.py" -t .` → **39 tests OK**
 `./node_modules/.bin/vitest run --config vitest.rfq.config.ts` → **78 passed / 13 files**
 `./node_modules/.bin/tsc -b` → clean
 
