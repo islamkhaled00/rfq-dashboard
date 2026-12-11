@@ -27,6 +27,7 @@ from .connectors import Connectors, Unavailable
 from .mailer import Mailer
 from .directory import Directory
 from .spreadsheet import MASTER_COLUMNS, build_master_workbook, html_to_text, NOT_PROVIDED
+from .pdf_report import build_pdf_report
 import contextvars
 
 TOOLS = [
@@ -427,12 +428,12 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             rows = db.execute('SELECT rfq_id, state FROM emails ORDER BY created_at ASC').fetchall()
         return {rfq: state for rfq, state in rows if rfq}
 
-    def _master_rows(language='ar'):
-        """The twelve master columns, every value read from a stored row or reported as absent."""
+    def _master_entries(language='ar'):
+        """One dict per stored request; every value read from a stored row or reported as absent."""
         lang = 'en' if language == 'en' else 'ar'
         received = _received_dates()
         email_state = _email_states()
-        rows = []
+        entries = []
         for item in central.list():
             record = item.get('record') or {}
             ident = item.get('id')
@@ -446,21 +447,33 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             counts = directory.counts(ident)
             manifest = [entry.get('name', '') for entry in documents.get('attachmentManifest') or []
                         if entry.get('name')]
-            rows.append([
-                (record.get('title') or {}).get(lang) or NOT_PROVIDED,
-                published[0] if published else NOT_PROVIDED,
-                reporting.get('reference') or record.get('reference') or ident,
-                reporting.get('expiresAt') or record.get('expiry') or NOT_PROVIDED,
-                country or NOT_PROVIDED,
-                (record.get('sector') or {}).get(lang) or NOT_PROVIDED,
-                description or NOT_PROVIDED,
-                received.get(ident) or NOT_PROVIDED,
-                email_state.get(ident) or 'No email',
-                counts['suppliers_count'],
-                counts['quotations_count'],
-                ' | '.join(manifest) if manifest else NOT_PROVIDED,
-            ])
-        return rows
+            entries.append({
+                'id': ident,
+                'name': (record.get('title') or {}).get(lang) or NOT_PROVIDED,
+                'link': published[0] if published else NOT_PROVIDED,
+                'reference': reporting.get('reference') or record.get('reference') or ident,
+                'deadline': reporting.get('expiresAt') or record.get('expiry') or NOT_PROVIDED,
+                'country': country or NOT_PROVIDED,
+                'sector': (record.get('sector') or {}).get(lang) or NOT_PROVIDED,
+                'description': description or NOT_PROVIDED,
+                'received': received.get(ident) or NOT_PROVIDED,
+                'email': email_state.get(ident) or 'No email',
+                'suppliers': counts['suppliers_count'],
+                'quotations': counts['quotations_count'],
+                'attachments': ' | '.join(manifest) if manifest else NOT_PROVIDED,
+                'platform': platform or record.get('platform', '') or NOT_PROVIDED,
+                'status': record.get('status', '') or NOT_PROVIDED,
+                'company': (record.get('company') or {}).get(lang) or NOT_PROVIDED,
+                'location': (record.get('location') or {}).get(lang) or NOT_PROVIDED,
+            })
+        return entries
+
+    def _master_rows(language='ar'):
+        """The twelve master columns in the frozen order shared with master-export.ts."""
+        return [[entry['name'], entry['link'], entry['reference'], entry['deadline'], entry['country'],
+                 entry['sector'], entry['description'], entry['received'], entry['email'],
+                 entry['suppliers'], entry['quotations'], entry['attachments']]
+                for entry in _master_entries(language)]
 
     @tool()
     def export_excel(language: str = 'ar') -> dict:
@@ -477,10 +490,52 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 'path': str(path), 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest()}
 
     @tool()
-    def export_pdf() -> dict:
-        """No PDF writer is installed in this build."""
+    def export_pdf(language: str = 'ar', rfq_id: str | None = None) -> dict:
+        """Write a shaped, RTL-aware PDF analysis report; returns path, size and SHA-256."""
         require('export_pdf')
-        raise BridgeError(503, 'integration_unavailable: no PDF writer is installed')
+        lang = 'en' if language == 'en' else 'ar'
+        entries = _master_entries(lang)
+        if rfq_id:
+            entries = [entry for entry in entries if entry['id'] == rfq_id]
+            if not entries:
+                raise BridgeError(404, 'Draft not found')
+        with store.tx() as db:
+            emails = dict(db.execute('SELECT state, COUNT(*) FROM emails GROUP BY state').fetchall())
+            quotes_total = db.execute('SELECT COUNT(*) FROM quotations').fetchone()[0]
+        suppliers_total = len(directory.suppliers())
+        email_summary = ', '.join(f'{state}: {total}' for state, total in sorted(emails.items())) or '0'
+        report = {
+            'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+            'stats': [len(_master_entries(lang)), suppliers_total, quotes_total, email_summary],
+            'rfqs': entries,
+            'links': [entry['link'] for entry in entries if entry['link'] != NOT_PROVIDED],
+        }
+        if rfq_id:
+            quotes = directory.quotations(rfq_id)
+            amounts = []
+            for quote in quotes:
+                try:
+                    amounts.append(float(quote['amount']))
+                except (TypeError, ValueError):
+                    continue
+            report['rfq'] = {'suppliers_count': entries[0]['suppliers'],
+                             'quotations_count': entries[0]['quotations'],
+                             'quotations': {'priced': len(amounts),
+                                            'lowest': min(amounts) if amounts else None,
+                                            'highest': max(amounts) if amounts else None}}
+            report['specs'] = [['Name', entries[0]['name']], ['Company', entries[0]['company']],
+                               ['Sector', entries[0]['sector']], ['Country', entries[0]['location']],
+                               ['Platform', entries[0]['platform']], ['RFQ-number', entries[0]['reference']],
+                               ['RFQ last date', entries[0]['deadline']], ['Status', entries[0]['status']]]
+        blob = build_pdf_report(report, lang)
+        if not blob.startswith(b'%PDF'):
+            raise BridgeError(500, 'pdf writer produced no document')
+        folder = store.directory / 'exports'
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = folder / ('RFQ_Analysis_Report_' + rfq_id + '.pdf' if rfq_id else 'RFQ_Analysis_Report.pdf')
+        path.write_bytes(blob)
+        return {'format': 'pdf', 'language': lang, 'rfq_id': rfq_id, 'requests': len(entries),
+                'path': str(path), 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest()}
 
     @tool()
     def download_backup() -> dict:

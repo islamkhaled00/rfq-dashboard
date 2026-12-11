@@ -27,14 +27,14 @@ shipped. Both are corrected here.
 | Owner-controlled Cloudflare Worker (code + schema + tests) | INT | `worker/` | `worker.test.mjs` 4/4 via `node --test`; `wrangler dev` runtime not yet exercised locally |
 | Binary attachments inside ZIP (bytes) | **NI** | — | upload/download/delete still return 503 |
 | Excel 12 columns + hyperlinks + injection guard — **server/MCP writer** | IT | `ai_bridge/spreadsheet.py`, `export_excel` in `server.py` | `test_bridge.py::test_workbook_master_export_is_real` (reopens the real file with openpyxl) and `test_master_workbook_columns_and_injection_guard`; the browser twin `src/features/rfq/master-export.ts` stays IT (`tools/check-v18-export.mjs`, 4/4) |
-| PDF export (server/MCP writer, Arabic shaping) | **NI** | — | MCP `export_pdf` returns 503 |
+| PDF export (server/MCP writer, Arabic shaping) | IT | `ai_bridge/pdf_report.py`, `export_pdf` in `server.py` | `test_verification_pdf_report_is_a_real_document` (pypdf reopens the file, embedded Amiri font, real numbers) + `test_pdf_shaping_is_applied_only_to_arabic` |
 | Engineer integration package zip | **NI** | — | — |
 | Public HTTPS endpoint / ChatGPT workspace authorization | ECB | — | — |
 | Production connectors / SMTP credentials | ECB | — | — |
 
 ## Last verified run
 
-`python -m unittest discover -s ai_bridge -p "test_*.py" -t .` → **35 tests OK**
+`python -m unittest discover -s ai_bridge -p "test_*.py" -t .` → **37 tests OK**
 `./node_modules/.bin/vitest run --config vitest.rfq.config.ts` → **78 passed / 13 files**
 `./node_modules/.bin/tsc -b` → clean
 

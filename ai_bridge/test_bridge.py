@@ -360,7 +360,9 @@ class HTTPTests(unittest.TestCase):
                         workbook = payload(await session.call_tool('export_excel', {}))
                         self.assertTrue(Path(workbook['path']).is_file())
                         self.assertEqual(len(workbook['sha256']), 64)
-                        self.assertTrue((await session.call_tool('export_pdf', {})).is_error)
+                        pdf = payload(await session.call_tool('export_pdf', {}))
+                        self.assertTrue(pdf['path'].endswith('.pdf'))
+                        self.assertEqual(len(pdf['sha256']), 64)
                         self.assertTrue((await session.call_tool('unpublish_rfq', {'id': item['id']})).is_error)
 
                         report = payload(await session.call_tool('generate_report', {}))
@@ -641,6 +643,94 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(str(link.font.underline), 'single')
         self.assertTrue(sheet.cell(row=2, column=7).alignment.wrap_text)
         self.assertEqual(sheet.freeze_panes, 'A2')
+
+
+    def test_verification_pdf_report_is_a_real_document(self):
+        """export_pdf writes a PDF a reader can open: embedded Arabic font, real numbers, no fake links."""
+        import asyncio
+        import hashlib
+        import io
+        import json
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+        from pypdf import PdfReader
+        c = self.client
+        self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
+        token = c.post('/api/ai/clients', json={
+            'name': 'pdf-qa', 'scopes': ['mcp.access', 'rfq.create', 'rfq.read', 'rfq.update', 'data.export'],
+            'platforms': [], 'expires_in_hours': None, 'kind': 'reporting', 'rate_limit': 500,
+        }, headers=self.headers).json()['token']
+        record = {
+            'id': 'QA-PDF-1', 'reference': 'QA-PDF-REF-1',
+            'title': {'ar': 'طلب عروض أسعار لخامات التعبئة', 'en': 'Packaging materials RFQ'},
+            'company': {'ar': 'شركة صنع في مصر', 'en': 'Made in Egypt Co'},
+            'sector': {'ar': 'التعبئة والتغليف', 'en': 'Packaging'},
+            'description': {'ar': 'توريد كراتين\nبمواصفات فنية', 'en': 'Cartons supply\nwith specs'},
+            'location': {'ar': 'مصر', 'en': 'Egypt'},
+            'platform': 'supply', 'status': 'draft', 'expiry': '2027-04-01',
+            'offers': [], 'activity': [],
+        }
+        out = {}
+
+        async def protocol():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+
+                        def payload(result):
+                            return result.structured_content or json.loads(result.content[0].text)
+
+                        created = await session.call_tool('create_rfq', {'record': record})
+                        self.assertFalse(created.is_error, str(created))
+                        supplier = await session.call_tool('add_supplier', {'id': 'QA-PDF-SUP-1', 'name': 'PDF Supplier'})
+                        self.assertFalse(supplier.is_error, str(supplier))
+                        quote = await session.call_tool('add_quotation', {'id': 'QA-PDF-QUOTE-1', 'rfq_id': 'QA-PDF-1',
+                                                                          'supplier_id': 'QA-PDF-SUP-1', 'amount': '4200'})
+                        self.assertFalse(quote.is_error, str(quote))
+                        arabic = await session.call_tool('export_pdf', {'language': 'ar'})
+                        self.assertFalse(arabic.is_error, str(arabic))
+                        out['ar'] = payload(arabic)
+                        english = await session.call_tool('export_pdf', {'language': 'en', 'rfq_id': 'QA-PDF-1'})
+                        self.assertFalse(english.is_error, str(english))
+                        out['en'] = payload(english)
+                        missing = await session.call_tool('export_pdf', {'rfq_id': 'NOT-A-DRAFT'})
+                        self.assertTrue(missing.is_error)
+
+        asyncio.run(protocol())
+
+        arabic_path = Path(out['ar']['path'])
+        english_path = Path(out['en']['path'])
+        for path, info in ((arabic_path, out['ar']), (english_path, out['en'])):
+            self.assertTrue(path.is_file())
+            raw = path.read_bytes()
+            self.assertTrue(raw.startswith(b'%PDF'))
+            self.assertEqual(info['bytes'], len(raw))
+            self.assertEqual(info['sha256'], hashlib.sha256(raw).hexdigest())
+            reader = PdfReader(io.BytesIO(raw))
+            self.assertGreaterEqual(len(reader.pages), 1)
+
+        arabic_text = '\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(arabic_path.read_bytes())).pages)
+        english_text = '\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(english_path.read_bytes())).pages)
+        self.assertIn('QA-PDF-REF-1', arabic_text)   # real stored reference, not a guess
+        self.assertIn('Packaging materials RFQ', english_text)
+        self.assertIn('Egypt', english_text)
+        self.assertIn('No published link exists', english_text)  # never invents a URL
+        self.assertEqual(out['en']['rfq_id'], 'QA-PDF-1')
+        self.assertGreaterEqual(out['ar']['requests'], 1)
+        # the face is embedded, so the file renders without any Arabic system font
+        self.assertIn(b'Amiri', arabic_path.read_bytes())
+
+    def test_pdf_shaping_is_applied_only_to_arabic(self):
+        """Arabic cells are reshaped and reordered; Latin strings pass through unchanged."""
+        from ai_bridge.pdf_report import LABELS, shape_text
+        shaped = shape_text('طلب عروض أسعار', 'ar')
+        self.assertNotEqual(shaped, 'طلب عروض أسعار')
+        self.assertTrue(shaped.strip())
+        self.assertEqual(shape_text('QA-PDF-REF-1', 'ar'), 'QA-PDF-REF-1')
+        self.assertEqual(shape_text('طلب', 'en'), 'طلب')
+        self.assertIn('تقرير', LABELS['ar']['title'])
 
 
 if __name__ == '__main__':

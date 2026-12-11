@@ -1,6 +1,6 @@
 # CHECKPOINT — resume here
 
-Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the Excel
+Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the PDF
 writer). `HEAD` was pushed to `origin/v19` after a full green run.
 **Task 1 (seven admin screens) is DONE and browser-tested** against a live bridge
 (8798) and vite (8788); the assertion count is whatever the alpha.3 rerun prints (older
@@ -20,8 +20,8 @@ Evidence: `test_bridge.py::test_unified_email_tools_are_real` (real MCP session)
 auto-filter, RTL for Arabic, live `directory.counts` numbers and the v18 injection guard.
 Evidence: `test_workbook_master_export_is_real` reopens the produced file;
 `test_master_workbook_columns_and_injection_guard` covers the hyperlink and `safe_cell` cases.
-Backend green: 35/35 unittest, 78/78 vitest, tsc -b clean.
-Next unfinished: PDF writer, binary attachment bytes, engineer package, alpha.3.
+Backend green: 37/37 unittest, 78/78 vitest, tsc -b clean.
+Next unfinished: binary attachment bytes, engineer package, alpha.3.
 `IMPLEMENTATION_STATUS.md` was reconciled with this file and the actual source (it pointed at
 a non-existent `versions/v19-production` and still called the screens/Worker NI).
 
@@ -86,7 +86,7 @@ Known gaps in these screens (not bugs, missing server support):
 - [x] approve_rfq, unpublish_rfq (503), list_sectors, get_attachments,
       upload/download/delete_attachment (503: no byte store), export_json, export_csv,
       export_archive (real ZIP + SHA-256), export_excel (real openpyxl workbook, see below),
-      export_pdf (503: no writer),
+      export_pdf (real shaped PDF, see 3c),
       download_backup (SQLite backup API → ZIP + manifest + SHA-256), generate_report,
       get_dashboard_stats, search_suppliers, get_quotation, get_email_delivery_report,
       sync_all_platforms (real attempt per platform, all report integration_unavailable)
@@ -122,6 +122,21 @@ Known gaps in these screens (not bugs, missing server support):
       path, byte size and SHA-256; the test reopens the file with openpyxl and checks every
       cell, plus `get_rfq_recipients` parity for the counts.
 - Dependency declared in the new `requirements.txt` (openpyxl 3.1.5).
+
+## 3c. Server-side PDF writer — DONE
+- [x] `ai_bridge/pdf_report.py` — reportlab document with the Amiri (SIL OFL) font embedded
+      from `assets/fonts`, so Arabic renders on a machine with no Arabic system font.
+      Every Arabic cell goes through `arabic_reshaper.reshape` + `bidi.get_display`; Latin
+      cells are untouched. RTL mirrors column order and right-aligns text.
+- [x] Sections: dashboard statistics (requests, suppliers, quotations, email states),
+      stored-request table, per-RFQ analysis (counts, priced/lowest/highest quotation),
+      technical specification table from the stored record, publication links.
+- [x] `export_pdf(language, rfq_id=None)` writes `<data-dir>/exports/RFQ_Analysis_Report.pdf`
+      (per-RFQ variant appends the id), returns path/size/SHA-256, and refuses a report whose
+      bytes do not start with `%PDF`. No published URL is ever invented: the links section
+      states plainly that publishing is unavailable.
+- [x] Test reopens the file with pypdf, counts pages, checks the embedded font name and the
+      real stored reference, and asserts the Arabic shaping only touches Arabic strings.
 
 ## 4. Binary attachment export
 - IndexedDB reader in the browser export path (blobs → ZIP with relative paths + SHA-256)
