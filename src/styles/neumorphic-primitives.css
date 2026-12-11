@@ -83,7 +83,7 @@ select:focus-visible {
 [data-slot='button'][data-variant='primary'] {
   /* solid, not the gradient: white on #e0301a is 4.56:1, the gradient's light end fails AA */
   background: var(--nm-hot-solid);
-  color: #fff;
+  color: var(--nm-on-hot);
   border-color: transparent;
   box-shadow: 0 8px 18px rgba(224, 48, 26, 0.22);
 }

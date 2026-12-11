@@ -38,6 +38,7 @@
      token below (5.38:1 on the surface). */
   --nm-hot-solid: #e0301a;
   --nm-hot-ink: #a8281a;
+  --nm-on-hot: #ffffff; /* white on #e0301a = 4.56:1 */
   --nm-gap: 22px;
 
   /* radii from the reference: xl 46 / lg 30 / md 20 */
@@ -114,6 +115,7 @@
   --nm-lo-3: rgba(0, 0, 0, 0.45);
   --nm-hot-solid: #ff6a3d;
   --nm-hot-ink: #ffab97;
+  --nm-on-hot: #1a1210; /* dark ink on #ff6a3d = 6.49:1; white would be 2.85:1 */
 
   --nm-raise: 9px 9px 20px var(--nm-lo), -9px -9px 20px var(--nm-hi);
   --nm-inset: inset 6px 6px 12px var(--nm-lo), inset -6px -6px 12px var(--nm-hi);

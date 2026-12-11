@@ -1,0 +1,708 @@
+/* ==========================================================================
+   RFQ Desk — neumorphic skin for the zip-built editor + document preview
+   --------------------------------------------------------------------------
+   Linked by tools/build-embedded-editor.py as the LAST stylesheet of
+   public/rfq-module/{editor,preview}.html. Styles only: no markup, class name
+   or behaviour change.
+
+   Tokens mirror src/styles/neumorphic.css so the embedded module and the React
+   shell read as one product:
+     - one surface colour (#e1e1e1 / #2c3230), depth from two opposing shadows
+       (--nm-raise / --nm-inset) — never a 1px border as the only boundary;
+     - radii 46/30/20/12, IBM Plex Sans Arabic;
+     - exactly one hot accent (#e0301a / gradient #ff6a3d->#e0301a);
+     - focus-visible 2px ring at 4px offset, reduced-motion support;
+     - muted text stays AA: #5f5f5f light (4.88:1) / #9aa39e dark (5.05:1).
+
+   The bundle paints its own light/dark palettes (inline <style> in the HTML,
+   assets/theme.css, tailwind --color-* tokens). Those are replaced below.
+   `!important` appears only where generated CSS hard-codes a value with a
+   specificity a plain class rule cannot beat (theme.css dark overrides,
+   inline style attributes).
+   ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;700&display=swap');
+
+/* ---------------------------------------------------------------- tokens */
+html[data-stitch-screen] {
+  color-scheme: light;
+
+  --nm-bg: #e1e1e1;
+  --nm-surface: #e1e1e1;
+  --nm-page: #e1e1e1;          /* page behind the shell = surface (light) */
+  --nm-soft: #d4d4d4;
+  --nm-ink: #141414;
+  --nm-ink-2: #3f3f3f;         /* secondary text, 9.4:1 on --nm-bg */
+  --nm-muted: #5f5f5f;         /* 4.88:1 on --nm-bg */
+  --nm-line: #bdbdbd;          /* decorative hairline only */
+  --nm-edge: #7d7d7d;          /* form boundary, 3.15:1 (1.4.11) */
+  --nm-hi: rgba(255, 255, 255, 0.76);
+  --nm-lo: rgba(158, 158, 158, 0.44);
+  --nm-lo-1: rgba(158, 158, 158, 0.3);
+  --nm-lo-2: rgba(158, 158, 158, 0.4);
+  --nm-lo-3: rgba(158, 158, 158, 0.34);
+
+  --nm-hot: linear-gradient(135deg, #ff6a3d, #e0301a);
+  --nm-hot-solid: #e0301a;
+  --nm-hot-ink: #b3261e;       /* accent used as *text* on the surface: 5.0:1 */
+  --nm-on-hot: #fff;           /* white on #e0301a: 4.56:1 */
+
+  --nm-r-xl: 46px;
+  --nm-r-lg: 30px;
+  --nm-r-md: 20px;
+  --nm-r-sm: 12px;
+
+  --nm-raise: 1px 1px 2px var(--nm-lo-1), 5px 5px 10px var(--nm-lo-2), 13px 13px 28px var(--nm-lo-3),
+    -1px -1px 1px var(--nm-hi), -8px -8px 18px var(--nm-hi);
+  --nm-inset: inset 2px 2px 3px var(--nm-lo-2), inset 6px 6px 14px var(--nm-lo-3),
+    inset -6px -6px 14px var(--nm-hi);
+  --nm-flat: 3px 3px 8px var(--nm-lo-2), -3px -3px 8px var(--nm-hi);
+  --nm-raise-sm: 5px 5px 11px var(--nm-lo-2), -5px -5px 11px var(--nm-hi);
+  --nm-raise-lg: 18px 18px 40px var(--nm-lo-3), -14px -14px 34px var(--nm-hi);
+  --nm-inset-sm: inset 3px 3px 7px var(--nm-lo-2), inset -3px -3px 7px var(--nm-hi);
+  --nm-hot-shadow: 0 10px 22px rgba(224, 48, 26, 0.28);
+
+  --nm-font: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+
+  /* --- legacy token names the bundle's own stylesheets read --- */
+  --font-sans: var(--nm-font);
+  --font-mono: ui-monospace, 'JetBrains Mono', monospace;
+  --color-brand-primary: var(--nm-hot-ink);
+  --color-brand-hover: var(--nm-hot-solid);
+  --color-brand-subtle: var(--nm-soft);
+  --color-brand-border: var(--nm-line);
+  --border-focus: var(--nm-hot-solid);
+  --bg-canvas: var(--nm-page);
+  --bg-surface: var(--nm-surface);
+  --bg-subtle: var(--nm-soft);
+  --bg-muted: #c6c6c6;
+  --text-main: var(--nm-ink);
+  --text-secondary: var(--nm-ink-2);
+  --text-muted: var(--nm-muted);
+  --border-soft: var(--nm-line);
+  --border-medium: var(--nm-edge);
+  --color-brand: var(--nm-hot-ink);
+  --color-brand-50: var(--nm-soft);
+  --color-brand-100: var(--nm-line);
+
+  /* --- tailwind v4 tokens (preview.html is a utility-class document) --- */
+  --color-white: var(--nm-surface);
+  --color-slate-50: var(--nm-surface);
+  --color-slate-100: var(--nm-soft);
+  --color-slate-200: var(--nm-line);
+  --color-slate-300: #ababab;
+  --color-slate-400: var(--nm-muted);
+  --color-slate-500: var(--nm-muted);
+  --color-slate-600: var(--nm-ink-2);
+  --color-slate-700: #2f2f2f;
+  --color-slate-800: #1f1f1f;
+  --color-slate-900: var(--nm-ink);
+  --color-brand: var(--nm-hot-ink);
+  --color-brand-50: var(--nm-soft);
+  --color-brand-100: var(--nm-line);
+  --color-brand-600: var(--nm-hot-solid);
+  --radius-md: var(--nm-r-sm);
+  --radius-lg: var(--nm-r-md);
+  --radius-xl: var(--nm-r-lg);
+}
+
+html[data-stitch-screen][data-theme='dark'] {
+  color-scheme: dark;
+
+  --nm-bg: #2c3230;
+  --nm-surface: #2c3230;
+  --nm-page: #2c3230;          /* full-page documents sit on the same surface */
+  --nm-soft: #262b29;
+  --nm-ink: #f4f5f5;
+  --nm-ink-2: #ccd1ce;
+  --nm-muted: #9aa39e;         /* 5.05:1 on --nm-bg */
+  --nm-line: #4a504d;
+  --nm-edge: rgba(255, 255, 255, 0.4); /* 3.45:1 form boundary */
+  --nm-hi: rgba(185, 232, 204, 0.06);
+  --nm-lo: rgba(0, 0, 0, 0.4);
+  --nm-lo-1: rgba(0, 0, 0, 0.32);
+  --nm-lo-2: rgba(0, 0, 0, 0.4);
+  --nm-lo-3: rgba(0, 0, 0, 0.45);
+
+  --nm-hot-solid: #ff6a3d;
+  --nm-on-hot: #1a1210;        /* dark ink on #ff6a3d: 6.49:1, white is 2.85:1 */
+  --nm-hot-ink: #ff6a3d;       /* 4.6:1 on the dark surface */
+  --nm-hot-shadow: 0 10px 24px rgba(255, 106, 61, 0.26);
+
+  --nm-raise: 9px 9px 20px var(--nm-lo), -9px -9px 20px var(--nm-hi);
+  --nm-inset: inset 6px 6px 12px var(--nm-lo), inset -6px -6px 12px var(--nm-hi);
+  --nm-flat: 4px 4px 10px var(--nm-lo), -4px -4px 10px var(--nm-hi);
+  --nm-raise-sm: 5px 5px 11px var(--nm-lo), -5px -5px 11px var(--nm-hi);
+  --nm-raise-lg: 16px 16px 34px var(--nm-lo), -12px -12px 30px var(--nm-hi);
+  --nm-inset-sm: inset 3px 3px 7px var(--nm-lo), inset -3px -3px 7px var(--nm-hi);
+
+  --bg-muted: #333937;
+  --color-slate-300: #5d655f;
+  --color-slate-700: #d3d8d5;
+  --color-slate-800: #e6e9e7;
+}
+
+/* ------------------------------------------------------- shared baseline */
+html[data-stitch-screen] body {
+  background-color: var(--nm-page) !important;
+  color: var(--nm-ink);
+  font-family: var(--nm-font) !important;
+}
+
+html[data-stitch-screen] :focus-visible {
+  outline: 2px solid var(--nm-hot-solid);
+  outline-offset: 4px;
+  border-radius: var(--nm-r-sm);
+}
+
+html[data-stitch-screen] ::selection {
+  background: var(--nm-hot-solid);
+  color: #fff;
+}
+
+html[data-stitch-screen] .rfq-prototype-notice {
+  background: var(--nm-soft) !important;
+  color: var(--nm-muted) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 5px 12px !important;
+  font-family: var(--nm-font) !important;
+  letter-spacing: 0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-stitch-screen] *,
+  html[data-stitch-screen] *::before,
+  html[data-stitch-screen] *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================================
+   EDITOR  (editor.html — html[data-stitch-screen=editor])
+   ========================================================================== */
+
+/* top bar: raised; the divider is the shadow, not a border */
+html[data-stitch-screen=editor] .topbar {
+  background: var(--nm-surface);
+  border-bottom-color: transparent;
+  box-shadow: var(--nm-raise-sm);
+}
+html[data-stitch-screen=editor] .brand strong { color: var(--nm-ink); }
+html[data-stitch-screen=editor] .brand small { color: var(--nm-muted); }
+html[data-stitch-screen=editor] .brand-logo-wrap {
+  background: var(--nm-surface);
+  border-color: transparent;
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-flat);
+}
+
+html[data-stitch-screen=editor] .intro h1 { color: var(--nm-ink); font-weight: 700; }
+html[data-stitch-screen=editor] .intro p { color: var(--nm-ink-2); }
+
+/* chips / labels read as small recessed tokens */
+html[data-stitch-screen=editor] .local-label {
+  background: var(--nm-soft);
+  color: var(--nm-ink-2);
+  border-color: transparent;
+  border-radius: 999px;
+  box-shadow: var(--nm-inset-sm);
+}
+html[data-stitch-screen=editor] .section-head {
+  background: transparent;
+  border-bottom-color: var(--nm-line);
+}
+html[data-stitch-screen=editor] .section-head h2 { color: var(--nm-ink); font-weight: 700; }
+html[data-stitch-screen=editor] .section-head span {
+  background: var(--nm-soft);
+  color: var(--nm-ink-2);
+  border-color: transparent;
+  border-radius: var(--nm-r-sm);
+  box-shadow: var(--nm-inset-sm);
+  font-family: var(--font-mono);
+}
+
+/* cards: raised */
+html[data-stitch-screen=editor] .paper {
+  background: var(--nm-surface);
+  border-color: transparent;
+  border-radius: var(--nm-r-lg);
+  box-shadow: var(--nm-raise);
+}
+html[data-stitch-screen=editor] .paper:hover { border-color: transparent; }
+html[data-stitch-screen=editor] .title-area { border-bottom-color: var(--nm-line); }
+
+/* every pressable control: raised */
+html[data-stitch-screen=editor] :is(.toolbar button, #rfq-extended-toolbar button,
+  #rfq-extra-buttons button, #language-toggle, #theme-toggle, .action-pair button,
+  #close-preview, .theme-panel button) {
+  background-color: var(--nm-surface) !important;
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-sm);
+  color: var(--nm-ink-2) !important;
+  box-shadow: var(--nm-flat);
+}
+html[data-stitch-screen=editor] :is(.toolbar button, #rfq-extended-toolbar button,
+  #rfq-extra-buttons button, #language-toggle, #theme-toggle, .action-pair button,
+  #close-preview, .theme-panel button):hover {
+  background-color: var(--nm-surface) !important;
+  color: var(--nm-ink) !important;
+  border-color: transparent;
+  box-shadow: var(--nm-raise-sm);
+}
+html[data-stitch-screen=editor] :is(.toolbar button, .action-pair button, #close-preview):active,
+html[data-stitch-screen=editor] .theme-panel button[aria-pressed='true'] {
+  box-shadow: var(--nm-inset-sm);
+}
+
+/* the toolbar plate */
+html[data-stitch-screen=editor] .toolbar {
+  background: var(--nm-surface);
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-raise-sm);
+  padding: 8px;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+html[data-stitch-screen=editor] .toolbar #rfq-extended-toolbar {
+  border-top-color: var(--nm-line);
+  gap: 6px;
+}
+html[data-stitch-screen=editor] :is(#rfq-extended-toolbar, #rfq-extra-buttons) :is(button, select) {
+  background: var(--nm-surface) !important;
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-sm);
+  color: var(--nm-ink-2) !important;
+  box-shadow: var(--nm-flat);
+}
+html[data-stitch-screen=editor] :is(#rfq-extended-toolbar, #rfq-extra-buttons) :is(button, select):hover {
+  color: var(--nm-ink) !important;
+  box-shadow: var(--nm-raise-sm);
+}
+html[data-stitch-screen=editor] :is(#rfq-extended-toolbar, #rfq-extra-buttons) :is(button, select):active {
+  box-shadow: var(--nm-inset-sm);
+}
+html[data-stitch-screen=editor] #rfq-extended-toolbar .rfq-menu-panel {
+  background: var(--nm-surface);
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-raise);
+}
+
+/* segmented mode switch: recessed track, raised current segment */
+html[data-stitch-screen=editor] .mode {
+  background: var(--nm-surface);
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-sm);
+  box-shadow: var(--nm-inset-sm);
+  padding: 4px;
+}
+html[data-stitch-screen=editor] .mode button {
+  background: transparent;
+  border-radius: var(--nm-r-sm);
+  color: var(--nm-muted);
+  box-shadow: none;
+}
+html[data-stitch-screen=editor] .mode button[aria-pressed='true'] {
+  background: var(--nm-surface) !important;
+  color: var(--nm-ink) !important;
+  box-shadow: var(--nm-flat);
+}
+
+/* fields: recessed */
+html[data-stitch-screen=editor] :is(
+  input:not([type='checkbox']):not([type='file']):not([type='hidden']),
+  select,
+  textarea
+) {
+  background: var(--nm-surface) !important;
+  border: 1px solid var(--nm-edge);
+  border-radius: var(--nm-r-md);
+  color: var(--nm-ink) !important;
+  box-shadow: var(--nm-inset-sm);
+}
+html[data-stitch-screen=editor] :is(
+  input:not([type='checkbox']):not([type='file']):not([type='hidden']),
+  select,
+  textarea,
+  #editor
+):focus {
+  border-color: var(--nm-hot-solid);
+  box-shadow: var(--nm-inset-sm);
+  outline: none;
+}
+html[data-stitch-screen=editor] :is(input, textarea)::placeholder { color: var(--nm-muted); }
+
+/* the document well: recessed */
+html[data-stitch-screen=editor] #editor,
+html[data-stitch-screen=editor] #source {
+  background: var(--nm-surface);
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-inset);
+  color: var(--nm-ink);
+}
+html[data-stitch-screen=editor] #editor:focus {
+  border-color: transparent;
+  box-shadow: var(--nm-inset);
+}
+html[data-stitch-screen=editor] #editor:empty::before { color: var(--nm-muted); }
+
+/* attachments: raised drop zones */
+html[data-stitch-screen=editor] .file {
+  background: var(--nm-surface);
+  border: 1px dashed var(--nm-line);
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-flat);
+}
+html[data-stitch-screen=editor] .file:hover {
+  background: var(--nm-surface);
+  border-color: var(--nm-hot-solid);
+  box-shadow: var(--nm-raise-sm);
+}
+html[data-stitch-screen=editor] .file label { color: var(--nm-ink-2); }
+html[data-stitch-screen=editor] .file input[type='file'] { color: var(--nm-muted); }
+html[data-stitch-screen=editor] .file input[type='file']::file-selector-button {
+  background: var(--nm-surface);
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-sm);
+  color: var(--nm-ink-2);
+  box-shadow: var(--nm-flat);
+  cursor: pointer;
+}
+html[data-stitch-screen=editor] .file input[type='file']::file-selector-button:hover {
+  color: var(--nm-ink);
+  box-shadow: var(--nm-raise-sm);
+}
+
+/* primary action: the single hot accent */
+html[data-stitch-screen=editor] button.primary {
+  /* solid accent: white on the gradient's light end (#ff6a3d) is 3.5:1, #e0301a is 4.56:1 */
+  background: var(--nm-hot-solid) !important;
+  color: var(--nm-on-hot) !important;
+  border: 0;
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-hot-shadow);
+  font-weight: 700;
+}
+html[data-stitch-screen=editor] button.primary:hover {
+  background: var(--nm-hot-solid) !important;
+  box-shadow: var(--nm-hot-shadow), 0 14px 30px rgba(224, 48, 26, 0.24);
+  transform: translateY(-1px);
+  filter: brightness(0.94);
+}
+html[data-stitch-screen=editor] button.primary:active { transform: translateY(1px); filter: none; }
+
+html[data-stitch-screen=editor] button.quiet { color: var(--nm-hot-ink); }
+html[data-stitch-screen=editor] button.quiet:hover { color: var(--nm-hot-solid); }
+html[data-stitch-screen=editor] .sectors input[type='checkbox'] { accent-color: var(--nm-hot-solid); }
+html[data-stitch-screen=editor] .sectors label { color: var(--nm-ink-2); }
+html[data-stitch-screen=editor] details summary { color: var(--nm-hot-ink); }
+html[data-stitch-screen=editor] label { color: var(--nm-ink-2); }
+html[data-stitch-screen=editor] .required { color: var(--nm-hot-ink); }
+html[data-stitch-screen=editor] .hint,
+html[data-stitch-screen=editor] small { color: var(--nm-muted); }
+html[data-stitch-screen=editor] #startup-message { color: var(--nm-muted); }
+
+/* scratch-history rows keep their inline styles; lift them off the hairline */
+html[data-stitch-screen=editor] #records li {
+  border-color: transparent !important;
+  background: var(--nm-surface) !important;
+  box-shadow: var(--nm-flat);
+  border-radius: var(--nm-r-sm) !important;
+}
+
+/* preview dialog */
+html[data-stitch-screen=editor] dialog {
+  background: var(--nm-surface);
+  border-radius: var(--nm-r-lg);
+  box-shadow: var(--nm-raise-lg);
+}
+html[data-stitch-screen=editor] .dialog-head { border-bottom-color: var(--nm-line); }
+html[data-stitch-screen=editor] dialog::backdrop { background: rgba(20, 20, 20, 0.55); }
+html[data-stitch-screen=editor] #request-frame {
+  background: var(--nm-surface) !important;
+  border-radius: var(--nm-r-md);
+}
+
+/* fullscreen editor + tool dialogs (advanced tools) */
+html[data-stitch-screen=editor] #rfq-editor-area[data-expanded='true'] {
+  background: var(--nm-page);
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-lg);
+  box-shadow: 0 0 0 100vmax rgba(20, 20, 20, 0.55), var(--nm-raise-lg);
+}
+html[data-stitch-screen=editor] .rfq-tools-dialog {
+  background: var(--nm-surface);
+  color: var(--nm-ink);
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-lg);
+  box-shadow: var(--nm-raise-lg);
+}
+html[data-stitch-screen=editor] .rfq-tools-dialog :is(input, select) {
+  background: var(--nm-surface) !important;
+  border: 1px solid var(--nm-edge);
+  border-radius: var(--nm-r-sm);
+  color: var(--nm-ink) !important;
+  box-shadow: var(--nm-inset-sm);
+}
+html[data-stitch-screen=editor] .rfq-dialog-actions button {
+  background: var(--nm-surface);
+  border: 1px solid transparent;
+  border-radius: var(--nm-r-sm);
+  color: var(--nm-ink-2);
+  box-shadow: var(--nm-flat);
+}
+html[data-stitch-screen=editor] .rfq-dialog-actions #rfq-dialog-apply {
+  background: var(--nm-hot);
+  color: #fff;
+  box-shadow: var(--nm-hot-shadow);
+}
+
+/* rich content: technical tables and inline images inside the well */
+html[data-stitch-screen] :is(#editor, .prose, .request-rich) :is(th, td) {
+  border-color: var(--nm-line);
+  padding: 7px 9px;
+}
+html[data-stitch-screen] :is(#editor, .prose, .request-rich) th {
+  background: var(--nm-soft);
+  color: var(--nm-ink);
+  font-weight: 700;
+}
+html[data-stitch-screen] :is(#editor, .prose, .request-rich) :is(table, img, pre, code) {
+  border-radius: var(--nm-r-sm);
+}
+/* a technical table is its own raised surface */
+html[data-stitch-screen] :is(#editor, .prose, .request-rich) table {
+  background: var(--nm-surface);
+  box-shadow: var(--nm-flat);
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+}
+html[data-stitch-screen] :is(#editor, .prose, .request-rich) img {
+  box-shadow: var(--nm-flat);
+  background: var(--nm-surface);
+}
+html[data-stitch-screen] :is(#editor, .prose, .request-rich) :is(pre, code) {
+  background: var(--nm-soft);
+  color: var(--nm-ink);
+}
+html[data-stitch-screen] :is(#editor, .prose, .request-rich) hr { border-top-color: var(--nm-line); }
+
+/* dark re-assertion: assets/theme.css paints these controls with a hard-coded
+   #202020 at a specificity higher than the light rules above. */
+html[data-stitch-screen=editor][data-theme='dark'] :is(
+  .toolbar button, #language-toggle, #theme-toggle, .action-pair button,
+  .mode button[aria-pressed='true'], #close-preview, .theme-panel button,
+  #rfq-extended-toolbar button
+) {
+  background-color: var(--nm-surface) !important;
+  color: var(--nm-ink-2) !important;
+  border-color: transparent;
+}
+html[data-stitch-screen=editor][data-theme='dark'] :is(
+  input:not([type='checkbox']):not([type='file']):not([type='hidden']),
+  select, textarea
+) {
+  background-color: var(--nm-surface) !important;
+  color: var(--nm-ink) !important;
+  border-color: var(--nm-edge);
+}
+html[data-stitch-screen=editor][data-theme='dark'] :is(input, textarea)::placeholder {
+  color: var(--nm-muted);
+}
+html[data-stitch-screen=editor][data-theme='dark'] .primary {
+  background: var(--nm-hot-solid) !important;
+  color: var(--nm-on-hot) !important;
+}
+
+/* ==========================================================================
+   PREVIEW  (preview.html — html[data-stitch-screen=supplier])
+   The page is a tailwind utility document, so the neutral utilities are folded
+   onto the single surface here; `!important` defends against theme.css dark
+   rules such as `[data-theme=dark] :is(.bg-white,.bg-slate-50){...}`.
+   ========================================================================== */
+
+html[data-stitch-screen=supplier] :is(.bg-white, .bg-slate-50) {
+  background-color: var(--nm-surface) !important;
+}
+html[data-stitch-screen=supplier] .bg-slate-100 { background-color: var(--nm-soft) !important; }
+html[data-stitch-screen=supplier] :is(.text-slate-900, .text-slate-800) { color: var(--nm-ink) !important; }
+html[data-stitch-screen=supplier] :is(.text-slate-700, .text-slate-600, .text-slate-500, .text-slate-400) {
+  color: var(--nm-muted) !important;
+}
+html[data-stitch-screen=supplier] .text-brand { color: var(--nm-hot-ink) !important; }
+html[data-stitch-screen=supplier] .bg-brand { background: var(--nm-hot) !important; color: #fff !important; }
+html[data-stitch-screen=supplier] .bg-brand-50 { background: var(--nm-soft) !important; }
+
+/* top bar: raised */
+html[data-stitch-screen=supplier] header.no-print {
+  background: var(--nm-surface) !important;
+  border-bottom-color: transparent !important;
+  box-shadow: var(--nm-raise-sm);
+}
+html[data-stitch-screen=supplier] header.no-print :is(a, button) {
+  background: var(--nm-surface) !important;
+  border-color: transparent !important;
+  border-radius: var(--nm-r-sm);
+  box-shadow: var(--nm-flat);
+  color: var(--nm-ink-2) !important;
+}
+html[data-stitch-screen=supplier] header.no-print :is(a, button):hover {
+  box-shadow: var(--nm-raise-sm);
+  color: var(--nm-ink) !important;
+}
+html[data-stitch-screen=supplier] header.no-print :is(a.bg-brand, a[href='#submit-bid']) {
+  background: var(--nm-hot) !important;
+  color: #fff !important;
+  box-shadow: var(--nm-hot-shadow);
+}
+html[data-stitch-screen=supplier] #themeDropdown {
+  background: var(--nm-surface) !important;
+  border-color: transparent !important;
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-raise);
+}
+html[data-stitch-screen=supplier] #themeDropdown button {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: var(--nm-r-sm);
+}
+html[data-stitch-screen=supplier] #themeDropdown button:hover { box-shadow: var(--nm-inset-sm) !important; }
+
+/* cards: raised */
+html[data-stitch-screen=supplier] main > section,
+html[data-stitch-screen=supplier] main article,
+html[data-stitch-screen=supplier] main aside > div {
+  background: var(--nm-surface) !important;
+  border-color: transparent !important;
+  border-radius: var(--nm-r-lg) !important;
+  box-shadow: var(--nm-raise);
+}
+html[data-stitch-screen=supplier] main article > div:first-child,
+html[data-stitch-screen=supplier] main aside > div > div:first-child {
+  border-bottom-color: var(--nm-line) !important;
+}
+
+/* status / sector / deadline chips: flat, no border-only boundary */
+html[data-stitch-screen=supplier] :is(.bg-emerald-50, .bg-rose-50) {
+  border-color: transparent !important;
+  border-radius: var(--nm-r-sm) !important;
+  box-shadow: var(--nm-inset-sm);
+}
+html[data-stitch-screen=supplier] .bg-amber-50\/70 {
+  background: var(--nm-soft) !important;
+  border-color: transparent !important;
+  border-radius: var(--nm-r-md) !important;
+  box-shadow: var(--nm-inset-sm);
+  color: var(--nm-ink-2) !important;
+}
+html[data-stitch-screen=supplier] :is(.text-amber-950, .text-amber-900, .text-amber-800) {
+  color: var(--nm-ink-2) !important;
+}
+
+/* technical specification table/panel: its own raised surface, so a nested data
+   block is legible without a 1px outline. Scoped by tag + font-mono so it cannot
+   capture the bg-slate-50 buttons or drop zones. */
+html[data-stitch-screen=supplier] main article div.bg-slate-50.font-mono {
+  background: var(--nm-surface) !important;
+  border-color: transparent !important;
+  border-radius: var(--nm-r-md) !important;
+  box-shadow: var(--nm-flat);
+}
+
+/* attachment rows: raised */
+html[data-stitch-screen=supplier] main aside a.rounded-lg {
+  background: var(--nm-surface) !important;
+  border-color: transparent !important;
+  border-radius: var(--nm-r-md) !important;
+  box-shadow: var(--nm-flat);
+}
+html[data-stitch-screen=supplier] main aside a.rounded-lg:hover { box-shadow: var(--nm-raise-sm); }
+html[data-stitch-screen=supplier] main aside a.rounded-lg:hover :is(div, span) { color: var(--nm-hot-ink) !important; }
+
+/* generic buttons / links that carried a 1px outline */
+html[data-stitch-screen=supplier] main :is(a, button).rounded-lg {
+  border-color: transparent !important;
+  box-shadow: var(--nm-flat);
+}
+html[data-stitch-screen=supplier] main :is(a, button).rounded-lg:hover { box-shadow: var(--nm-raise-sm); }
+html[data-stitch-screen=supplier] main a.bg-brand,
+html[data-stitch-screen=supplier] main button.bg-brand {
+  background: var(--nm-hot) !important;
+  color: #fff !important;
+  border-radius: var(--nm-r-md) !important;
+  box-shadow: var(--nm-hot-shadow) !important;
+}
+html[data-stitch-screen=supplier] main :is(a, button).bg-slate-50 {
+  background: var(--nm-surface) !important;
+  box-shadow: var(--nm-flat);
+}
+
+/* forms: recessed */
+html[data-stitch-screen=supplier] :is(input, select, textarea) {
+  background: var(--nm-surface) !important;
+  border: 1px solid var(--nm-edge) !important;
+  border-radius: var(--nm-r-md) !important;
+  color: var(--nm-ink) !important;
+  box-shadow: var(--nm-inset-sm);
+  min-height: 40px;
+}
+html[data-stitch-screen=supplier] textarea { min-height: 110px; padding: 0.6rem 0.8rem !important; }
+html[data-stitch-screen=supplier] :is(input, textarea)::placeholder { color: var(--nm-muted) !important; }
+html[data-stitch-screen=supplier] form label { color: var(--nm-ink-2) !important; }
+
+/* upload drop zone */
+html[data-stitch-screen=supplier] .border-dashed {
+  border: 1px dashed var(--nm-line) !important;
+  border-radius: var(--nm-r-md) !important;
+  background: var(--nm-surface) !important;
+  box-shadow: var(--nm-flat);
+}
+
+/* rendered document body */
+html[data-stitch-screen=supplier] .request-rich :is(th, td) { border-color: var(--nm-line); }
+html[data-stitch-screen=supplier] .request-rich img {
+  border-radius: var(--nm-r-sm);
+  box-shadow: var(--nm-flat);
+}
+
+/* ------------------------------------------------------------------ print */
+@media print {
+  html[data-stitch-screen] body,
+  html[data-stitch-screen=supplier] :is(.bg-white, .bg-slate-50) {
+    background: #fff !important;
+    color: #141414 !important;
+    box-shadow: none !important;
+  }
+  html[data-stitch-screen=supplier] .no-print { display: none !important; }
+  html[data-stitch-screen=supplier] main > section,
+  html[data-stitch-screen=supplier] main article,
+  html[data-stitch-screen=supplier] main aside > div {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+}
+
+/* preview primary actions: same solid accent, never the gradient under white text */
+html[data-stitch-screen=supplier] .primary,
+html[data-stitch-screen=supplier] .bg-brand,
+html[data-stitch-screen=supplier][data-theme='dark'] .primary,
+html[data-stitch-screen=supplier][data-theme='dark'] .bg-brand {
+  background: var(--nm-hot-solid) !important;
+  background-image: none !important;
+  color: var(--nm-on-hot) !important;
+  border: 0 !important;
+  border-radius: var(--nm-r-md) !important;
+  box-shadow: var(--nm-hot-shadow) !important;
+}
+html[data-stitch-screen=supplier] .primary:hover,
+html[data-stitch-screen=supplier] .bg-brand:hover {
+  filter: brightness(0.94);
+}
+/* the preview paints .bg-brand with var(--nm-hot); a gradient under white text cannot meet AA,
+   so the shared accent resolves to its solid value on this surface */
+html[data-stitch-screen] { --nm-hot: var(--nm-hot-solid); }

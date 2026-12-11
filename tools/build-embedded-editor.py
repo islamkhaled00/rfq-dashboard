@@ -33,7 +33,7 @@ with zipfile.ZipFile(SOURCE) as z:
         text=re.sub(r'<script>\s*tailwind.config\s*=.*?</script>','',text,flags=re.S)
         notice='<div class="rfq-prototype-notice" style="padding:8px 16px;background:#fff7df;color:#684b00;font:12px Tahoma,Arial;text-align:center">نموذج محلي ببيانات تجريبية — لا نشر أو إرسال إلى المنصات</div>'
         text=re.sub(r'(<body[^>]*>)',lambda m:m[1]+notice,text,count=1)
-        text=text.replace('</head>','<link rel="stylesheet" href="assets/unified.css"><link rel="stylesheet" href="assets/editor-tools.css"><style>body{font-family:Tahoma,Arial,sans-serif!important}button,input,select,textarea{font:inherit}#request-frame{background:white}</style><script src="assets/host-theme.js" defer></script></head>')
+        text=text.replace('</head>','<link rel="stylesheet" href="assets/unified.css"><link rel="stylesheet" href="assets/editor-tools.css"><style>body{font-family:"IBM Plex Sans Arabic",system-ui,-apple-system,sans-serif!important}button,input,select,textarea{font:inherit}#request-frame{background:white}</style><script src="assets/host-theme.js" defer></script><link rel="stylesheet" href="assets/neumorphic.css"></head>')
         text=text.replace('</head>','<script type="module" src="assets/workspace-context.js"></script></head>')
         p.write_text(text,encoding='utf8')
     editor=OUT/'assets/editor.js'; text=editor.read_text(encoding='utf8')
@@ -76,7 +76,7 @@ with zipfile.ZipFile(SOURCE) as z:
     assert text.count(hero_status)==1, 'Preview hero status hook changed'
     text=text.replace(hero_status,"const label=workflowLabel(); if(workflowInfoValue)workflowInfoValue.textContent=label;")
     request_page.write_text(text,encoding='utf8')
-    for name in ['storage.js','host-theme.js','unified.css']:
+    for name in ['storage.js','host-theme.js','unified.css','neumorphic.css']:
         shutil.copyfile(ROOT/'tools'/('embed-'+name),OUT/'assets'/name)
 shutil.copyfile(ROOT/'tools/editor-safe-markup.js', OUT/'assets/safe-markup.js')
 shutil.copyfile(ROOT/'tools/editor-tools.css', OUT/'assets/editor-tools.css')

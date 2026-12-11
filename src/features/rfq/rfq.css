@@ -457,7 +457,7 @@
 .rfq-primary {
   /* solid accent: white on the gradient's light end was 3.77:1 */
   background: var(--nm-hot-solid) !important;
-  color: #fff !important;
+  color: var(--nm-on-hot) !important;
   box-shadow: 0 10px 22px rgba(224, 48, 26, 0.22);
 }
 .rfq-primary:hover {

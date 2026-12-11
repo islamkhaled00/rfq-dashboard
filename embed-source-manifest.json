@@ -2,14 +2,15 @@
   "source_sha256": "829720a679a0a0d7da5fcfd718cf62e9a767f8ce5e1eef68405192ae635b92c9",
   "adaptation": "Original supplied HTML and rendering code. Local prototype storage, offline utility CSS, no reference server. Guest/member are labeled fixture projections only.",
   "files": {
-    "editor.html": "21cf6864c472c09a8e79805a699950148f888edcd1e5edaa72ad870a0c9391b7",
+    "editor.html": "19d12d1b8e0983b0bb1c94a02699d4a5cd17517c68fee95b247f36a344800c6c",
     "INTEGRATION.md": "594a9820ff225d1debbc39d359d0b793bc239ccfd80c2c3e39a46cba9439c3d9",
-    "preview.html": "8751b7848fd79f780a0dc33f48ca461053d4fb9b992c2033d6ab37ede7c49d87",
+    "preview.html": "25bb2702e7d28dc2520f33979601b2b3384e2341e4c49b92b31727283260e25f",
     "assets/api-storage.js": "f961ed7497514e751612f60d41a000be3d7df9ac682b10060953a2b37eede6b9",
     "assets/editor-tools.css": "6b79f79bffb1dc13d7577c2a2cd4cbf05565e5b69513c989d43b58af4eb800c0",
     "assets/editor.js": "8f796a88dd59d417624d892b5cb0186ff994021e29397da395ae851a5120bc1b",
     "assets/host-theme.js": "4a77cf9233c59689af6d8fb212aec36d4a5205e9e7c899cd067597ec9e9d568e",
     "assets/language.js": "8d00a32f11da1042409250421eb7b7b596be1c97e1b6c3971a4c37598083f7bc",
+    "assets/neumorphic.css": "06f1cb164885d55aa5ef4f3dfa82f9f7926b1c3e5c03c338696c06a84bd45768",
     "assets/preview-utilities.css": "c417af5345d61910957ec1e83aa21846e30dda32c204ab0fa37bcb203dc95d88",
     "assets/request-page.js": "eeb78c71ff725144a8dc5c9ee10f3bf68381b27d10dbc3c6c78d94cc26e7f627",
     "assets/request-preview.js": "9f3291b1acaff25e39ccf62f6d1148c8ba31eea6bf6ba5207fe1f34e15531a60",
@@ -19,7 +20,7 @@
     "assets/supplier.js": "d64e5103a181aff3c50d6669118b3283bc865d4a645ccf60925ddc89075240bb",
     "assets/theme.css": "56d89162a27dec4944c2ffd784ab4f43866222579062d320f3426c24c5236a13",
     "assets/theme.js": "673a1efbb7142ffcf3a7953c22604d8eb9ce509958fe77fb96f9d240ddb62845",
-    "assets/unified.css": "6e8bd4d26d61d96aca52fee1adca5150d6d76b505a4e92a1650e61a842e51ad1",
+    "assets/unified.css": "19f00ba5e1e286fff417cd7aed624179bab789595ac387eadb297aa0a833d451",
     "assets/workspace-context.js": "9d1c248f44bcdaded88ed9dfb598ee4f4aa62b589a5c030fcc65c1c356bb6229"
   }
 }
