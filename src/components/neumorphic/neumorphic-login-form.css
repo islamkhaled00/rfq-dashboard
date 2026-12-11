@@ -1,0 +1,155 @@
+/*
+From Uiverse.io by AmIt-DasIT - https://uiverse.io/AmIt-DasIT/stale-snail-53
+MIT License, Copyright (c) AmIt-DasIT (AmitDas)
+
+Adapted for RFQ Desk v19.0.0-beta.1: every selector is scoped under `.nm-login` (the original used
+generic names such as .container/.form/.input/.btn, which would collide), the checkbox that drove the
+flip is replaced by React state, and the password fields are real `type="password"` inputs. The look,
+the 1s rotateY flip, preserve-3d, backface-visibility and the focus/hover scale are unchanged.
+*/
+.nm-login {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34rem;
+  perspective: 1200px;
+}
+
+.nm-login__form {
+  position: relative;
+  width: min(28rem, 100%);
+  min-height: 30rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  transition: all 1s ease;
+}
+
+.nm-login__form.is-flipped {
+  transform: rotateY(-180deg);
+}
+
+.nm-login__face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 65px 45px;
+  border-radius: 15px;
+  backface-visibility: hidden;
+  /* the Uiverse inset ring, kept exactly */
+  box-shadow: inset 2px 2px 10px rgba(0, 0, 0, 1), inset -1px -1px 5px rgba(255, 255, 255, 0.6);
+  background: var(--nm-login-panel, #212121);
+  color: #fff;
+}
+
+.nm-login__back {
+  transform: rotateY(-180deg);
+}
+
+.nm-login__title {
+  font-size: 25px;
+  font-weight: 600;
+  padding-bottom: 10px;
+  color: #fff;
+  font-family: var(--nm-wide, 'IBM Plex Sans Arabic', sans-serif);
+}
+
+.nm-login__note {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #d5d5d5;
+  text-align: center;
+  max-width: 22rem;
+}
+
+.nm-login .nm-input {
+  width: 245px;
+  min-height: 45px;
+  color: #fff;
+  outline: none;
+  transition: 0.35s;
+  padding: 0 7px;
+  background-color: #212121;
+  border-radius: 6px;
+  border: 2px solid #212121;
+  box-shadow: 6px 6px 10px rgba(0, 0, 0, 1), 1px 1px 10px rgba(255, 255, 255, 0.6);
+}
+
+.nm-login .nm-input::placeholder {
+  color: #999;
+}
+
+.nm-login .nm-input:focus::placeholder {
+  transition: 0.3s;
+  opacity: 0;
+}
+
+.nm-login .nm-input:focus {
+  transform: scale(1.05);
+  box-shadow: 6px 6px 10px rgba(0, 0, 0, 1), 1px 1px 10px rgba(255, 255, 255, 0.6),
+    inset 2px 2px 10px rgba(0, 0, 0, 1), inset -1px -1px 5px rgba(255, 255, 255, 0.6);
+}
+
+.nm-login .nm-submit {
+  padding: 10px 35px;
+  cursor: pointer;
+  background-color: #212121;
+  border-radius: 6px;
+  border: 2px solid #212121;
+  box-shadow: 6px 6px 10px rgba(0, 0, 0, 1), 1px 1px 10px rgba(255, 255, 255, 0.6);
+  color: #fff;
+  font-size: 15px;
+  font-weight: bold;
+  transition: 0.35s;
+}
+
+.nm-login .nm-submit:hover,
+.nm-login .nm-submit:focus-visible {
+  transform: scale(1.05);
+  box-shadow: 6px 6px 10px rgba(0, 0, 0, 1), 1px 1px 10px rgba(255, 255, 255, 0.6),
+    inset 2px 2px 10px rgba(0, 0, 0, 1), inset -1px -1px 5px rgba(255, 255, 255, 0.6);
+}
+
+/* keyboard users still get a visible ring: the original had none */
+.nm-login :focus-visible {
+  outline: 2px solid #f2421b;
+  outline-offset: 3px;
+}
+
+.nm-login__switch {
+  font-size: 13px;
+  color: #fff;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.nm-login__switch b {
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.nm-login__credit {
+  position: absolute;
+  bottom: -2.25rem;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--nm-muted, #6f6f6f);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-login__form,
+  .nm-login .nm-input,
+  .nm-login .nm-submit {
+    transition: none;
+    transform-style: flat;
+  }
+}
