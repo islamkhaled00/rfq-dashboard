@@ -229,6 +229,19 @@ OWNER_CONTROL_GUIDE, DEPLOYMENT_GUIDE.
 verified commit) + the engineer zip, SHA256 + CRC verified. Pushing the tag and creating the
 GitHub release needs owner GitHub authentication; local `git push` currently asks for a username.
 
+## 8. alpha.3 closure state
+- [x] tag `v19.0.0-alpha.3` → `071327c` (annotated `a32027a`), pushed; `v19.0.0-alpha.2` untouched.
+- [x] archives built from `071327c` and CRC/ SHA-256 verified locally:
+      `RFQ-Desk-v19-alpha.3-functional.zip` 6,419,168 bytes
+      `24a2c77366561a170cac58a830628e6820757b635564370cabd987b666822e87`;
+      `RFQ-Desk-Engineer-Integration-v19.zip` 26,228 bytes
+      `2d4c5834f2442be2e9dce877ebc69bcbe6d5dc4183f89bcf12fe4a37ae184202`.
+- [x] `FUNCTIONAL_ACCEPTANCE_REPORT.md` and `SECURITY_REPORT.md` describe `071327c` and are
+      committed separately (documentation-only commit).
+- [ ] GitHub Release object + asset upload — needs an API credential the owner holds
+      (`git push` works; Releases do not). Then verify anonymous download sizes and digests.
+- Next phase after closure: `v19.0.0-beta.1` (UI/UX redesign), not started, per instructions.
+
 ## Genuine external blockers (unchanged)
 public HTTPS endpoint, ChatGPT workspace eligibility, production platform connectors and
 credentials, production SMTP credentials, Cloudflare account authorization.

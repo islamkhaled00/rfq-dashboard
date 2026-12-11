@@ -3,6 +3,9 @@
 Status categories: **IT** implemented+tested · **INT** implemented, not fully tested ·
 **PI** partial · **ECB** external connection blocked · **NI** not implemented.
 
+Acceptance evidence: `FUNCTIONAL_ACCEPTANCE_REPORT.md` (functional release commit `071327c`).
+Security posture and gaps: `SECURITY_REPORT.md` (same commit; not an independent audit).
+
 Source of truth for this table is this repository only:
 `E:\dvp made in egypt\rfq-dashboard-repo`, branch `v19`. An earlier revision of this file
 claimed the source lived in `versions/v19-production` (no such directory exists) and still
@@ -15,7 +18,8 @@ shipped. Both are corrected here.
 | Scoped client credentials, kinds, enable/disable, rate limits, usage | IT | `ai_bridge/gateway.py` | `test_gateway.py` |
 | Owner controls (13 keys) + kill switch + recovery code | IT | `gateway.py`, `/api/ai/controls`, `/api/ai/recovery` | `test_bridge.py` |
 | Platform registry + SSRF guard (url-level only) | IT | `ai_bridge/platforms.py` | `test_platforms.py` |
-| DNS-resolution / redirect / rebinding SSRF checks | **NI** | — | — |
+| DNS-resolution / redirect / rebinding SSRF checks | **NI** | — | URL-level validation only (`platforms.validate_base_url`); see `SECURITY_REPORT.md` gap 2 |
+| Per-client platform restriction enforcement | **NI** | client `platforms` is stored/returned but never checked | scope is the enforced boundary; see `SECURITY_REPORT.md` gap 1 |
 | Connector framework + `integration_unavailable` | IT | `ai_bridge/connectors.py` | `test_modules.py` |
 | Email engine (10 states, test+SMTP providers, dedupe) | IT | `ai_bridge/mailer.py` | `test_modules.py` |
 | MCP email tools `send_rfq_email` / `resume_email_sending` / `cancel_email` | IT | `server.py` (`_dispatch_email`) | `test_bridge.py::test_unified_email_tools_are_real` — real MCP session: draft/`pending_approval` refused, approved→sent, held→sent, cancel terminal, `mail.send` cannot approve, audit rows per tool name |
