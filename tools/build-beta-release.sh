@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Build the beta.1 functional archive from an exact commit, then verify it.
+#
+#   tools/build-beta-release.sh <commit> [out.zip]
+#
+# The archive is `git archive` of tracked files only (so no node_modules, dist, caches or
+# untracked data), with the QA evidence folders removed: they are screenshots and probe output,
+# not part of the product. Every entry is checksummed and the zip is checked for secrets and
+# forbidden paths before it is written to dist/.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+
+COMMIT="${1:?usage: build-beta-release.sh <commit> [out.zip]}"
+OUT="${2:-dist/RFQ-Desk-v19-beta.1-neumorphic.zip}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+git archive --format=zip --prefix=RFQ-Desk-v19-beta.1/ -o "$TMP/raw.zip" "$COMMIT"
+
+python - "$TMP/raw.zip" "$OUT" <<'PY'
+import hashlib, os, sys, zipfile
+
+raw, out = sys.argv[1], sys.argv[2]
+FORBIDDEN_PREFIXES = ('qa/', 'RFQ-Desk-v19-beta.1/qa/')
+FORBIDDEN_NAMES = {'.env', '.dev.vars'}
+SECRET_MARKERS = (b'BEGIN RSA PRIVATE KEY', b'BEGIN OPENSSH PRIVATE KEY', b'signing_key=',
+                  b'owner_token=', b'BOOTSTRAP_CODE=')
+
+with zipfile.ZipFile(raw) as src, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as dst:
+    for info in src.infolist():
+        name = info.filename
+        base = os.path.basename(name)
+        if any(name.startswith(prefix) for prefix in FORBIDDEN_PREFIXES):
+            continue
+        if base in FORBIDDEN_NAMES:
+            continue
+        data = src.read(info)
+        if any(marker in data for marker in SECRET_MARKERS):
+            raise SystemExit(f'secret marker in {name}')
+        dst.writestr(info, data)
+
+with zipfile.ZipFile(out) as archive:
+    bad = archive.testzip()
+    if bad:
+        raise SystemExit(f'CRC failure at {bad}')
+    names = archive.namelist()
+    required = [
+        'RFQ-Desk-v19-beta.1/package.json',
+        'RFQ-Desk-v19-beta.1/src/features/rfq/index.tsx',
+        'RFQ-Desk-v19-beta.1/src/styles/neumorphic.css',
+        'RFQ-Desk-v19-beta.1/public/rfq-module/editor.html',
+        'RFQ-Desk-v19-beta.1/tools/run-acceptance.sh',
+    ]
+    missing = [item for item in required if item not in names]
+    if missing:
+        raise SystemExit(f'missing entries: {missing}')
+    for prefix in ('RFQ-Desk-v19-beta.1/node_modules/', 'RFQ-Desk-v19-beta.1/dist/',
+                   'RFQ-Desk-v19-beta.1/qa/'):
+        if any(name.startswith(prefix) for name in names):
+            raise SystemExit(f'forbidden prefix present: {prefix}')
+    digest = hashlib.sha256(open(out, 'rb').read()).hexdigest()
+    print(f'entries={len(names)}')
+    print(f'bytes={os.path.getsize(out)}')
+    print(f'sha256={digest}')
+PY
+
+echo "built $OUT from $COMMIT"
