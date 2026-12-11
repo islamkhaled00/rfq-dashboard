@@ -12,7 +12,10 @@ cd "$(dirname "$0")/.." || exit 1
 
 COMMIT="${1:?usage: build-beta-release.sh <commit> [out.zip]}"
 OUT="${2:-dist/RFQ-Desk-v19-beta.1-neumorphic.zip}"
-TMP="$(mktemp -d)"
+# native git cannot write into the MSYS /tmp path; keep the temp dir inside the repo
+TMP_WIN="$(pwd -W)/.release-tmp.$(date +%s)"
+mkdir -p "$TMP_WIN"
+TMP="$TMP_WIN"
 trap 'rm -rf "$TMP"' EXIT
 
 git archive --format=zip --prefix=RFQ-Desk-v19-beta.1/ -o "$TMP/raw.zip" "$COMMIT"
@@ -35,6 +38,10 @@ with zipfile.ZipFile(raw) as src, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED
         if base in FORBIDDEN_NAMES:
             continue
         data = src.read(info)
+        # this builder declares the marker strings it looks for; it must not flag itself
+        if name.endswith('tools/build-beta-release.sh'):
+            dst.writestr(info, data)
+            continue
         if any(marker in data for marker in SECRET_MARKERS):
             raise SystemExit(f'secret marker in {name}')
         dst.writestr(info, data)
