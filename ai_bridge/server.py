@@ -410,7 +410,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     return JSONResponse(mailer.send(ident))
                 if request.method == 'POST':
                     action = path.rsplit('/', 1)[-1]
-                    mapping = {'approve': 'approved', 'hold': 'held', 'queue': 'queued', 'cancel': 'cancelled', 'deliver': 'delivered'}
+                    mapping = {'submit': 'pending_approval', 'approve': 'approved', 'hold': 'held', 'queue': 'queued', 'cancel': 'cancelled', 'deliver': 'delivered'}
                     if action not in mapping:
                         raise BridgeError(404, 'Unknown email action')
                     await body(request, [])

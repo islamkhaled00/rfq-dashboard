@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  Building2,
   Globe2,
   KeyRound,
+  Mail,
   Plug,
   RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
+  Table2,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,8 +16,11 @@ import type { Language } from '../model'
 import { adminApi, errorText } from './api'
 import { ApiKeys } from './api-keys'
 import { ControlCenter } from './control-center'
+import { Emails } from './emails'
 import { Integrations } from './integrations'
 import { Platforms } from './platforms'
+import { Quotations } from './quotations'
+import { Suppliers } from './suppliers'
 
 const SCREENS = [
   {
@@ -26,6 +32,9 @@ const SCREENS = [
   { id: 'api-keys', ar: 'مفاتيح الوصول', en: 'API keys', icon: KeyRound },
   { id: 'integrations', ar: 'التكاملات', en: 'Integrations', icon: Plug },
   { id: 'platforms', ar: 'المنصات', en: 'Platforms', icon: Globe2 },
+  { id: 'emails', ar: 'البريد', en: 'Email', icon: Mail },
+  { id: 'suppliers', ar: 'الموردون', en: 'Suppliers', icon: Building2 },
+  { id: 'quotations', ar: 'عروض الأسعار', en: 'Quotations', icon: Table2 },
 ] as const
 
 type ScreenId = (typeof SCREENS)[number]['id']
@@ -159,6 +168,9 @@ export function AdminConsole({ lang }: { lang: Language }) {
       {screen === 'api-keys' && <ApiKeys lang={lang} />}
       {screen === 'integrations' && <Integrations lang={lang} />}
       {screen === 'platforms' && <Platforms lang={lang} />}
+      {screen === 'emails' && <Emails lang={lang} />}
+      {screen === 'suppliers' && <Suppliers lang={lang} />}
+      {screen === 'quotations' && <Quotations lang={lang} />}
     </section>
   )
 }
