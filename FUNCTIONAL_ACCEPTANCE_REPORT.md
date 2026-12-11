@@ -92,3 +92,28 @@ Built from `071327c` (archives themselves are **not** modified by this documenta
 
 Previous releases are untouched: `v19.0.0-alpha.2` (`dc847ce…`) and older assets remain as they
 were.
+
+## 6. beta.1 run (neumorphic UI/UX phase)
+
+`tools/run-acceptance.sh` on the beta.1 tree → **8/8 steps passed**:
+
+| Step | Result |
+|---|---|
+| backend unittest (`python -m unittest discover -s ai_bridge`) | pass |
+| frontend vitest (`vitest run --config vitest.rfq.config.ts`) | 78/78 |
+| `tsc -b` | clean |
+| production `vite build` | ok |
+| engineer package build | ok |
+| connector contract vs the packaged mock | 8/8 |
+| Cloudflare workerd + local D1 runtime | 5/5 |
+| seven admin screens in a real browser (`run-admin-checks.sh`) | 60/60 assertions |
+
+UI-phase evidence (separate from this gate): `UI_UX_IMPLEMENTATION_REPORT.md` and
+`ACCESSIBILITY_REPORT.md` — authenticated shell 72/72, table 8/8, admin screens 88/88,
+visual matrix 170 captures / 0 findings, axe 0 violations on 13 pages + 4 embedded
+configurations, AX tree 15/15.
+
+beta.1 archive (built from the tagged commit with `tools/build-beta-release.sh`, which
+verifies CRC, required entries, forbidden paths and secret markers):
+`RFQ-Desk-v19-beta.1-neumorphic.zip`, 5,344,793 bytes,
+SHA-256 `5f35326eaa944abf1b25e353008619d8af1576548558f0bb67b8ba25760b572e`.
