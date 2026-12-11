@@ -191,3 +191,89 @@ select:focus-visible {
     transform: none;
   }
 }
+
+/* =======================================================================================
+   Module A — floating shell: the sidebar is a raised pillar with rounded ends, the header is
+   a floating bar, and the active item is recessed. Pure presentation: shadcn's Sidebar keeps
+   its own collapse/rail behaviour and every nav item, link and control stays where it was.
+   ======================================================================================= */
+[data-slot='sidebar'][data-variant='floating'] [data-slot='sidebar-inner'],
+[data-slot='sidebar'][data-variant='inset'] [data-slot='sidebar-inner'],
+[data-slot='sidebar'][data-collapsible='icon'] [data-slot='sidebar-inner'] {
+  border-radius: var(--nm-r-lg);
+  box-shadow: var(--nm-raise);
+  border: 0;
+  overflow: hidden;
+}
+
+/* a gap around the pillar so the shadow reads as a floating object, not a panel edge */
+[data-slot='sidebar'][data-variant='floating'],
+[data-slot='sidebar'][data-variant='inset'] {
+  padding: 10px;
+  background: transparent;
+}
+
+[data-slot='sidebar-inset'] {
+  border-radius: var(--nm-r-lg);
+  box-shadow: none;
+  background: transparent;
+}
+
+/* the top bar: raised, rounded, and it keeps its sticky behaviour */
+[data-slot='sidebar-inset'] > header,
+[data-slot='sidebar-inset'] > [data-slot='header'] {
+  border-radius: var(--nm-r-md);
+  box-shadow: var(--nm-flat);
+  border-bottom: 0;
+  background: var(--nm-surface);
+  margin: 8px 8px 0;
+}
+
+/* navigation items: quiet at rest, recessed when active, raised on hover */
+[data-slot='sidebar-menu-button'] {
+  border-radius: var(--nm-r-sm);
+  transition: box-shadow 0.16s ease, background 0.16s ease;
+}
+[data-slot='sidebar-menu-button'][data-active='true'] {
+  background: var(--nm-bg-2);
+  box-shadow: var(--nm-inset-sm);
+  color: var(--foreground);
+  font-weight: 600;
+}
+[data-slot='sidebar-menu-button'][data-active='true']:hover {
+  box-shadow: var(--nm-inset-sm);
+}
+[data-slot='sidebar-menu-button']:not([data-active='true']):hover {
+  background: var(--nm-bg-2);
+  box-shadow: var(--nm-flat);
+}
+
+/* the collapse handle and the group labels */
+[data-slot='sidebar-rail'] {
+  border: 0;
+  background: transparent;
+}
+[data-slot='sidebar-group-label'] {
+  color: var(--nm-muted);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* user block and any footer control sit on their own raised chip */
+[data-slot='sidebar-footer'] {
+  border-top: 0;
+  padding: 8px;
+}
+[data-slot='sidebar-footer'] [data-slot='button'],
+[data-slot='sidebar-footer'] a {
+  border-radius: var(--nm-r-sm);
+}
+
+/* RTL: the rail keeps its side automatically (shadcn uses logical properties); this only makes
+   the inset shadow direction read correctly under RTL by mirroring the light source */
+[dir='rtl'] [data-slot='sidebar-menu-button'][data-active='true'],
+[dir='rtl'] [data-slot='input'],
+[dir='rtl'] [data-slot='textarea'] {
+  box-shadow: inset -3px -3px 7px var(--nm-lo-2), inset 3px 3px 7px var(--nm-hi);
+}
