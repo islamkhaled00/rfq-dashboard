@@ -3,8 +3,10 @@
 Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the attachment
 byte store). `HEAD` was pushed to `origin/v19` after a full green run.
 **Task 1 (seven admin screens) is DONE and browser-tested** against a live bridge
-(8798) and vite (8788); the assertion count is whatever the alpha.3 rerun prints (older
-notes said 52, the alpha.3 brief said 60 — neither is asserted anywhere).
+(8798) and vite (8788). The rerun after the tool-registry change reports **60/60 assertions
+across 6 scripts** (`tools/run-admin-checks.sh`, one bridge restart per script); the older
+note claiming 52 was stale and is corrected here. The Integrations screen is asserted against
+`x-mcp-tools` from `/api/ai/openapi`, so it shows the live count (55) with no hardcoded number.
 **Task 2 (MCP coverage) is DONE**: 55 tools registered, exercised over a real MCP
 session in `test_task2_tool_coverage_is_real` (one pre-existing broken tool fixed:
 `create_rfq` always failed because it passed `revision=None`).
@@ -166,6 +168,12 @@ Known gaps in these screens (not bugs, missing server support):
       bytes can only live in the bridge store today.
 - Note: the MCP transport caps a request body at 256 KiB, so a single base64 upload is limited
   to roughly 190 KiB even though the store itself accepts 10 MiB.
+
+## 4b. Browser regression rerun — DONE
+- [x] `tools/run-admin-checks.sh` — starts vite once, restarts the bridge before each script
+  (the owner bootstrap code is single-use), prints pass/fail per script and a total.
+- [x] Result after the registry change (`52 -> 55` tools): api-keys 10, control-center 12,
+  emails 8, integrations 8, platforms 10, suppliers-quotations 12 → **60 passed, 0 failed**.
 
 ## 5. Engineer package
 - `RFQ-Desk-Engineer-Integration-v19.zip` (OpenAPI json, connector_sdk, mock server,
