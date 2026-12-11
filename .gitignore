@@ -22,3 +22,6 @@ owner-gateway/.wrangler/
 # vitest browser artifacts
 .vitest-attachments/
 src/**/__screenshots__/
+
+# beta.1 QA artifacts (screenshots, probes, reports)
+qa/beta1/
