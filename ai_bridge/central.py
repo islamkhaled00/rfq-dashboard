@@ -81,6 +81,18 @@ class Central:
   with self.store.tx() as db:return [json.loads(r[0]) for r in db.execute('SELECT payload FROM central_events ORDER BY seq DESC LIMIT 200')]
  def history(self,id):
   with self.store.tx() as db:return [json.loads(r[0]) for r in db.execute('SELECT payload FROM central_versions WHERE id=? ORDER BY revision DESC LIMIT 50',(id,))]
+ def archive(self, ident, actor='owner'):
+     doc = self.get(ident)
+     record = dict(doc.get('record') or {})
+     record['deleted'] = True
+     return self.save(record, doc.get('revision'), actor)
+
+ def restore(self, ident, actor='owner'):
+     doc = self.get(ident)
+     record = dict(doc.get('record') or {})
+     record['deleted'] = False
+     return self.save(record, doc.get('revision'), actor)
+
  def save(self,record,revision,actor='owner'):
   record=validate_record(record)
   if type(revision) is not int or revision<0:raise BridgeError(422,'Revision must be a nonnegative integer')

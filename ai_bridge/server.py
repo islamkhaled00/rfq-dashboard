@@ -27,6 +27,8 @@ TOOLS = [
     'list_platforms', 'test_platform_connection', 'list_connector_operations', 'sync_platform',
     'list_suppliers', 'get_supplier', 'list_quotations', 'get_rfq_recipients',
     'get_email_status', 'hold_email', 'publish_rfq',
+    'create_rfq', 'update_rfq', 'delete_rfq', 'restore_rfq', 'add_supplier', 'add_quotation',
+    'approve_email', 'send_email',
 ]
 TOOL_SCOPES = {
     'get_dashboard': 'dashboard.read', 'list_rfqs': 'rfq.read', 'get_rfq': 'rfq.read',
@@ -40,7 +42,9 @@ TOOL_SCOPES = {
     'list_suppliers': 'suppliers.read', 'get_supplier': 'suppliers.read',
     'list_quotations': 'quotations.read', 'get_rfq_recipients': 'quotations.read',
     'get_email_status': 'mail.read', 'hold_email': 'mail.hold',
-    'publish_rfq': 'rfq.publish',
+    'publish_rfq': 'rfq.publish', 'create_rfq': 'rfq.create', 'update_rfq': 'rfq.update',
+    'delete_rfq': 'rfq.delete', 'restore_rfq': 'rfq.restore', 'add_supplier': 'rfq.update',
+    'add_quotation': 'rfq.update', 'approve_email': 'mail.approve', 'send_email': 'mail.send',
 }
 COOKIE = 'rfq_owner'
 
@@ -147,6 +151,59 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Publishing requires a connected platform; never faked."""
         require('publish_rfq', 'enable_publish')
         raise BridgeError(503, 'integration_unavailable: publish requires a connected platform')
+
+    @server.tool()
+    def create_rfq(record: dict) -> dict:
+        """Create a pending draft (never published); every create needs owner approval later."""
+        require('create_rfq', 'enable_create')
+        return central.save(record, None, 'agent')
+
+    @server.tool()
+    def update_rfq(id: str, patch: dict, revision: int) -> dict:
+        """Edit revokes any previous approval; revision required."""
+        require('update_rfq', 'enable_edit')
+        current = central.get(id)
+        merged = {**(current.get('record') or {}), **patch}
+        return central.save(merged, revision, 'agent')
+
+    @server.tool()
+    def delete_rfq(id: str) -> dict:
+        """Soft delete only; the record stays restorable."""
+        require('delete_rfq', 'enable_delete')
+        return central.archive(id, 'agent')
+
+    @server.tool()
+    def restore_rfq(id: str) -> dict:
+        """Restore a soft-deleted record."""
+        require('restore_rfq')
+        return central.restore(id, 'agent')
+
+    @server.tool()
+    def add_supplier(id: str, name: str, country: str | None = None) -> dict:
+        """Add a supplier record; counts come only from real rows."""
+        require('add_supplier')
+        return directory.add_supplier(id, name, country, [], [])
+
+    @server.tool()
+    def add_quotation(id: str, rfq_id: str, supplier_id: str, amount: str | None = None) -> dict:
+        """Record a received quotation."""
+        require('add_quotation')
+        return directory.add_quotation(id, rfq_id, supplier_id, 'received', amount, None, [])
+
+    @server.tool()
+    def approve_email(id: str) -> dict:
+        """Approve a pending email (sending still requires a separate authorized send)."""
+        require('approve_email')
+        return mailer.transition(id, 'approved', 'agent')
+
+    @server.tool()
+    def send_email(id: str) -> dict:
+        """Queue then send through the configured provider; never claims delivery."""
+        require('send_email', 'enable_email')
+        mail = mailer.get(id)
+        if mail['state'] == 'approved':
+            mailer.transition(id, 'queued', 'agent')
+        return mailer.send(id)
 
     @server.tool()
     def rfq_list_requests() -> dict:

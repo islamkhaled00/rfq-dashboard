@@ -21,7 +21,12 @@ Nothing below is claimed as done.
 - [ ] Navigation entries + routes behind the owner session.
 - [ ] Playwright tests per screen against the real local server (`tools/check-admin-*.mjs`).
 
-## 2. MCP tool coverage still missing
+## 2. MCP tool coverage — 34 tools registered; still missing
+- [x] create_rfq, update_rfq, delete_rfq (soft), restore_rfq, add_supplier, add_quotation,
+      approve_email, send_email, publish_rfq (503), sync_platform (503)
+- [ ] approve_rfq UI-level approval tool, unpublish_rfq, sector tools, attachments (upload/download/delete),
+      export_* (excel/csv/json/pdf/archive), download_backup, generate_report, get_dashboard_stats,
+      search_suppliers, get_quotation, get_email_delivery_report, sync_all_platforms
 - create_rfq, update_rfq, approve_rfq, unpublish_rfq, delete_rfq, restore_rfq
 - sync_all_platforms, export_*, generate_report, download_backup
 - get_attachments, upload_attachment, download_attachment, delete_attachment
