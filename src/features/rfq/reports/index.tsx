@@ -33,7 +33,7 @@ import {
   type ReportFilters,
   type ReportRow,
 } from './query'
-import './reports.css'
+import './reports-neumorphic.css'
 
 export function PlatformReports({
   records,

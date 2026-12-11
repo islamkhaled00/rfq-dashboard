@@ -517,6 +517,18 @@
 .rfq-table {
   font-size: 11px;
 }
+/* admin rows are intrinsic-width flex children: without min-width:0 they refuse to wrap at 390 */
+[data-testid='admin-console'] > * {
+  min-width: 0;
+}
+/* admin cards hold long Arabic sentences and nowrap cells; without this the intrinsic width
+   of one string expands the whole grid past a 390px viewport */
+[data-testid='admin-console'] :is(.flex, .grid) {
+  min-width: 0;
+}
+[data-testid='admin-console'] td {
+  white-space: normal;
+}
 /* Module C: sort affordance, column menu, pagination and the data badges. */
 .rfq-table-tools {
   display: flex;

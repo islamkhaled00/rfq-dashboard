@@ -9,6 +9,7 @@ import {
 import type { Language, RfqRecord } from './model'
 import { reportPlatforms } from './reports/metadata'
 import { buildZip, sha256Hex, type ZipEntry } from './zip'
+import './export-center.css'
 
 /**
  * Owner export centre: XLSX master report, CSV, JSON and a checksummed ZIP bundle.
