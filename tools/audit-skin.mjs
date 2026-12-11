@@ -38,7 +38,12 @@ const report = await page.evaluate(() => {
     bodyFont: body.fontFamily,
     cards,
     accent: accent
-      ? { background: style(accent).backgroundColor, color: style(accent).color, radius: style(accent).borderRadius }
+      ? {
+          backgroundImage: style(accent).backgroundImage,
+          backgroundColor: style(accent).backgroundColor,
+          color: style(accent).color,
+          radius: style(accent).borderRadius,
+        }
       : null,
   }
 })

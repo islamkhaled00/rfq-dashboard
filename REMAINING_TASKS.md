@@ -268,6 +268,26 @@ GitHub release needs owner GitHub authentication; local `git push` currently ask
       has not been copied and the component is not implemented.
 - Unchanged and still green: 40 backend tests, 78 vitest, `tsc -b`, `vite build`.
 
+## 10. beta.1 redesign — checkpoint 2 (RFQ surfaces re-skinned)
+- [x] `src/features/rfq/rfq.css` + `central-shell.css`: the local palette (`--rfq-navy`,
+      `--rfq-canvas`, `--rfq-surface`, `--rfq-text`, `--rfq-muted`, `--rfq-line`, `--rfq-soft`,
+      `--primary`) is now an alias layer over the shared tokens — names kept, so no component,
+      route or `data-testid` changed. Hardcoded navy/teal literals replaced by tokens in the
+      primary button (hot gradient), active nav item, focus rings, undo bar, breadcrumb, footer,
+      prototype banner and the two KPI rails.
+- [x] Single-surface depth: `.rfq-local-card`, `.rfq-stat`, `.rfq-overview-card`,
+      `.rfq-offer-card`, topbar/rail/sheet use `--nm-raise-sm`; inputs/selects/textarea use
+      `--nm-inset-sm`; `[data-slot='card']` is unlayered so Tailwind utilities cannot restore a
+      1px border on a neumorphic card.
+- [x] Spec alignment: added `--nm-bg-2/3`, `--nm-soft`, `--nm-raise-sm/lg`, `--nm-inset-sm`,
+      `--nm-gap`, and `--accent` = `#f2421b` exactly as supplied in section 11.3.
+- Evidence: live audit now reports cards `rgb(225,225,225)` with the raise shadow and the accent
+      button `linear-gradient(135deg, rgb(255,106,61), rgb(224,48,26))`; **Playwright 60/60**,
+      78 vitest, tsc clean, vite build ok.
+- [ ] Still open: shell nav rail (module 3), KPI component, data table, editor, admin panels,
+      Uiverse login (needs the component source — the page is behind Cloudflare), a11y re-measure,
+      visual baselines per breakpoint.
+
 ## Genuine external blockers (unchanged)
 public HTTPS endpoint, ChatGPT workspace eligibility, production platform connectors and
 credentials, production SMTP credentials, Cloudflare account authorization.

@@ -75,7 +75,7 @@
 .rfq-central-rows > article > input {
   width: 18px;
   height: 18px;
-  accent-color: #087f68;
+  accent-color: var(--nm-hot-solid);
 }
 .rfq-central-rows {
   display: grid;
@@ -401,8 +401,8 @@
   color: inherit;
 }
 .rfq-notify-tabs button[aria-pressed='true'] {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--nm-hot-solid);
+  border-color: var(--nm-hot-solid);
   color: #fff;
 }
 /* v17: presets, bulk selection, undo, status panel, diff, notifications open */
@@ -464,8 +464,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #0f172a;
-  color: #f8fafc;
+  background: var(--nm-ink);
+  color: var(--nm-surface);
   padding: 10px 14px;
   border-radius: 10px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
@@ -587,7 +587,7 @@
   opacity: 1;
 }
 .rfq-app :focus-visible {
-  outline: 2px solid #0d9488;
+  outline: 2px solid var(--nm-hot-solid);
   outline-offset: 2px;
 }
 @media (max-width: 650px) {
@@ -618,10 +618,10 @@
 }
 /* v17: single muted colour that clears 4.5:1 on both themes, no transparency */
 .rfq-app {
-  --rfq-dim: #41505f;
+  --rfq-dim: var(--nm-muted);
 }
 .dark .rfq-app {
-  --rfq-dim: #dbe3ee;
+  --rfq-dim: var(--nm-muted);
 }
 .rfq-app small,
 .rfq-app .rfq-small,

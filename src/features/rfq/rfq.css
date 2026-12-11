@@ -124,33 +124,35 @@
 
 .rfq-app,
 .rfq-mobile-sheet {
-  --rfq-navy: #102b4e;
-  --rfq-emerald: #087f68;
-  --rfq-canvas: #f4f7fa;
-  --rfq-surface: #fff;
-  --rfq-text: #162b43;
-  --rfq-muted: #64748b;
-  --rfq-line: #e2e9f0;
-  --rfq-soft: #edf3f8;
-  --primary: #102b4e;
+  /* v19.0.0-beta.1: the local palette is now a thin alias layer over the shared tokens.
+     Names are kept so no component or test id has to change. */
+  --rfq-navy: var(--nm-hot-solid);
+  --rfq-emerald: #1f7355;
+  --rfq-canvas: var(--nm-bg);
+  --rfq-surface: var(--nm-surface);
+  --rfq-text: var(--nm-ink);
+  --rfq-muted: var(--nm-muted);
+  --rfq-line: var(--nm-line);
+  --rfq-soft: var(--nm-soft);
+  --primary: var(--nm-hot-solid);
   --primary-foreground: #fff;
-  font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+  font-family: var(--nm-font);
   color: var(--rfq-text);
   font-size: 14px;
   line-height: 1.65;
 }
 .dark .rfq-app,
 .dark .rfq-mobile-sheet {
-  --rfq-navy: #adc7e6;
-  --rfq-emerald: #67d4b8;
-  --rfq-canvas: #0d1420;
-  --rfq-surface: #141f2e;
-  --rfq-text: #e5edf5;
-  --rfq-muted: #a3b1c3;
-  --rfq-line: #2a394c;
-  --rfq-soft: #1c2b3d;
-  --primary: #254c77;
-  --primary-foreground: #fff;
+  --rfq-navy: var(--nm-hot-solid);
+  --rfq-emerald: #6fc4ab;
+  --rfq-canvas: var(--nm-bg);
+  --rfq-surface: var(--nm-surface);
+  --rfq-text: var(--nm-ink);
+  --rfq-muted: var(--nm-muted);
+  --rfq-line: var(--nm-line);
+  --rfq-soft: var(--nm-soft);
+  --primary: var(--nm-hot-solid);
+  --primary-foreground: #1a1210;
 }
 .rfq-app {
   display: grid;
@@ -171,7 +173,7 @@
 .rfq-app a:focus-visible,
 .rfq-app select:focus-visible,
 .rfq-mobile-sheet button:focus-visible {
-  outline: 3px solid #369b88;
+  outline: 3px solid var(--nm-hot-solid);
   outline-offset: 3px;
 }
 .rfq-sidebar {
@@ -249,12 +251,12 @@
 }
 .rfq-nav-item[aria-current='page'] {
   background: var(--rfq-navy);
-  color: var(--rfq-surface);
+  color: #fff;
   font-weight: 600;
 }
 .dark .rfq-nav-item[aria-current='page'] {
-  background: #254c77;
-  color: #fff;
+  background: var(--nm-hot-solid);
+  color: #1a1210;
 }
 .rfq-nav-item > b {
   background: #e7b16a;
@@ -386,7 +388,7 @@
   max-width: 460px;
 }
 .rfq-breadcrumb > span {
-  color: #b6c1ce;
+  color: var(--rfq-muted);
   margin: 0 12px;
 }
 .rfq-local-indicator {
@@ -404,26 +406,26 @@
   background: var(--rfq-emerald);
 }
 .rfq-prototype-banner {
-  background: #edf6f3;
-  color: #23634f;
+  background: var(--rfq-soft);
+  color: var(--rfq-text);
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 9px 34px;
   font-size: 11px;
-  border-bottom: 1px solid #daebe4;
+  border-bottom: 1px solid var(--rfq-line);
 }
 .rfq-banner-end {
   margin-inline-start: auto;
-  color: #52796b;
+  color: var(--rfq-muted);
 }
 .dark .rfq-prototype-banner {
-  background: #142d2c;
-  border-color: #254942;
-  color: #9bd8c7;
+  background: var(--rfq-soft);
+  border-color: var(--rfq-line);
+  color: var(--rfq-muted);
 }
 .dark .rfq-banner-end {
-  color: #9bd8c7;
+  color: var(--rfq-muted);
 }
 .rfq-content {
   padding: 34px 34px 0;
@@ -453,12 +455,12 @@
   flex-shrink: 0;
 }
 .rfq-primary {
-  background: #102b4e !important;
-  color: white !important;
-  box-shadow: 0 2px 2px #102b4e12;
+  background: var(--nm-hot) !important;
+  color: #fff !important;
+  box-shadow: 0 10px 22px rgba(224, 48, 26, 0.22);
 }
 .rfq-primary:hover {
-  background: #1b416d !important;
+  filter: brightness(1.06);
 }
 .rfq-primary:disabled {
   opacity: 0.5;
@@ -479,7 +481,7 @@
   transition: border-color 0.15s;
 }
 .rfq-stat:hover {
-  border-color: #8eacbd;
+  border-color: var(--nm-hot-solid);
 }
 .rfq-stat > div {
   display: flex;
@@ -505,11 +507,11 @@
   font-size: 10px;
 }
 .rfq-stat-1 {
-  border-top: 3px solid #dca355;
+  border-top: 3px solid var(--nm-hot-solid);
   padding-top: 18px;
 }
 .rfq-stat-2 {
-  border-top: 3px solid #087f68;
+  border-top: 3px solid var(--rfq-emerald);
   padding-top: 18px;
 }
 .rfq-overview-grid {
@@ -798,7 +800,7 @@
 }
 .rfq-footer > span > span {
   margin-inline: 8px;
-  color: #b0baca;
+  color: var(--rfq-muted);
 }
 .rfq-filters {
   display: flex;
@@ -1447,4 +1449,24 @@
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* v19.0.0-beta.1: single-surface neumorphism. Cards and stat tiles share the canvas colour,
+   so depth comes from the shared shadow recipes instead of a border or a different fill. */
+.rfq-local-card,
+.rfq-stat,
+.rfq-overview-card,
+.rfq-offer-card {
+  box-shadow: var(--nm-raise-sm);
+  border-color: transparent;
+}
+.rfq-mobile-sheet,
+.rfq-topbar,
+.rfq-rail {
+  box-shadow: var(--nm-raise-sm);
+}
+.rfq-app input:not([type='checkbox']):not([type='radio']),
+.rfq-app select,
+.rfq-app textarea {
+  box-shadow: var(--nm-inset-sm);
 }

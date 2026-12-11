@@ -20,7 +20,10 @@
 
   /* raw neumorphic palette */
   --nm-bg: #e1e1e1;
+  --nm-bg-2: #d4d4d4;
+  --nm-bg-3: #c6c6c6;
   --nm-surface: #e1e1e1;
+  --nm-soft: var(--nm-bg-2); /* recessed wells, banners */
   --nm-ink: #141414;
   --nm-muted: #5f5f5f; /* reference #8b8b8b = 2.9:1; 4.9:1 here clears WCAG AA on --nm-bg */
   --nm-line: #bdbdbd;
@@ -30,7 +33,8 @@
   --nm-lo-2: rgba(158, 158, 158, 0.4);
   --nm-lo-3: rgba(158, 158, 158, 0.34);
   --nm-hot: linear-gradient(135deg, #ff6a3d, #e0301a);
-  --nm-hot-solid: #e0301a;
+  --nm-hot-solid: #f2421b; /* spec 11.3 --accent */
+  --nm-gap: 22px;
 
   /* radii from the reference: xl 46 / lg 30 / md 20 */
   --nm-r-xl: 46px;
@@ -43,6 +47,9 @@
   --nm-inset: inset 2px 2px 3px var(--nm-lo-2), inset 6px 6px 14px var(--nm-lo-3),
     inset -6px -6px 14px var(--nm-hi);
   --nm-flat: 3px 3px 8px var(--nm-lo-2), -3px -3px 8px var(--nm-hi);
+  --nm-raise-sm: 5px 5px 11px var(--nm-lo-2), -5px -5px 11px var(--nm-hi);
+  --nm-raise-lg: 18px 18px 40px var(--nm-lo-3), -14px -14px 34px var(--nm-hi);
+  --nm-inset-sm: inset 3px 3px 7px var(--nm-lo-2), inset -3px -3px 7px var(--nm-hi);
 
   --nm-font: 'IBM Plex Sans Arabic', system-ui, sans-serif;
   --nm-wide: 'Krona One', 'IBM Plex Sans Arabic', sans-serif;
@@ -88,7 +95,10 @@
   color-scheme: dark;
 
   --nm-bg: #2c3230;
+  --nm-bg-2: #262b29;
+  --nm-bg-3: #202423;
   --nm-surface: #2c3230;
+  --nm-soft: #23282a;
   --nm-page: #3a403e;
   --nm-ink: #f4f5f5;
   --nm-muted: #9aa39e; /* reference #8e9490 = 4.3:1, this is 5.1:1 on --nm-bg */
@@ -103,6 +113,9 @@
   --nm-raise: 9px 9px 20px var(--nm-lo), -9px -9px 20px var(--nm-hi);
   --nm-inset: inset 6px 6px 12px var(--nm-lo), inset -6px -6px 12px var(--nm-hi);
   --nm-flat: 4px 4px 10px var(--nm-lo), -4px -4px 10px var(--nm-hi);
+  --nm-raise-sm: 5px 5px 11px var(--nm-lo), -5px -5px 11px var(--nm-hi);
+  --nm-raise-lg: 16px 16px 34px var(--nm-lo), -12px -12px 30px var(--nm-hi);
+  --nm-inset-sm: inset 3px 3px 7px var(--nm-lo), inset -3px -3px 7px var(--nm-hi);
 
   --background: var(--nm-bg);
   --foreground: var(--nm-ink);
@@ -221,4 +234,13 @@
   .nm-btn:active {
     transform: none;
   }
+}
+
+/* Unlayered on purpose: Tailwind's utility layer would otherwise win over `rounded-xl` and
+   `border` on the same element, and a neumorphic card must not show a 1px border. */
+[data-slot='card'] {
+  background: var(--nm-surface);
+  border-color: transparent;
+  border-radius: var(--nm-r-lg);
+  box-shadow: var(--nm-raise-sm);
 }
