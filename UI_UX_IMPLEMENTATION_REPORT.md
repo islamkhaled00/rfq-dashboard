@@ -147,4 +147,4 @@ every overflow/clipping finding.
 | §10 manual screen-reader session | **open** | not performed; documented in ACCESSIBILITY_REPORT §5 |
 | §10 backend/vitest/tsc/build/Playwright/connector/workerd gate | **done** | `run-acceptance.sh` 8/8 |
 | §11 documentation set | **done** | this report, ACCESSIBILITY_REPORT, DESIGN_SYSTEM, IMPLEMENTATION_STATUS, REMAINING_TASKS, FUNCTIONAL_ACCEPTANCE_REPORT |
-| §11 visual regression baselines | **partial** | 170 beta.1 captures + alpha.3 `qa/redesign/`; a numeric diff was not run (no pixel-comparison tool was added) |
+| §11 visual regression baselines | **partial** | 170 beta.1 captures + alpha.3 `qa/redesign/`; measurements and clipping checks in `VISUAL_REGRESSION_REPORT.md`, no pixel diff |

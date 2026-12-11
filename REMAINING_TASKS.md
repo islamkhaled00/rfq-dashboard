@@ -347,3 +347,17 @@ Open and honest:
 Owner actions still required for anything outside the local machine: GitHub release of the
 beta.1 archives (the `gh` session is the same one used for alpha.3), public HTTPS endpoint,
 production connectors/SMTP, Cloudflare account authorization.
+
+## 14. beta.1 published
+
+- Tag `v19.0.0-beta.1` → `73529cf`; prerelease:
+  https://github.com/islamkhaled00/rfq-dashboard/releases/tag/v19.0.0-beta.1
+- Assets: `RFQ-Desk-v19-beta.1-neumorphic.zip` (5,345,288 bytes,
+  `6866dedac8ffdd374fbebd4f72e80067eebb79024591bd2d1c4f4b18f7f86ca8`, 621 entries, CRC ok),
+  engineer package, `SHA256SUMS-release.txt`, UI/UX, accessibility and acceptance reports.
+- Verified by **anonymous** download (no credentials): size and SHA-256 match the local file,
+  `zipfile.testzip()` ok, the embed skin is inside.
+- `v19.0.0-alpha.3` untouched (6 assets, same tag).
+- Open after this phase: manual screen-reader pass, pixel-diff baselines, unifying the
+  template dashboard KPIs, an email source for the register column, and the owner's
+  production integrations.
