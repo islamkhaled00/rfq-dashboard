@@ -1,0 +1,1478 @@
+{
+  "label": "before",
+  "results": [
+    {
+      "tag": "ar-light-1440x900",
+      "html": "font-inter light",
+      "dir": "rtl",
+      "doc": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "overflowX": 0
+      },
+      "cards": {
+        "exportCenter": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "borderTopWidth": "0px",
+          "borderTopStyle": "solid",
+          "padding": "0px",
+          "rect": {
+            "w": 1118,
+            "h": 136
+          }
+        },
+        "exportHead": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "boxShadow": "none",
+          "rect": {
+            "w": 1118,
+            "h": 64
+          }
+        },
+        "rpPanel": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "14px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 1118,
+            "h": 143
+          }
+        },
+        "rpMetric": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "11px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 214,
+            "h": 129
+          }
+        }
+      },
+      "recessed": {
+        "select": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "borderTopWidth": "1px",
+          "height": "36px",
+          "rect": {
+            "w": 134,
+            "h": 36
+          }
+        },
+        "reportSearch": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "7px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "height": "40px",
+          "rect": {
+            "w": 529,
+            "h": 40
+          }
+        },
+        "reportSelect": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "height": "36px",
+          "rect": {
+            "w": 258,
+            "h": 36
+          }
+        },
+        "tableWell": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "9px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "overflowX": "auto",
+          "rect": {
+            "w": 1072,
+            "h": 1061
+          }
+        }
+      },
+      "accent": {
+        "exportXlsx": {
+          "backgroundColor": "rgb(224, 48, 26)",
+          "backgroundImage": "none",
+          "color": "rgb(255, 255, 255)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "fontWeight": "500",
+          "height": "36px",
+          "rect": {
+            "w": 118,
+            "h": 36
+          }
+        },
+        "reportExcel": {
+          "backgroundColor": "rgb(224, 48, 26)",
+          "backgroundImage": "none",
+          "color": "rgb(255, 255, 255)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "rect": {
+            "w": 120,
+            "h": 36
+          }
+        },
+        "secondaryCsv": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "backgroundImage": "none",
+          "color": "rgb(20, 20, 20)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "rect": {
+            "w": 75,
+            "h": 36
+          }
+        }
+      },
+      "chips": {
+        "count": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "color": "rgb(20, 20, 20)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "rect": {
+            "w": 36,
+            "h": 19
+          }
+        },
+        "state": {
+          "missing": ".rp-state"
+        }
+      },
+      "exportButtons": [
+        {
+          "testid": "export-xlsx",
+          "text": "Excel رئيسي",
+          "variant": null
+        },
+        {
+          "testid": "export-csv",
+          "text": "CSV",
+          "variant": null
+        },
+        {
+          "testid": "export-json",
+          "text": "JSON",
+          "variant": null
+        },
+        {
+          "testid": "export-zip",
+          "text": "ZIP",
+          "variant": null
+        }
+      ],
+      "exportControls": [
+        "export-platform",
+        "export-sector",
+        "export-status",
+        "export-count"
+      ],
+      "reportButtons": [
+        "report-reset",
+        "report-export-excel"
+      ]
+    },
+    {
+      "tag": "en-light-1440x900",
+      "html": "font-inter light",
+      "dir": "ltr",
+      "doc": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "overflowX": 0
+      },
+      "cards": {
+        "exportCenter": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "borderTopWidth": "0px",
+          "borderTopStyle": "solid",
+          "padding": "0px",
+          "rect": {
+            "w": 1118,
+            "h": 136
+          }
+        },
+        "exportHead": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "boxShadow": "none",
+          "rect": {
+            "w": 1118,
+            "h": 64
+          }
+        },
+        "rpPanel": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "14px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 1118,
+            "h": 143
+          }
+        },
+        "rpMetric": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "11px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 214,
+            "h": 129
+          }
+        }
+      },
+      "recessed": {
+        "select": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "borderTopWidth": "1px",
+          "height": "36px",
+          "rect": {
+            "w": 150,
+            "h": 36
+          }
+        },
+        "reportSearch": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "7px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "height": "40px",
+          "rect": {
+            "w": 529,
+            "h": 40
+          }
+        },
+        "reportSelect": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "height": "36px",
+          "rect": {
+            "w": 258,
+            "h": 36
+          }
+        },
+        "tableWell": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "9px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "overflowX": "auto",
+          "rect": {
+            "w": 1072,
+            "h": 1061
+          }
+        }
+      },
+      "accent": {
+        "exportXlsx": {
+          "backgroundColor": "rgb(224, 48, 26)",
+          "backgroundImage": "none",
+          "color": "rgb(255, 255, 255)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "fontWeight": "500",
+          "height": "36px",
+          "rect": {
+            "w": 128,
+            "h": 36
+          }
+        },
+        "reportExcel": {
+          "backgroundColor": "rgb(224, 48, 26)",
+          "backgroundImage": "none",
+          "color": "rgb(255, 255, 255)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "rect": {
+            "w": 125,
+            "h": 36
+          }
+        },
+        "secondaryCsv": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "backgroundImage": "none",
+          "color": "rgb(20, 20, 20)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "rect": {
+            "w": 75,
+            "h": 36
+          }
+        }
+      },
+      "chips": {
+        "count": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "color": "rgb(20, 20, 20)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "rect": {
+            "w": 72,
+            "h": 19
+          }
+        },
+        "state": {
+          "missing": ".rp-state"
+        }
+      },
+      "exportButtons": [
+        {
+          "testid": "export-xlsx",
+          "text": "Master Excel",
+          "variant": null
+        },
+        {
+          "testid": "export-csv",
+          "text": "CSV",
+          "variant": null
+        },
+        {
+          "testid": "export-json",
+          "text": "JSON",
+          "variant": null
+        },
+        {
+          "testid": "export-zip",
+          "text": "ZIP",
+          "variant": null
+        }
+      ],
+      "exportControls": [
+        "export-platform",
+        "export-sector",
+        "export-status",
+        "export-count"
+      ],
+      "reportButtons": [
+        "report-reset",
+        "report-export-excel"
+      ]
+    },
+    {
+      "tag": "ar-dark-1440x900",
+      "html": "font-inter dark",
+      "dir": "rtl",
+      "doc": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "overflowX": 0
+      },
+      "cards": {
+        "exportCenter": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "borderTopWidth": "0px",
+          "borderTopStyle": "solid",
+          "padding": "0px",
+          "rect": {
+            "w": 1118,
+            "h": 136
+          }
+        },
+        "exportHead": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "boxShadow": "none",
+          "rect": {
+            "w": 1118,
+            "h": 64
+          }
+        },
+        "rpPanel": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "14px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 1118,
+            "h": 143
+          }
+        },
+        "rpMetric": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "11px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 214,
+            "h": 129
+          }
+        }
+      },
+      "recessed": {
+        "select": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "borderTopWidth": "1px",
+          "height": "36px",
+          "rect": {
+            "w": 134,
+            "h": 36
+          }
+        },
+        "reportSearch": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "7px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "height": "40px",
+          "rect": {
+            "w": 529,
+            "h": 40
+          }
+        },
+        "reportSelect": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "height": "36px",
+          "rect": {
+            "w": 258,
+            "h": 36
+          }
+        },
+        "tableWell": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "9px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "overflowX": "auto",
+          "rect": {
+            "w": 1072,
+            "h": 1061
+          }
+        }
+      },
+      "accent": {
+        "exportXlsx": {
+          "backgroundColor": "rgb(255, 106, 61)",
+          "backgroundImage": "none",
+          "color": "rgb(26, 18, 16)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "fontWeight": "500",
+          "height": "36px",
+          "rect": {
+            "w": 118,
+            "h": 36
+          }
+        },
+        "reportExcel": {
+          "backgroundColor": "rgb(255, 106, 61)",
+          "backgroundImage": "none",
+          "color": "rgb(26, 18, 16)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "rect": {
+            "w": 120,
+            "h": 36
+          }
+        },
+        "secondaryCsv": {
+          "backgroundColor": "oklab(0.999994 0.0000455678 0.0000200868 / 0.12)",
+          "backgroundImage": "none",
+          "color": "rgb(244, 245, 245)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "rect": {
+            "w": 75,
+            "h": 36
+          }
+        }
+      },
+      "chips": {
+        "count": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "color": "rgb(244, 245, 245)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "rect": {
+            "w": 36,
+            "h": 19
+          }
+        },
+        "state": {
+          "missing": ".rp-state"
+        }
+      },
+      "exportButtons": [
+        {
+          "testid": "export-xlsx",
+          "text": "Excel رئيسي",
+          "variant": null
+        },
+        {
+          "testid": "export-csv",
+          "text": "CSV",
+          "variant": null
+        },
+        {
+          "testid": "export-json",
+          "text": "JSON",
+          "variant": null
+        },
+        {
+          "testid": "export-zip",
+          "text": "ZIP",
+          "variant": null
+        }
+      ],
+      "exportControls": [
+        "export-platform",
+        "export-sector",
+        "export-status",
+        "export-count"
+      ],
+      "reportButtons": [
+        "report-reset",
+        "report-export-excel"
+      ]
+    },
+    {
+      "tag": "en-dark-1440x900",
+      "html": "font-inter dark",
+      "dir": "ltr",
+      "doc": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "overflowX": 0
+      },
+      "cards": {
+        "exportCenter": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "borderTopWidth": "0px",
+          "borderTopStyle": "solid",
+          "padding": "0px",
+          "rect": {
+            "w": 1118,
+            "h": 136
+          }
+        },
+        "exportHead": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "boxShadow": "none",
+          "rect": {
+            "w": 1118,
+            "h": 64
+          }
+        },
+        "rpPanel": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "14px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 1118,
+            "h": 143
+          }
+        },
+        "rpMetric": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "11px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 214,
+            "h": 129
+          }
+        }
+      },
+      "recessed": {
+        "select": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "borderTopWidth": "1px",
+          "height": "36px",
+          "rect": {
+            "w": 150,
+            "h": 36
+          }
+        },
+        "reportSearch": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "7px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "height": "40px",
+          "rect": {
+            "w": 529,
+            "h": 40
+          }
+        },
+        "reportSelect": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "height": "36px",
+          "rect": {
+            "w": 258,
+            "h": 36
+          }
+        },
+        "tableWell": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "9px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "overflowX": "auto",
+          "rect": {
+            "w": 1072,
+            "h": 1061
+          }
+        }
+      },
+      "accent": {
+        "exportXlsx": {
+          "backgroundColor": "rgb(255, 106, 61)",
+          "backgroundImage": "none",
+          "color": "rgb(26, 18, 16)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "fontWeight": "500",
+          "height": "36px",
+          "rect": {
+            "w": 128,
+            "h": 36
+          }
+        },
+        "reportExcel": {
+          "backgroundColor": "rgb(255, 106, 61)",
+          "backgroundImage": "none",
+          "color": "rgb(26, 18, 16)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "rect": {
+            "w": 125,
+            "h": 36
+          }
+        },
+        "secondaryCsv": {
+          "backgroundColor": "oklab(0.999994 0.0000455678 0.0000200868 / 0.12)",
+          "backgroundImage": "none",
+          "color": "rgb(244, 245, 245)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "rect": {
+            "w": 75,
+            "h": 36
+          }
+        }
+      },
+      "chips": {
+        "count": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "color": "rgb(244, 245, 245)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "rect": {
+            "w": 72,
+            "h": 19
+          }
+        },
+        "state": {
+          "missing": ".rp-state"
+        }
+      },
+      "exportButtons": [
+        {
+          "testid": "export-xlsx",
+          "text": "Master Excel",
+          "variant": null
+        },
+        {
+          "testid": "export-csv",
+          "text": "CSV",
+          "variant": null
+        },
+        {
+          "testid": "export-json",
+          "text": "JSON",
+          "variant": null
+        },
+        {
+          "testid": "export-zip",
+          "text": "ZIP",
+          "variant": null
+        }
+      ],
+      "exportControls": [
+        "export-platform",
+        "export-sector",
+        "export-status",
+        "export-count"
+      ],
+      "reportButtons": [
+        "report-reset",
+        "report-export-excel"
+      ]
+    },
+    {
+      "tag": "ar-light-390x844",
+      "html": "font-inter light",
+      "dir": "rtl",
+      "doc": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "bodyScrollWidth": 390,
+        "overflowX": 0
+      },
+      "cards": {
+        "exportCenter": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "borderTopWidth": "0px",
+          "borderTopStyle": "solid",
+          "padding": "0px",
+          "rect": {
+            "w": 362,
+            "h": 218
+          }
+        },
+        "exportHead": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "boxShadow": "none",
+          "rect": {
+            "w": 362,
+            "h": 87
+          }
+        },
+        "rpPanel": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "14px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 362,
+            "h": 185
+          }
+        },
+        "rpMetric": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "11px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 362,
+            "h": 119
+          }
+        }
+      },
+      "recessed": {
+        "select": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "borderTopWidth": "1px",
+          "height": "36px",
+          "rect": {
+            "w": 174,
+            "h": 36
+          }
+        },
+        "reportSearch": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "7px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "height": "40px",
+          "rect": {
+            "w": 328,
+            "h": 40
+          }
+        },
+        "reportSelect": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "height": "36px",
+          "rect": {
+            "w": 157,
+            "h": 36
+          }
+        },
+        "tableWell": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "9px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "overflowX": "auto",
+          "rect": {
+            "w": 328,
+            "h": 1061
+          }
+        }
+      },
+      "accent": {
+        "exportXlsx": {
+          "backgroundColor": "rgb(224, 48, 26)",
+          "backgroundImage": "none",
+          "color": "rgb(255, 255, 255)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "fontWeight": "500",
+          "height": "36px",
+          "rect": {
+            "w": 118,
+            "h": 36
+          }
+        },
+        "reportExcel": {
+          "backgroundColor": "rgb(224, 48, 26)",
+          "backgroundImage": "none",
+          "color": "rgb(255, 255, 255)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "rect": {
+            "w": 328,
+            "h": 36
+          }
+        },
+        "secondaryCsv": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "backgroundImage": "none",
+          "color": "rgb(20, 20, 20)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "rect": {
+            "w": 75,
+            "h": 36
+          }
+        }
+      },
+      "chips": {
+        "count": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "color": "rgb(20, 20, 20)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "rect": {
+            "w": 339,
+            "h": 48
+          }
+        },
+        "state": {
+          "missing": ".rp-state"
+        }
+      },
+      "exportButtons": [
+        {
+          "testid": "export-xlsx",
+          "text": "Excel رئيسي",
+          "variant": null
+        },
+        {
+          "testid": "export-csv",
+          "text": "CSV",
+          "variant": null
+        },
+        {
+          "testid": "export-json",
+          "text": "JSON",
+          "variant": null
+        },
+        {
+          "testid": "export-zip",
+          "text": "ZIP",
+          "variant": null
+        }
+      ],
+      "exportControls": [
+        "export-platform",
+        "export-sector",
+        "export-status",
+        "export-count"
+      ],
+      "reportButtons": [
+        "report-reset",
+        "report-export-excel"
+      ],
+      "docAfterScroll": {
+        "scrollWidth": 390,
+        "clientWidth": 390
+      }
+    },
+    {
+      "tag": "en-light-390x844",
+      "html": "font-inter light",
+      "dir": "ltr",
+      "doc": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "bodyScrollWidth": 390,
+        "overflowX": 0
+      },
+      "cards": {
+        "exportCenter": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "borderTopWidth": "0px",
+          "borderTopStyle": "solid",
+          "padding": "0px",
+          "rect": {
+            "w": 362,
+            "h": 218
+          }
+        },
+        "exportHead": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "boxShadow": "none",
+          "rect": {
+            "w": 362,
+            "h": 87
+          }
+        },
+        "rpPanel": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "14px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 362,
+            "h": 239
+          }
+        },
+        "rpMetric": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "11px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 362,
+            "h": 119
+          }
+        }
+      },
+      "recessed": {
+        "select": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "borderTopWidth": "1px",
+          "height": "36px",
+          "rect": {
+            "w": 197,
+            "h": 36
+          }
+        },
+        "reportSearch": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "7px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "height": "40px",
+          "rect": {
+            "w": 328,
+            "h": 40
+          }
+        },
+        "reportSelect": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 7px 0px inset, rgba(255, 255, 255, 0.76) -3px -3px 7px 0px inset",
+          "height": "36px",
+          "rect": {
+            "w": 157,
+            "h": 36
+          }
+        },
+        "tableWell": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "9px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "overflowX": "auto",
+          "rect": {
+            "w": 328,
+            "h": 1081
+          }
+        }
+      },
+      "accent": {
+        "exportXlsx": {
+          "backgroundColor": "rgb(224, 48, 26)",
+          "backgroundImage": "none",
+          "color": "rgb(255, 255, 255)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "fontWeight": "500",
+          "height": "36px",
+          "rect": {
+            "w": 128,
+            "h": 36
+          }
+        },
+        "reportExcel": {
+          "backgroundColor": "rgb(224, 48, 26)",
+          "backgroundImage": "none",
+          "color": "rgb(255, 255, 255)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "rect": {
+            "w": 328,
+            "h": 36
+          }
+        },
+        "secondaryCsv": {
+          "backgroundColor": "rgb(225, 225, 225)",
+          "backgroundImage": "none",
+          "color": "rgb(20, 20, 20)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(158, 158, 158, 0.4) 3px 3px 8px 0px, rgba(255, 255, 255, 0.76) -3px -3px 8px 0px",
+          "rect": {
+            "w": 75,
+            "h": 36
+          }
+        }
+      },
+      "chips": {
+        "count": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "color": "rgb(20, 20, 20)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "rect": {
+            "w": 72,
+            "h": 19
+          }
+        },
+        "state": {
+          "missing": ".rp-state"
+        }
+      },
+      "exportButtons": [
+        {
+          "testid": "export-xlsx",
+          "text": "Master Excel",
+          "variant": null
+        },
+        {
+          "testid": "export-csv",
+          "text": "CSV",
+          "variant": null
+        },
+        {
+          "testid": "export-json",
+          "text": "JSON",
+          "variant": null
+        },
+        {
+          "testid": "export-zip",
+          "text": "ZIP",
+          "variant": null
+        }
+      ],
+      "exportControls": [
+        "export-platform",
+        "export-sector",
+        "export-status",
+        "export-count"
+      ],
+      "reportButtons": [
+        "report-reset",
+        "report-export-excel"
+      ],
+      "docAfterScroll": {
+        "scrollWidth": 390,
+        "clientWidth": 390
+      }
+    },
+    {
+      "tag": "ar-dark-390x844",
+      "html": "font-inter dark",
+      "dir": "rtl",
+      "doc": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "bodyScrollWidth": 390,
+        "overflowX": 0
+      },
+      "cards": {
+        "exportCenter": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "borderTopWidth": "0px",
+          "borderTopStyle": "solid",
+          "padding": "0px",
+          "rect": {
+            "w": 362,
+            "h": 218
+          }
+        },
+        "exportHead": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "boxShadow": "none",
+          "rect": {
+            "w": 362,
+            "h": 87
+          }
+        },
+        "rpPanel": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "14px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 362,
+            "h": 185
+          }
+        },
+        "rpMetric": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "11px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 362,
+            "h": 119
+          }
+        }
+      },
+      "recessed": {
+        "select": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "borderTopWidth": "1px",
+          "height": "36px",
+          "rect": {
+            "w": 174,
+            "h": 36
+          }
+        },
+        "reportSearch": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "7px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "height": "40px",
+          "rect": {
+            "w": 328,
+            "h": 40
+          }
+        },
+        "reportSelect": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "height": "36px",
+          "rect": {
+            "w": 157,
+            "h": 36
+          }
+        },
+        "tableWell": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "9px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "overflowX": "auto",
+          "rect": {
+            "w": 328,
+            "h": 1061
+          }
+        }
+      },
+      "accent": {
+        "exportXlsx": {
+          "backgroundColor": "rgb(255, 106, 61)",
+          "backgroundImage": "none",
+          "color": "rgb(26, 18, 16)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "fontWeight": "500",
+          "height": "36px",
+          "rect": {
+            "w": 118,
+            "h": 36
+          }
+        },
+        "reportExcel": {
+          "backgroundColor": "rgb(255, 106, 61)",
+          "backgroundImage": "none",
+          "color": "rgb(26, 18, 16)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "rect": {
+            "w": 328,
+            "h": 36
+          }
+        },
+        "secondaryCsv": {
+          "backgroundColor": "oklab(0.999994 0.0000455678 0.0000200868 / 0.12)",
+          "backgroundImage": "none",
+          "color": "rgb(244, 245, 245)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "rect": {
+            "w": 75,
+            "h": 36
+          }
+        }
+      },
+      "chips": {
+        "count": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "color": "rgb(244, 245, 245)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "rect": {
+            "w": 339,
+            "h": 48
+          }
+        },
+        "state": {
+          "missing": ".rp-state"
+        }
+      },
+      "exportButtons": [
+        {
+          "testid": "export-xlsx",
+          "text": "Excel رئيسي",
+          "variant": null
+        },
+        {
+          "testid": "export-csv",
+          "text": "CSV",
+          "variant": null
+        },
+        {
+          "testid": "export-json",
+          "text": "JSON",
+          "variant": null
+        },
+        {
+          "testid": "export-zip",
+          "text": "ZIP",
+          "variant": null
+        }
+      ],
+      "exportControls": [
+        "export-platform",
+        "export-sector",
+        "export-status",
+        "export-count"
+      ],
+      "reportButtons": [
+        "report-reset",
+        "report-export-excel"
+      ],
+      "docAfterScroll": {
+        "scrollWidth": 390,
+        "clientWidth": 390
+      }
+    },
+    {
+      "tag": "en-dark-390x844",
+      "html": "font-inter dark",
+      "dir": "ltr",
+      "doc": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "bodyScrollWidth": 390,
+        "overflowX": 0
+      },
+      "cards": {
+        "exportCenter": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "borderTopWidth": "0px",
+          "borderTopStyle": "solid",
+          "padding": "0px",
+          "rect": {
+            "w": 362,
+            "h": 218
+          }
+        },
+        "exportHead": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "boxShadow": "none",
+          "rect": {
+            "w": 362,
+            "h": 87
+          }
+        },
+        "rpPanel": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "14px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 362,
+            "h": 239
+          }
+        },
+        "rpMetric": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "11px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "rect": {
+            "w": 362,
+            "h": 119
+          }
+        }
+      },
+      "recessed": {
+        "select": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "borderTopWidth": "1px",
+          "height": "36px",
+          "rect": {
+            "w": 197,
+            "h": 36
+          }
+        },
+        "reportSearch": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "7px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "height": "40px",
+          "rect": {
+            "w": 328,
+            "h": 40
+          }
+        },
+        "reportSelect": {
+          "backgroundColor": "rgb(44, 50, 48)",
+          "borderRadius": "6px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 3px 3px 7px 0px inset, rgba(185, 232, 204, 0.06) -3px -3px 7px 0px inset",
+          "height": "36px",
+          "rect": {
+            "w": 157,
+            "h": 36
+          }
+        },
+        "tableWell": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "borderRadius": "9px",
+          "boxShadow": "none",
+          "borderTopWidth": "1px",
+          "overflowX": "auto",
+          "rect": {
+            "w": 328,
+            "h": 1081
+          }
+        }
+      },
+      "accent": {
+        "exportXlsx": {
+          "backgroundColor": "rgb(255, 106, 61)",
+          "backgroundImage": "none",
+          "color": "rgb(26, 18, 16)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "fontWeight": "500",
+          "height": "36px",
+          "rect": {
+            "w": 128,
+            "h": 36
+          }
+        },
+        "reportExcel": {
+          "backgroundColor": "rgb(255, 106, 61)",
+          "backgroundImage": "none",
+          "color": "rgb(26, 18, 16)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "rect": {
+            "w": 328,
+            "h": 36
+          }
+        },
+        "secondaryCsv": {
+          "backgroundColor": "oklab(0.999994 0.0000455678 0.0000200868 / 0.12)",
+          "backgroundImage": "none",
+          "color": "rgb(244, 245, 245)",
+          "borderRadius": "12px",
+          "boxShadow": "rgba(0, 0, 0, 0.4) 4px 4px 10px 0px, rgba(185, 232, 204, 0.06) -4px -4px 10px 0px",
+          "rect": {
+            "w": 75,
+            "h": 36
+          }
+        }
+      },
+      "chips": {
+        "count": {
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "color": "rgb(244, 245, 245)",
+          "borderRadius": "0px",
+          "boxShadow": "none",
+          "rect": {
+            "w": 72,
+            "h": 19
+          }
+        },
+        "state": {
+          "missing": ".rp-state"
+        }
+      },
+      "exportButtons": [
+        {
+          "testid": "export-xlsx",
+          "text": "Master Excel",
+          "variant": null
+        },
+        {
+          "testid": "export-csv",
+          "text": "CSV",
+          "variant": null
+        },
+        {
+          "testid": "export-json",
+          "text": "JSON",
+          "variant": null
+        },
+        {
+          "testid": "export-zip",
+          "text": "ZIP",
+          "variant": null
+        }
+      ],
+      "exportControls": [
+        "export-platform",
+        "export-sector",
+        "export-status",
+        "export-count"
+      ],
+      "reportButtons": [
+        "report-reset",
+        "report-export-excel"
+      ],
+      "docAfterScroll": {
+        "scrollWidth": 390,
+        "clientWidth": 390
+      }
+    }
+  ],
+  "behaviour": {
+    "countText": "8 طلبًا",
+    "download": "RFQ_Master_Report.csv",
+    "bytes": 3971,
+    "csvHead": "﻿\"Name\",\"Link\",\"RFQ-number\",\"RFQ last date\",\"Country\",\"Sector\",\"Description\",\"Received Date\",\"Email Status\",\"Suppliers C",
+    "message": "نُزّل CSV بعدد 8 طلبًا.",
+    "buttonsBefore": "export-xlsx,export-csv,export-json,export-zip",
+    "buttonsAfter": "export-xlsx,export-csv,export-json,export-zip"
+  }
+}

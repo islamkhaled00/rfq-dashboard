@@ -127,7 +127,7 @@
   /* v19.0.0-beta.1: the local palette is now a thin alias layer over the shared tokens.
      Names are kept so no component or test id has to change. */
   --rfq-navy: var(--nm-hot-solid);
-  --rfq-emerald: #1f7355;
+  --rfq-emerald: #1a6349; /* was #1f7355 = 4.41:1 on the surface; AA needs 4.5 */
   --rfq-canvas: var(--nm-bg);
   --rfq-surface: var(--nm-surface);
   --rfq-text: var(--nm-ink);
@@ -455,12 +455,13 @@
   flex-shrink: 0;
 }
 .rfq-primary {
-  background: var(--nm-hot) !important;
+  /* solid accent: white on the gradient's light end was 3.77:1 */
+  background: var(--nm-hot-solid) !important;
   color: #fff !important;
   box-shadow: 0 10px 22px rgba(224, 48, 26, 0.22);
 }
 .rfq-primary:hover {
-  filter: brightness(1.06);
+  filter: brightness(0.94);
 }
 .rfq-primary:disabled {
   opacity: 0.5;
@@ -577,7 +578,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--nm-hot-solid);
+  color: var(--nm-hot-ink);
   font-weight: 600;
 }
 .rfq-published-link:hover {
@@ -698,7 +699,8 @@
 }
 .rfq-status-draft,
 .rfq-status-closed {
-  color: #65758b;
+  /* #65758b measured 4.18:1 on this tint; 5.29:1 here */
+  color: #55657a;
   background: #eef2f6;
 }
 .dark .rfq-status-pending {

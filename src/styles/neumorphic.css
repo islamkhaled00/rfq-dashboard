@@ -33,7 +33,11 @@
   --nm-lo-2: rgba(158, 158, 158, 0.4);
   --nm-lo-3: rgba(158, 158, 158, 0.34);
   --nm-hot: linear-gradient(135deg, #ff6a3d, #e0301a);
-  --nm-hot-solid: #f2421b; /* spec 11.3 --accent */
+  /* spec 11.3 --accent is #f2421b, but white text on it measures 3.77:1. The solid action
+     colour is one step darker (#e0301a = 4.56:1 with white), and accent *text* uses the ink
+     token below (5.38:1 on the surface). */
+  --nm-hot-solid: #e0301a;
+  --nm-hot-ink: #a8281a;
   --nm-gap: 22px;
 
   /* radii from the reference: xl 46 / lg 30 / md 20 */
@@ -70,7 +74,7 @@
   --muted-foreground: var(--nm-muted);
   --accent: var(--nm-surface);
   --accent-foreground: var(--nm-ink);
-  --destructive: #b3261e;
+  --destructive: #9a1f18; /* #b3261e on its 10% tint measured 4.28:1; 5.30:1 here */
   --border: rgba(0, 0, 0, 0.14); /* decorative only: a raised shadow carries the real boundary */
   --input: #7d7d7d; /* 3.15:1 on --nm-bg: form boundaries stay visible */
   --ring: var(--nm-hot-solid);
@@ -109,6 +113,7 @@
   --nm-lo-2: rgba(0, 0, 0, 0.4);
   --nm-lo-3: rgba(0, 0, 0, 0.45);
   --nm-hot-solid: #ff6a3d;
+  --nm-hot-ink: #ffab97;
 
   --nm-raise: 9px 9px 20px var(--nm-lo), -9px -9px 20px var(--nm-hi);
   --nm-inset: inset 6px 6px 12px var(--nm-lo), inset -6px -6px 12px var(--nm-hi);

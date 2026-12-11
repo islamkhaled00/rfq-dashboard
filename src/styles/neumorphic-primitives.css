@@ -81,7 +81,8 @@ select:focus-visible {
 /* the primary action is the single hot accent of the reference */
 [data-slot='button'][data-variant='default'],
 [data-slot='button'][data-variant='primary'] {
-  background: var(--nm-hot);
+  /* solid, not the gradient: white on #e0301a is 4.56:1, the gradient's light end fails AA */
+  background: var(--nm-hot-solid);
   color: #fff;
   border-color: transparent;
   box-shadow: 0 8px 18px rgba(224, 48, 26, 0.22);
@@ -226,6 +227,9 @@ select:focus-visible {
   box-shadow: var(--nm-flat);
   border-bottom: 0;
   background: var(--nm-surface);
+  /* the sticky header also carries w-[inherit]; without a width that accounts for the 8px
+     margins it stuck 8px past the viewport at 390px */
+  width: calc(100% - 16px);
   margin: 8px 8px 0;
 }
 

@@ -1,0 +1,1761 @@
+{
+  "captured": 100,
+  "findings": [
+    {
+      "name": "shell-dashboard-1920x1080-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-1920x1080-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-1920x1080-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-1920x1080-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-1920x1080-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-1920x1080-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-1920x1080-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-1920x1080-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-1920x1080-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-1920x1080-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-1920x1080-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-1440x900-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-1440x900-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-1440x900-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-1440x900-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-1440x900-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-1440x900-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-1440x900-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-1440x900-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-1440x900-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-1440x900-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-1440x900-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-1440x900-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-1280x800-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-1280x800-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-1280x800-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-1280x800-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-1280x800-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-1280x800-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-1280x800-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-1280x800-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-1280x800-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-1280x800-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-1280x800-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-1280x800-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-768x1024-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle navigation menu",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-768x1024-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10",
+        "div.flex"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-768x1024-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10",
+        "div.flex"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-768x1024-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-768x1024-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "nav.flex",
+        "a.inline-flex",
+        "a.inline-flex",
+        "span.me-2"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-768x1024-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-768x1024-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle navigation menu",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-768x1024-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10",
+        "div.flex"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-768x1024-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10",
+        "div.flex"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-768x1024-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-768x1024-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "nav.flex",
+        "a.inline-flex",
+        "a.inline-flex",
+        "span.me-2"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-768x1024-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-390x844-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle navigation menu",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-390x844-en-light",
+      "overflow": 8,
+      "overflowing": [
+        "header.z-50",
+        "div.relative",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-390x844-en-light",
+      "overflow": 8,
+      "overflowing": [
+        "header.z-50",
+        "div.relative",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-390x844-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-390x844-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-390x844-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-dashboard-390x844-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle navigation menu",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-users-390x844-en-dark",
+      "overflow": 8,
+      "overflowing": [
+        "header.z-50",
+        "div.relative",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-tasks-390x844-en-dark",
+      "overflow": 8,
+      "overflowing": [
+        "header.z-50",
+        "div.relative",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Open menu",
+        "span: Open menu",
+        "span: Open menu"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-chats-390x844-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "span: Search"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-settings-390x844-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme",
+        "label: URLs",
+        "p: Add links to your website, blo"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "shell-apps-390x844-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: Toggle Sidebar",
+        "span: Toggle theme"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-1920x1080-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "div.",
+        "label.",
+        "select.",
+        "label."
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-1920x1080-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-1920x1080-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "div.",
+        "label.",
+        "select.",
+        "label."
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-1920x1080-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-1920x1080-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "div.",
+        "label.",
+        "select.",
+        "label."
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-1920x1080-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-1920x1080-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "div.",
+        "label.",
+        "select.",
+        "label."
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-1920x1080-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-1440x900-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "div.",
+        "label.",
+        "select.",
+        "label."
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-1440x900-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-1440x900-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "div.",
+        "label.",
+        "select.",
+        "label."
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-1440x900-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-1440x900-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "div.",
+        "label.",
+        "select.",
+        "label."
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-1440x900-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-1440x900-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "div.",
+        "label.",
+        "select.",
+        "label."
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-1440x900-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-1280x800-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "tbody.[&_tr:last-child]:border-0"
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-1280x800-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "tbody.[&_tr:last-child]:border-0"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-1280x800-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-1280x800-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "tbody.[&_tr:last-child]:border-0"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-1280x800-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "tbody.[&_tr:last-child]:border-0"
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-1280x800-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "tbody.[&_tr:last-child]:border-0"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-1280x800-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-1280x800-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "tbody.[&_tr:last-child]:border-0"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-768x1024-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-768x1024-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-768x1024-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-768x1024-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-768x1024-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-768x1024-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-768x1024-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-768x1024-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "table.w-full",
+        "thead.[&_tr]:border-b",
+        "tr.border-b",
+        "th.h-10"
+      ],
+      "clipped": [],
+      "unreadable": 0,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-390x844-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object"
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 2,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-390x844-ar-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 2,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-390x844-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 2,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-390x844-en-light",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 2,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-register-390x844-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [
+        "span: تصفية المنصة",
+        "span: القطاع",
+        "span: تصفية الحالة",
+        "span: سريان الموعد، مستقل عن الاعتما"
+      ],
+      "unreadable": 2,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-overview-390x844-ar-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 2,
+      "dir": "rtl"
+    },
+    {
+      "name": "rfq-register-390x844-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [
+        "span: Filter platform",
+        "span: Sector",
+        "span: Filter status",
+        "span: Deadline validity, independent"
+      ],
+      "unreadable": 2,
+      "dir": "ltr"
+    },
+    {
+      "name": "rfq-overview-390x844-en-dark",
+      "overflow": 0,
+      "overflowing": [
+        "div.",
+        "g.[object",
+        "ellipse.[object",
+        "g.[object",
+        "ellipse.[object"
+      ],
+      "clipped": [],
+      "unreadable": 2,
+      "dir": "ltr"
+    }
+  ],
+  "pageErrors": []
+}
