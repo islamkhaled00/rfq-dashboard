@@ -1,0 +1,57 @@
+# REMAINING TASKS — alpha.3 (exact checklist, saved on interruption)
+
+State at save time: backend green (31 unittest + 78 vitest + tsc). No admin screens yet.
+Nothing below is claimed as done.
+
+## 1. Administrative screens (React, existing design system, no neumorphic redesign)
+- [ ] `src/features/rfq/admin/control-center.tsx` — read `GET /api/ai/controls`, toggle each key,
+      re-fetch after every write, show real errors. Keys: kill_switch, enable_crm, enable_gateway,
+      enable_mcp, enable_publish, enable_create, enable_edit, enable_delete, enable_email,
+      enable_sync, enable_platforms, enable_chatgpt, enable_hermes.
+- [ ] `admin/api-keys.tsx` — list/create/rotate/revoke/disable; kind selector (7 kinds);
+      scope multi-select from `GET /api/ai/clients`; platforms; expiry; rate limit;
+      usage from `GET /api/ai/usage`; one-time secret display.
+- [ ] `admin/integrations.tsx` — ChatGPT vs Hermes vs generic client; OAuth metadata links;
+      tool registry from `/api/ai/openapi`; last requests from `/api/ai/audit`;
+      state machine: configured / authorization_required / disconnected / connected (only after a real OAuth token).
+- [ ] `admin/platforms.tsx` — CRUD against `/api/ai/platforms`, capabilities multi-select,
+      enable/disable, test (`tested:false` must render as "not tested"), sync history.
+- [ ] `admin/emails.tsx` — list, create, approve/hold/queue/send/cancel, states + events from the engine.
+- [ ] `admin/suppliers.tsx`, `admin/quotations.tsx` — directory, contacts, dispatch, quotations, comparison, counts.
+- [ ] Navigation entries + routes behind the owner session.
+- [ ] Playwright tests per screen against the real local server (`tools/check-admin-*.mjs`).
+
+## 2. MCP tool coverage still missing
+- create_rfq, update_rfq, approve_rfq, unpublish_rfq, delete_rfq, restore_rfq
+- sync_all_platforms, export_*, generate_report, download_backup
+- get_attachments, upload_attachment, download_attachment, delete_attachment
+- send_rfq_email, approve_email, resume_email_sending, cancel_email, get_email_delivery_report
+- search_suppliers (search variant), get_quotation, get_dashboard_stats
+(Existing: 25 tools registered; new ones need handlers over the same services.)
+
+## 3. Owner-controlled Cloudflare Worker (`owner-gateway/`)
+- worker.ts (Hono or raw fetch), wrangler.toml, schema.sql (D1), secrets template,
+  auth middleware (owner session + HMAC-signed client tokens), scope enforcement,
+  kill switch, audit table, recovery code, revocation propagation, cache TTL,
+  local `wrangler dev` test script, `node --test` unit tests, deploy checklist.
+
+## 4. Binary attachment export
+- IndexedDB reader in the browser export path (blobs → ZIP with relative paths + SHA-256)
+- server endpoint for connector-hosted bytes
+- byte-for-byte verification test (create binary → export → reopen ZIP → compare)
+
+## 5. Engineer package
+- `RFQ-Desk-Engineer-Integration-v19.zip` (OpenAPI json, connector_sdk, mock server,
+  contracts, examples, tests, ENGINEER_INTEGRATION_GUIDE.md)
+
+## 6. Docs to update after the above
+IMPLEMENTATION_STATUS (per-requirement matrix with the five status categories),
+SECURITY_REPORT.md, FUNCTIONAL_ACCEPTANCE_REPORT.md, CHATGPT_CONNECTION_GUIDE,
+OWNER_CONTROL_GUIDE, DEPLOYMENT_GUIDE.
+
+## 7. Release (only after the gate passes)
+`v19.0.0-alpha.3` + `RFQ-Desk-v19-alpha.3-functional.zip` + engineer zip, SHA256 + CRC verified.
+
+## Genuine external blockers (unchanged)
+public HTTPS endpoint, ChatGPT workspace eligibility, production platform connectors and
+credentials, production SMTP credentials, Cloudflare account authorization.

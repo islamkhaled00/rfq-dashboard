@@ -24,6 +24,9 @@ TOOLS = [
     'get_published_links', 'get_platform_status',
     'rfq_list_requests', 'rfq_get_request', 'rfq_submit_request', 'rfq_update_request',
     'rfq_list_drafts', 'rfq_get_draft', 'rfq_update_draft',
+    'list_platforms', 'test_platform_connection', 'list_connector_operations', 'sync_platform',
+    'list_suppliers', 'get_supplier', 'list_quotations', 'get_rfq_recipients',
+    'get_email_status', 'hold_email', 'publish_rfq',
 ]
 TOOL_SCOPES = {
     'get_dashboard': 'dashboard.read', 'list_rfqs': 'rfq.read', 'get_rfq': 'rfq.read',
@@ -32,6 +35,12 @@ TOOL_SCOPES = {
     'rfq_list_requests': 'rfq.read', 'rfq_get_request': 'rfq.read',
     'rfq_submit_request': 'rfq.create', 'rfq_update_request': 'rfq.update',
     'rfq_list_drafts': 'rfq.read', 'rfq_get_draft': 'rfq.read', 'rfq_update_draft': 'rfq.update',
+    'list_platforms': 'platforms.read', 'test_platform_connection': 'platforms.read',
+    'list_connector_operations': 'platforms.read', 'sync_platform': 'platforms.sync',
+    'list_suppliers': 'suppliers.read', 'get_supplier': 'suppliers.read',
+    'list_quotations': 'quotations.read', 'get_rfq_recipients': 'quotations.read',
+    'get_email_status': 'mail.read', 'hold_email': 'mail.hold',
+    'publish_rfq': 'rfq.publish',
 }
 COOKIE = 'rfq_owner'
 
@@ -69,6 +78,75 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     endpoint = f'http://127.0.0.1:{port}/mcp'
     private_file = store.bootstrap(endpoint, ui_origin)
     server = MCPServer('rfq-ai-bridge', instructions='Use rfq_list_drafts/rfq_get_draft/rfq_update_draft for the central dashboard. All draft edits revoke owner approval. The four *_request tools retain the separate legacy proposal API for compatibility only. Source labels are caller-declared. No publishing, approval or deletion capability.', log_level='CRITICAL')
+
+    @server.tool()
+    def list_platforms() -> dict:
+        """Registered platforms with capabilities and status; no live connection is implied."""
+        require('list_platforms')
+        return {'items': platforms.list()}
+
+    @server.tool()
+    def test_platform_connection(id: str) -> dict:
+        """Never returns success without a connector implementation."""
+        require('test_platform_connection')
+        return platforms.test(id)
+
+    @server.tool()
+    def list_suppliers(query: str | None = None) -> dict:
+        """Supplier directory entries actually stored in this deployment."""
+        require('list_suppliers')
+        return {'items': directory.suppliers(query)}
+
+    @server.tool()
+    def get_supplier(id: str) -> dict:
+        """One supplier record."""
+        require('list_suppliers')
+        return directory.supplier(id)
+
+    @server.tool()
+    def list_quotations(rfq_id: str) -> dict:
+        """Quotations actually recorded for an RFQ."""
+        require('list_quotations')
+        return {'items': directory.quotations(rfq_id)}
+
+    @server.tool()
+    def get_rfq_recipients(rfq_id: str) -> dict:
+        """Suppliers actually dispatched to, not suggestions."""
+        require('list_quotations')
+        return directory.counts(rfq_id)
+
+    @server.tool()
+    def get_email_status(id: str) -> dict:
+        """Email state and provider events."""
+        require('get_email_status')
+        return mailer.get(id)
+
+    @server.tool()
+    def hold_email(id: str) -> dict:
+        """Place a pending email on hold (owner approval still required to send)."""
+        require('hold_email')
+        return mailer.transition(id, 'held', 'agent')
+
+    @server.tool()
+    def list_connector_operations(platform_id: str) -> dict:
+        """Connector operation log; every entry is a real attempt."""
+        require('list_platforms')
+        return {'items': [row for row in connectors.history() if row['platform'] == platform_id]}
+
+    @server.tool()
+    def sync_platform(id: str) -> dict:
+        """Returns integration_unavailable until a connector exists."""
+        require('sync_platform', 'enable_sync')
+        try:
+            return connectors.run(id, 'sync')
+        except Unavailable:
+            raise BridgeError(503, f'integration_unavailable: sync on {id}')
+
+    @server.tool()
+    def publish_rfq(record: dict) -> dict:
+        """Publishing requires a connected platform; never faked."""
+        require('publish_rfq', 'enable_publish')
+        raise BridgeError(503, 'integration_unavailable: publish requires a connected platform')
 
     @server.tool()
     def rfq_list_requests() -> dict:
