@@ -29,13 +29,20 @@ shipped. Both are corrected here.
 | Excel 12 columns + hyperlinks + injection guard — **server/MCP writer** | IT | `ai_bridge/spreadsheet.py`, `export_excel` in `server.py` | `test_bridge.py::test_workbook_master_export_is_real` (reopens the real file with openpyxl) and `test_master_workbook_columns_and_injection_guard`; the browser twin `src/features/rfq/master-export.ts` stays IT (`tools/check-v18-export.mjs`, 4/4) |
 | PDF export (server/MCP writer, Arabic shaping) | IT | `ai_bridge/pdf_report.py`, `export_pdf` in `server.py` | `test_verification_pdf_report_is_a_real_document` (pypdf reopens the file, embedded Amiri font, real numbers) + `test_pdf_shaping_is_applied_only_to_arabic` |
 | Browser IndexedDB reader for the local export path | **NI** | — | — |
-| Engineer integration package zip | **NI** | — | — |
+| Engineer integration package zip | IT | `engineer/`, `tools/build-engineer-package.py` | `PackagingTests` (CRC, required entries, 55-tool registry == TOOLS, SHA256SUMS, no secrets) + `engineer/tests/test_connector_contract.py` 8/8 against the packaged mock |
 | Public HTTPS endpoint / ChatGPT workspace authorization | ECB | — | — |
 | Production connectors / SMTP credentials | ECB | — | — |
 
+## Acceptance gate
+
+`tools/run-acceptance.sh` → **8/8 steps**: backend unittest (40), frontend vitest (78),
+`tsc -b`, production `vite build`, engineer package build, connector contract vs the packaged
+mock (8/8), Cloudflare workerd + local D1 runtime (5/5), seven admin screens in a real browser
+(60/60 assertions).
+
 ## Last verified run
 
-`python -m unittest discover -s ai_bridge -p "test_*.py" -t .` → **39 tests OK**
+`python -m unittest discover -s ai_bridge -p "test_*.py" -t .` → **40 tests OK**
 `./node_modules/.bin/vitest run --config vitest.rfq.config.ts` → **78 passed / 13 files**
 `./node_modules/.bin/tsc -b` → clean
 

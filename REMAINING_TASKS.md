@@ -1,7 +1,7 @@
 # CHECKPOINT — resume here
 
-Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the attachment
-byte store). `HEAD` was pushed to `origin/v19` after a full green run.
+Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the engineer
+integration package). `HEAD` was pushed to `origin/v19` after a full green run.
 **Task 1 (seven admin screens) is DONE and browser-tested** against a live bridge
 (8798) and vite (8788). The rerun after the tool-registry change reports **60/60 assertions
 across 6 scripts** (`tools/run-admin-checks.sh`, one bridge restart per script); the older
@@ -22,8 +22,9 @@ Evidence: `test_bridge.py::test_unified_email_tools_are_real` (real MCP session)
 auto-filter, RTL for Arabic, live `directory.counts` numbers and the v18 injection guard.
 Evidence: `test_workbook_master_export_is_real` reopens the produced file;
 `test_master_workbook_columns_and_injection_guard` covers the hyperlink and `safe_cell` cases.
-Backend green: 39/39 unittest, 78/78 vitest, tsc -b clean.
-Next unfinished: engineer integration package, alpha.3 release gate.
+Backend green: 40/40 unittest, 78/78 vitest, tsc -b clean.
+Next unfinished: alpha.3 release gate (functional zip + tag + GitHub release; push needs owner
+authentication).
 `IMPLEMENTATION_STATUS.md` was reconciled with this file and the actual source (it pointed at
 a non-existent `versions/v19-production` and still called the screens/Worker NI).
 
@@ -186,17 +187,47 @@ Known gaps in these screens (not bugs, missing server support):
 - [x] Result after the registry change (`52 -> 55` tools): api-keys 10, control-center 12,
   emails 8, integrations 8, platforms 10, suppliers-quotations 12 → **60 passed, 0 failed**.
 
-## 5. Engineer package
-- `RFQ-Desk-Engineer-Integration-v19.zip` (OpenAPI json, connector_sdk, mock server,
-  contracts, examples, tests, ENGINEER_INTEGRATION_GUIDE.md)
+## 5. Engineer package — DONE
+- [x] `engineer/` — `ENGINEER_INTEGRATION_GUIDE.md`, `contracts/auth-and-scopes.md`
+      (OAuth 2.1 + PKCE, kinds, full scope table, gateway `/v1/verify`),
+      `contracts/core-contracts.md` (list/read/create/update/approve/publish/unpublish/
+      soft-delete/restore/sectors/attachments/suppliers/quotations/email/export/sync,
+      published-URL requirements), `contracts/errors-and-webhooks.md` (every structured
+      error code, webhook signature contract, sync semantics).
+- [x] `engineer/mock_connector/server.py` — stdlib mock implementing the contract in memory,
+      banner-marked development-only, publishes `https://mock.invalid/...` (no fake success),
+      validates attachment names/digests exactly like the bridge.
+- [x] `engineer/tests/test_connector_contract.py` — 8 contract tests (auth fails closed,
+      create/read/update/revision-conflict, publish requires approval, real https URL shape,
+      unpublish, soft delete + restore, attachment refusals, sync, export) → **8/8 against the
+      mock**; the engineer must keep them green unmodified against their own connector.
+- [x] `tools/build-engineer-package.py` — builds `dist/RFQ-Desk-Engineer-Integration-v19.zip`
+      from the live source: `generated/tools.json` (55 tools, name + scope + docstring, in
+      `TOOLS` order), `generated/openapi.json`, `generated/scopes.json`,
+      `generated/REGISTRY.md`, `SHA256SUMS.txt`. It refuses to package anything containing
+      owner tokens, signing keys, bootstrap files or databases.
+- [x] `PackagingTests` verifies the archive: CRC, required entries, registry == `TOOLS`,
+      every tool has a scope + docstring, SHA256SUMS covers every file, no secret markers,
+      no `owner-access.html` / DB / `.env` / nested `dist`.
+
+## 5b. Full acceptance gate — GREEN
+`tools/run-acceptance.sh` runs eight steps and fails loudly if any of them is missing:
+backend unittest · frontend vitest · `tsc -b` · `vite build` · engineer package build ·
+connector contract vs the packaged mock · Cloudflare workerd + local D1 runtime ·
+seven admin screens in a real browser. Last run: **8/8 steps passed**.
+One flake was fixed properly on the way: `rate_check` read the wall clock, so the "61st call is
+refused" assertion could straddle a window boundary. It now takes an optional `at=` timestamp and
+the test pins it; production behaviour is unchanged, and a new window is asserted to reset.
 
 ## 6. Docs to update after the above
 IMPLEMENTATION_STATUS (per-requirement matrix with the five status categories),
 SECURITY_REPORT.md, FUNCTIONAL_ACCEPTANCE_REPORT.md, CHATGPT_CONNECTION_GUIDE,
 OWNER_CONTROL_GUIDE, DEPLOYMENT_GUIDE.
 
-## 7. Release (only after the gate passes)
-`v19.0.0-alpha.3` + `RFQ-Desk-v19-alpha.3-functional.zip` + engineer zip, SHA256 + CRC verified.
+## 7. Release — assets buildable locally; publishing blocked on GitHub auth
+`v19.0.0-alpha.3` + `RFQ-Desk-v19-alpha.3-functional.zip` (built with `git archive` from the
+verified commit) + the engineer zip, SHA256 + CRC verified. Pushing the tag and creating the
+GitHub release needs owner GitHub authentication; local `git push` currently asks for a username.
 
 ## Genuine external blockers (unchanged)
 public HTTPS endpoint, ChatGPT workspace eligibility, production platform connectors and

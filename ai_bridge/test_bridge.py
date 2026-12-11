@@ -926,5 +926,77 @@ class HTTPTests(unittest.TestCase):
                 local.read('QA-ATT-2', 'ar', 1)
 
 
+class PackagingTests(unittest.TestCase):
+    """The engineer package must contain the live registry and no owner material."""
+
+    def test_engineer_package_is_built_from_source_and_leaks_nothing(self):
+        import hashlib
+        import importlib.util
+        import json
+        import tempfile
+        import zipfile
+        from pathlib import Path as _Path
+        module_path = ROOT / 'tools' / 'build-engineer-package.py'
+        spec = importlib.util.spec_from_file_location('build_engineer_package', module_path)
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        from ai_bridge.server import TOOLS
+
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as folder:
+            result = builder.build(_Path(folder), quiet=True)
+            archive_path = _Path(result['path'])
+            self.assertTrue(archive_path.is_file())
+            self.assertEqual(archive_path.name, 'RFQ-Desk-Engineer-Integration-v19.zip')
+            self.assertEqual(result['sha256'], hashlib.sha256(archive_path.read_bytes()).hexdigest())
+
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertIsNone(archive.testzip(), 'zip CRC failure')
+                names = set(archive.namelist())
+                for required in ('ENGINEER_INTEGRATION_GUIDE.md', 'contracts/auth-and-scopes.md',
+                                 'contracts/core-contracts.md', 'contracts/errors-and-webhooks.md',
+                                 'generated/tools.json', 'generated/openapi.json', 'generated/scopes.json',
+                                 'generated/REGISTRY.md', 'mock_connector/server.py',
+                                 'mock_connector/README.md', 'tests/test_connector_contract.py',
+                                 'examples/platform-config.json', 'examples/env.example',
+                                 'SHA256SUMS.txt'):
+                    self.assertIn(required, names)
+                for forbidden in ('owner-access.html', 'rfq.sqlite3', '.env', 'dist'):
+                    self.assertFalse([name for name in names if name.startswith(forbidden)],
+                                     f'{forbidden} must not be packaged')
+
+                registry = json.loads(archive.read('generated/tools.json'))
+                self.assertEqual([entry['name'] for entry in registry], list(TOOLS))
+                self.assertTrue(all(entry['scope'] for entry in registry), 'a tool has no scope')
+                self.assertTrue(all(entry['description'] for entry in registry), 'a tool has no docstring')
+
+                scopes = json.loads(archive.read('generated/scopes.json'))
+                self.assertIn('mcp.access', scopes['scopes'])
+                self.assertIn('publish', scopes['platform_capabilities'])
+
+                spec_doc = json.loads(archive.read('generated/openapi.json'))
+                self.assertEqual(spec_doc['x-mcp-tools'], list(TOOLS))
+                self.assertIn('/mcp', spec_doc['paths'])
+
+                sums = archive.read('SHA256SUMS.txt').decode('utf-8').splitlines()
+                listed = {}
+                for line in sums:
+                    digest, name = line.split('  ', 1)
+                    listed[name] = digest
+                self.assertEqual(len(listed), len(names) - 1, 'SHA256SUMS must cover every other file')
+                for name, digest in listed.items():
+                    self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest, name)
+
+                for name in names:
+                    text = archive.read(name).decode('utf-8', 'ignore')
+                    for needle in ('OWNER_TOKEN=own_', 'SIGNING_KEY=', 'BEGIN OPENSSH', 'bearer ey'):
+                        self.assertNotIn(needle, text, f'{name} leaks {needle}')
+                guide = archive.read('ENGINEER_INTEGRATION_GUIDE.md').decode('utf-8')
+                self.assertIn('engineer-hosted server is the authoritative store', guide)
+                self.assertIn('integration_unavailable',
+                              archive.read('contracts/errors-and-webhooks.md').decode('utf-8'))
+                mock_source = archive.read('mock_connector/server.py').decode('utf-8').lower()
+                self.assertIn('never register this as a production platform', mock_source)
+
+
 if __name__ == '__main__':
     unittest.main()

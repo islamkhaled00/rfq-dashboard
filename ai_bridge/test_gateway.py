@@ -2,7 +2,7 @@
 import json, tempfile, time, unittest
 from pathlib import Path
 
-from .gateway import Gateway, SCOPES, RATE_LIMIT
+from .gateway import Gateway, SCOPES, RATE_LIMIT, RATE_WINDOW
 from .store import Store, BridgeError
 
 
@@ -62,13 +62,18 @@ class GatewayTests(unittest.TestCase):
             self.g.set_control('unknown_switch', True)
 
     def test_rate_limit_blocks_after_window_capacity(self):
+        # The window edge is a fixed multiple of RATE_WINDOW, so the timestamp is pinned:
+        # reading the wall clock here is what made this assertion flap across a boundary.
         client = self.g.create_client('burst', ['mcp.access'])
+        fixed = 1_800_000_000.0
         for _ in range(RATE_LIMIT):
-            self.g.rate_check(client['id'])
+            self.g.rate_check(client['id'], at=fixed)
         with self.assertRaises(BridgeError) as limited:
-            self.g.rate_check(client['id'])
+            self.g.rate_check(client['id'], at=fixed)
         self.assertEqual(limited.exception.status, 429)
-        self.g.rate_check('another-client')
+        self.g.rate_check('another-client', at=fixed)
+        # a new window starts counting from zero again
+        self.g.rate_check(client['id'], at=fixed + RATE_WINDOW)
 
     def test_audit_and_idempotency(self):
         client = self.g.create_client('writer', ['mcp.access', 'rfq.create'])

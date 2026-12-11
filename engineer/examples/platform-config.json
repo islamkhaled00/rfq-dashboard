@@ -1,0 +1,11 @@
+{
+  "_comment": "Placeholders only. The owner registers the platform in Owner Console -> Platforms; an engineer never writes these values.",
+  "id": "made-eg",
+  "name": { "ar": "صنع في مصر - مصر", "en": "Made in Egypt - Egypt" },
+  "api_base_url": "https://platform.example.com/api",
+  "enabled": false,
+  "capabilities": ["list", "read", "create", "update", "approve", "publish", "attachments", "suppliers", "quotations", "email", "sync", "export"],
+  "webhook_url": "https://connector.example.com/hooks/rfq-desk",
+  "credential_scope_hint": ["platforms.read", "platforms.sync", "rfq.create", "rfq.update", "rfq.approve"],
+  "notes": "api_base_url must be public HTTPS on 443 or 8443; loopback, private ranges and metadata IPs are rejected before any call."
+}

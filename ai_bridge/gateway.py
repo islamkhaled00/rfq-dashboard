@@ -281,8 +281,9 @@ class Gateway:
         return client
 
     # ---------- rate limit ----------
-    def rate_check(self, client_id: str, limit: int | None = None):
-        window = int(time.time() // RATE_WINDOW)
+    def rate_check(self, client_id: str, limit: int | None = None, at: float | None = None):
+        """Count one call against the client's fixed window. `at` exists so the window edge is testable."""
+        window = int((time.time() if at is None else at) // RATE_WINDOW)
         key = f'rate:{client_id}:{window}'
         with self.store.tx() as db:
             own = db.execute('SELECT rate_limit FROM clients WHERE id=?', (client_id,)).fetchone()
