@@ -55,5 +55,7 @@ whatever that run prints. Older notes cite 52 and the brief cites 60 — neither
 here as a fact, and no script asserts a hardcoded tool count (the Integrations screen compares
 its rendered list against `x-mcp-tools` from `/api/ai/openapi`).
 
-No alpha.3 archive exists: the functional gate (attachment bytes, Excel/PDF writers,
-engineer package) is not satisfied. Exact remaining work is in `REMAINING_TASKS.md`.
+alpha.3 is published: tag `v19.0.0-alpha.3` → `071327c`, prerelease at
+https://github.com/islamkhaled00/rfq-dashboard/releases/tag/v19.0.0-alpha.3 with both archives and
+their SHA-256 manifest; assets were re-downloaded anonymously and matched byte for byte.
+The alpha.3 development phase is closed; work continues in `v19.0.0-beta.1` per instructions.

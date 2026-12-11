@@ -238,8 +238,15 @@ GitHub release needs owner GitHub authentication; local `git push` currently ask
       `2d4c5834f2442be2e9dce877ebc69bcbe6d5dc4183f89bcf12fe4a37ae184202`.
 - [x] `FUNCTIONAL_ACCEPTANCE_REPORT.md` and `SECURITY_REPORT.md` describe `071327c` and are
       committed separately (documentation-only commit).
-- [ ] GitHub Release object + asset upload — needs an API credential the owner holds
-      (`git push` works; Releases do not). Then verify anonymous download sizes and digests.
+- [x] GitHub prerelease published: https://github.com/islamkhaled00/rfq-dashboard/releases/tag/v19.0.0-alpha.3
+      (via an authenticated `gh` 2.107.0 CLI session; no token was read, printed or copied).
+      Assets uploaded: functional zip, engineer zip, `SHA256SUMS-release.txt`, release notes and
+      both reports. Verified by **anonymous** download (HTTP 200, no credentials): functional
+      6,419,168 bytes / `24a2c773…22e87`, engineer 26,228 bytes / `2d4c5834…184202`, both equal to
+      the local digests; `zipfile.testzip()` ok on both; the functional archive contains no
+      `node_modules/`, `dist/` or `qa/`. GitHub's own asset digests match as well.
+- [x] Previous releases untouched: `v19.0.0-alpha.2` still resolves and was never rewritten.
+- Closed: alpha.3 development phase. Next phase is `v19.0.0-beta.1` (UI/UX redesign), not started.
 - Next phase after closure: `v19.0.0-beta.1` (UI/UX redesign), not started, per instructions.
 
 ## Genuine external blockers (unchanged)
