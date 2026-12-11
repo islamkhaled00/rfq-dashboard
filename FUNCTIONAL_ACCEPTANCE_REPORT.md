@@ -113,7 +113,8 @@ UI-phase evidence (separate from this gate): `UI_UX_IMPLEMENTATION_REPORT.md` an
 visual matrix 170 captures / 0 findings, axe 0 violations on 13 pages + 4 embedded
 configurations, AX tree 15/15.
 
-beta.1 archive (built from the tagged commit with `tools/build-beta-release.sh`, which
-verifies CRC, required entries, forbidden paths and secret markers):
-`RFQ-Desk-v19-beta.1-neumorphic.zip`, 5,344,793 bytes,
-SHA-256 `5f35326eaa944abf1b25e353008619d8af1576548558f0bb67b8ba25760b572e`.
+beta.1 archive: `RFQ-Desk-v19-beta.1-neumorphic.zip`, built from the tagged commit with
+`tools/build-beta-release.sh` (which verifies CRC, required entries, forbidden paths and
+secret markers). The size and SHA-256 are published next to the asset in
+`SHA256SUMS-release.txt`, because a hash written inside the archive would change the
+archive it describes.
