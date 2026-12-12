@@ -114,10 +114,23 @@ class Transfers:
                     content_type=row[5], size=row[6])
 
     def _charge(self, client_id, size):
+        """Reserve quota atomically; two concurrent uploads cannot both pass the same limit."""
+        limit = daily_quota()
+        size = int(size)
         with self.store.tx() as db:
+            row = db.execute('SELECT bytes FROM transfer_usage WHERE client_id=? AND day=?',
+                             (client_id, today())).fetchone()
+            used = int(row[0]) if row else 0
+            if used + size > limit:
+                raise BridgeError(429, f'daily_transfer_quota_exceeded: {used}+{size} > {limit}')
             db.execute('INSERT INTO transfer_usage (client_id, day, bytes) VALUES (?,?,?) '
                        'ON CONFLICT(client_id, day) DO UPDATE SET bytes = bytes + excluded.bytes',
-                       (client_id, today(), int(size)))
+                       (client_id, today(), size))
+
+    def _refund(self, client_id, size):
+        with self.store.tx() as db:
+            db.execute('UPDATE transfer_usage SET bytes = MAX(bytes - ?, 0) '
+                       'WHERE client_id=? AND day=?', (int(size), client_id, today()))
 
     # -- transfer --------------------------------------------------------------------------
     async def receive(self, request, ticket, client_id, expected_sha=None, confirm=None):
@@ -150,16 +163,22 @@ class Transfers:
             # streaming wins, and the temp file is removed below.
             if confirm is not None:
                 await confirm()
-            record = self.blobs.commit_stream(ticket['rfq_id'], ticket['language'], ticket['slot'],
-                                              ticket['name'], temp, written, sha,
-                                              ticket['content_type'], ceiling=ceiling)
+            # Quota is reserved before the bytes become visible, and refunded if the commit
+            # itself fails, so a rejected upload never counts against the day.
+            self._charge(client_id, written)
+            try:
+                record = self.blobs.commit_stream(ticket['rfq_id'], ticket['language'], ticket['slot'],
+                                                  ticket['name'], temp, written, sha,
+                                                  ticket['content_type'], ceiling=ceiling)
+            except BaseException:
+                self._refund(client_id, written)
+                raise
         except BaseException:
             try:
                 temp.unlink()
             except OSError:
                 pass
             raise
-        self._charge(client_id, written)
         self.audit(client_id, 'attachment_upload', 'attachments.write', True,
                    f"{ticket['rfq_id']}:{ticket['slot']}:{written} bytes {sha[:12]}")
         return {'attachment': record, 'sha256': sha, 'size': written}

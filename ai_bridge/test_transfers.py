@@ -470,5 +470,84 @@ class AttachmentTransferTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(survivor.content).hexdigest(), digest)
 
 
+    # ---------- revocation during a live stream, and concurrent quota ----------
+    def test_27_revocation_mid_stream_discards_the_upload(self):
+        import concurrent.futures
+        import threading
+        writer = self._fixtures['writer']
+        size = 6 * 1024 * 1024
+        issued = self.ticket(writer, 'P1-EG-1', size, name='revoked.pdf', slot=2)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        ticket = issued.json()['ticket']
+        started = threading.Event()
+
+        def slow_body():
+            # 64 KiB chunks with a pause: the request is genuinely still streaming when the
+            # credential is revoked below.
+            sent = 0
+            while sent < size:
+                chunk = b'\0' * (64 * 1024)
+                started.set()
+                yield chunk
+                sent += len(chunk)
+                time.sleep(0.02)
+
+        def upload():
+            return self.http.post('/api/ai/attachments/upload', content=slow_body(),
+                                  headers={'Authorization': 'Bearer ' + writer['token'],
+                                           'X-RFQ-Ticket': ticket,
+                                           'Content-Type': 'application/octet-stream'})
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(upload)
+            self.assertTrue(started.wait(5), 'upload never started')
+            time.sleep(0.2)
+            revoked = self.http.post(f"/api/ai/clients/{writer['id']}/revoke", json={},
+                                     headers=self.headers)
+            self.assertEqual(revoked.status_code, 200, revoked.text)
+            result = future.result(timeout=120)
+
+        self.assertIn(result.status_code, (401, 403), result.text)
+        staged = Path(self.tmp.name) / 'blobs' / 'incoming'
+        self.assertEqual([p for p in staged.glob('*.part')] if staged.exists() else [], [])
+        # Whatever slot 2 holds, it is not the bytes this revoked request streamed.
+        expected = hashlib.sha256(b'\0' * size).hexdigest()
+        survivor = self.download(self._fixtures['eg'], 'P1-EG-1', slot=2)
+        if survivor.status_code == 200:
+            self.assertNotEqual(hashlib.sha256(survivor.content).hexdigest(), expected)
+
+    def _ticket_for(self, client, rfq_id, size, slot=0, name='probe.pdf'):
+        return self.http.post('/api/ai/attachments/tickets', json={
+            'rfq_id': rfq_id, 'language': 'ar', 'slot': slot, 'name': name,
+            'content_type': 'application/pdf', 'size': size},
+            headers={'Authorization': 'Bearer ' + client['token']})
+
+    def test_28_concurrent_uploads_cannot_overspend_the_daily_quota(self):
+        import concurrent.futures
+        fresh = self._make_client(self, 'p1-quota', [], kind='engineer', mode='all')
+        size = 2 * 1024 * 1024
+        first = self._ticket_for(fresh, 'P1-EG-1', size, slot=0)
+        second = self._ticket_for(fresh, 'P1-EG-1', size, slot=1)
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(second.status_code, 200, second.text)
+        blob = os.urandom(size)
+        digest = hashlib.sha256(blob).hexdigest()
+        original = os.environ.get('RFQ_ATTACHMENT_DAILY_QUOTA')
+        # Enough for exactly one of the two uploads.
+        os.environ['RFQ_ATTACHMENT_DAILY_QUOTA'] = str(int(size * 1.5))
+        try:
+            def send(ticket):
+                return self.upload(fresh, ticket, blob, digest).status_code
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                codes = sorted(pool.map(send, [first.json()['ticket'], second.json()['ticket']]))
+        finally:
+            if original is None:
+                os.environ.pop('RFQ_ATTACHMENT_DAILY_QUOTA', None)
+            else:
+                os.environ['RFQ_ATTACHMENT_DAILY_QUOTA'] = original
+        self.assertEqual(codes, [201, 429], codes)
+
+
 if __name__ == '__main__':
     unittest.main()
