@@ -149,6 +149,17 @@ security records, and an isolated restore test on synthetic data), then sensitiv
 approvals with adversarial untrusted-content tests, then distributed rate limiting, engineer
 package, documentation and the full acceptance gate.
 
+## BETA.2 CHECKPOINT — transfer authorization revalidation (section 1.D)
+
+- The upload route re-resolves the bearer credential and re-checks record/platform authority
+  **after** the body streams and **before** the staged bytes are committed; a revocation, disabled
+  client, narrowed platform or armed kill switch during a transfer discards the temp file.
+- `ai_bridge/test_transfers.py` now 18/18: concurrent redemption (exactly one 201, one 403),
+  traversal/unsafe/reserved filenames, overlong name, invalid content type, ticket bound to the
+  requesting client, kill switch after issuance (503, nothing stored, unspent ticket still valid
+  after release), empty slot 404 - on top of the size/roundtrip/quota/expiry cases.
+- Full backend suite **135 OK**. Frontend wiring and IndexedDB migration remain unstarted.
+
 ## BETA.2 CHECKPOINT — large attachment transfers (>= 25 MiB)
 
 - Dedicated streamed transfer routes, no global body-limit change: `POST /api/ai/attachments/tickets`
