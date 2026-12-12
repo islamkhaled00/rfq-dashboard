@@ -1433,7 +1433,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/agent-key', api, methods=['POST']),
         Route('/api/ai/attachments/tickets', api, methods=['POST']),
         Route('/api/ai/attachments/upload', api, methods=['POST']),
-        Route('/api/ai/attachments/blob/{rfq}/{language}/{slot}', api, methods=['GET', 'DELETE']),
+        Route('/api/ai/attachments/blob/{rfq}/{language}/{slot}', api,
+              methods=['GET', 'HEAD', 'DELETE']),
         Route('/api/ai/clients', api, methods=['GET', 'POST']),
         Route('/api/ai/clients/{id}/enable', api, methods=['POST']),
         Route('/api/ai/clients/{id}/platforms', api, methods=['POST']),
@@ -1580,7 +1581,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     cors_app = CORSMiddleware(Guard(), allow_origins=[ui_origin], allow_credentials=True,
                              allow_methods=['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
                              allow_headers=['Content-Type', 'X-RFQ-Review', 'X-RFQ-Ticket',
-                                            'X-RFQ-SHA256'])
+                                            'X-RFQ-SHA256'],
+                             # Without this the browser cannot read the digest it must verify.
+                             expose_headers=['X-RFQ-SHA256'])
 
     class HostGuard:
         # CORS answers preflight itself, so Host checks must also wrap it.
