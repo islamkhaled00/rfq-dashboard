@@ -230,9 +230,12 @@ class AttachmentTransferTests(unittest.TestCase):
         refused = self.ticket(reader, 'P1-EG-1', 1024)
         self.assertEqual(refused.status_code, 403, refused.text)
 
-    def test_10_upload_requires_a_bearer_credential(self):
-        refused = self.http.post('/api/ai/attachments/upload', content=b'z' * 32,
-                                 headers={'Content-Type': 'application/octet-stream'})
+    def test_10_upload_requires_a_credential_of_some_kind(self):
+        import httpx2
+        # A fresh client carries neither a bearer token nor the owner session cookie.
+        with httpx2.Client(base_url=self.base) as anonymous:
+            refused = anonymous.post('/api/ai/attachments/upload', content=b'z' * 32,
+                                     headers={'Content-Type': 'application/octet-stream'})
         self.assertEqual(refused.status_code, 401, refused.text)
 
     # ---------- quota ----------
@@ -332,6 +335,30 @@ class AttachmentTransferTests(unittest.TestCase):
         # The ticket was never spent while the switch was armed, so it still works afterwards.
         self.assertEqual(self.upload(writer, ticket, blob).status_code, 201)
         self.assertEqual(self.download(writer, 'P1-EG-1', slot=2).status_code, 200)
+
+    def test_19_owner_browser_session_can_transfer_without_a_bearer(self):
+        """The RFQ Desk UI authenticates with its session cookie, not a client token."""
+        blob = os.urandom(3072)
+        digest = hashlib.sha256(blob).hexdigest()
+        issued = self.http.post('/api/ai/attachments/tickets', json={
+            'rfq_id': 'P1-EG-1', 'language': 'en', 'slot': 1, 'name': 'ui.pdf',
+            'content_type': 'application/pdf', 'size': len(blob)}, headers=self.headers)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        stored = self.http.post('/api/ai/attachments/upload', content=blob,
+                                headers={**self.headers, 'X-RFQ-Ticket': issued.json()['ticket'],
+                                         'Content-Type': 'application/octet-stream',
+                                         'X-RFQ-SHA256': digest})
+        self.assertEqual(stored.status_code, 201, stored.text)
+        self.assertEqual(stored.json()['sha256'], digest)
+        fetched = self.http.get('/api/ai/attachments/blob/P1-EG-1/en/1', headers=self.headers)
+        self.assertEqual(fetched.status_code, 200, fetched.text[:200])
+        self.assertEqual(fetched.content, blob)
+
+    def test_20_cookie_transfer_without_the_origin_header_is_refused(self):
+        refused = self.http.post('/api/ai/attachments/tickets', json={
+            'rfq_id': 'P1-EG-1', 'language': 'ar', 'slot': 0, 'name': 'x.pdf', 'size': 1024})
+        self.assertEqual(refused.status_code, 403, refused.text)
+        self.assertIn('Origin', refused.json()['error'])
 
     def test_18_empty_slot_is_not_found(self):
         writer = self._fixtures['writer']

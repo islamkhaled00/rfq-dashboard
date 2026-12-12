@@ -155,6 +155,21 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         CURRENT.set(client)
         return client
 
+    def transfer_client(request, tool):
+        """A transfer caller is either a bearer client or the owner's own browser session.
+
+        The browser path is cookie-authenticated, so it never gets the Origin exception: it must
+        carry the exact UI origin plus X-RFQ-Review, exactly like every other owner mutation.
+        """
+        if request.headers.get('authorization', '').startswith('Bearer '):
+            return bearer_client(request, tool), False
+        if request.headers.get('origin') != ui_origin or request.headers.get('x-rfq-review') != '1':
+            raise BridgeError(403, 'Owner Origin and review header required')
+        if not owner(request):
+            raise BridgeError(401, 'owner session required')
+        return {'id': 'owner-ui', 'scopes': list(SCOPES), 'platforms': [],
+                'platform_mode': 'all'}, True
+
     def transfer_authorize(client, tool, record=None):
         """Record/platform authorization for the bytes themselves (never the id alone)."""
         scope = zscope()
@@ -1110,8 +1125,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 response = RedirectResponse(ui_origin + '/rfq?view=ai', status_code=303)
                 response.set_cookie(COOKIE, token, httponly=True, samesite='strict', secure=False, max_age=43200, path='/api/ai')
                 return response
+            bearer = request.headers.get('authorization', '').startswith('Bearer ')
+            transfer = path in ('/api/ai/attachments/tickets', '/api/ai/attachments/upload')
             if (request.method in ('POST', 'PATCH') and not path.startswith('/api/ai/oauth/')
-                    and path not in ('/api/ai/attachments/tickets', '/api/ai/attachments/upload')):
+                    and not (transfer and bearer)):
                 # Exact Origin plus a custom header: a cross-site form cannot send either, so
                 # login and session mutations are CSRF-resistant at the transport level.
                 # The OAuth protocol endpoints are exempt because their callers are MCP clients,
@@ -1303,19 +1320,20 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 await body(request, [])
                 return JSONResponse(dict(token=store.rotate_key(), endpoint=endpoint))
             if path == '/api/ai/attachments/tickets':
-                client = bearer_client(request, 'upload_attachment')
+                client, is_owner = transfer_client(request, 'upload_attachment')
                 data = await body(request, ['rfq_id', 'language', 'slot', 'name', 'size',
                                             'content_type'])
                 record = (central.get(data['rfq_id']).get('record') or {})
                 if not record:
                     raise BridgeError(404, 'unknown_rfq')
-                transfer_authorize(client, 'upload_attachment', record)
+                if not is_owner:
+                    transfer_authorize(client, 'upload_attachment', record)
                 return JSONResponse(transfers.issue(client['id'], data['rfq_id'], data['language'],
                                                    data['slot'], data['name'],
                                                    data.get('content_type') or 'application/octet-stream',
                                                    data['size']))
             if path == '/api/ai/attachments/upload':
-                client = bearer_client(request, 'upload_attachment')
+                client, is_owner = transfer_client(request, 'upload_attachment')
                 header = request.headers.get('x-rfq-ticket', '')
                 if not header:
                     raise BridgeError(403, 'transfer_ticket_required')
@@ -1323,25 +1341,29 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 record = (central.get(ticket['rfq_id']).get('record') or {})
                 if not record:
                     raise BridgeError(404, 'unknown_rfq')
-                transfer_authorize(client, 'upload_attachment', record)
+                if not is_owner:
+                    transfer_authorize(client, 'upload_attachment', record)
+
                 async def confirm():
-                    again = bearer_client(request, 'upload_attachment')
+                    again, still_owner = transfer_client(request, 'upload_attachment')
                     current = (central.get(ticket['rfq_id']).get('record') or {})
                     if not current:
                         raise BridgeError(404, 'unknown_rfq')
-                    transfer_authorize(again, 'upload_attachment', current)
+                    if not still_owner:
+                        transfer_authorize(again, 'upload_attachment', current)
 
                 result = await transfers.receive(request, ticket, client['id'],
                                                  request.headers.get('x-rfq-sha256') or None,
                                                  confirm=confirm)
                 return JSONResponse(result, status_code=201)
             if path.startswith('/api/ai/attachments/blob/'):
-                client = bearer_client(request, 'download_attachment')
+                client, is_owner = transfer_client(request, 'download_attachment')
                 params = request.path_params
                 record = (central.get(params['rfq']).get('record') or {})
                 if not record:
                     raise BridgeError(404, 'unknown_rfq')
-                transfer_authorize(client, 'download_attachment', record)
+                if not is_owner:
+                    transfer_authorize(client, 'download_attachment', record)
                 meta = attachments_store.get(params['rfq'], params['language'], int(params['slot']))
                 path_on_disk = attachments_store.blob_path(meta)
                 gateway.audit(client['id'], 'attachment_download', 'attachments.read', True,
@@ -1481,7 +1503,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             if scope['path'] == '/api/ai/attachments/upload':
                 # Dedicated binary route: never buffered, the endpoint streams to disk with its
                 # own ticket-bound ceiling. All other routes keep the 256 KiB JSON limit.
-                if scope['method'] != 'POST' or not headers.get('authorization', '').startswith('Bearer '):
+                cookie = headers.get('cookie', '')
+                has_credential = (headers.get('authorization', '').startswith('Bearer ')
+                                  or COOKIE in cookie or SESSION_COOKIE in cookie)
+                if scope['method'] != 'POST' or not has_credential:
                     return await JSONResponse({'error': 'Client credential required'},
                                               status_code=401)(scope, receive, send)
                 incoming = receive
