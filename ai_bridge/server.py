@@ -155,16 +155,28 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         CURRENT.set(client)
         return client
 
-    def transfer_client(request, tool):
+    def transfer_client(request, tool, csrf=True):
         """A transfer caller is either a bearer client or the owner's own browser session.
 
-        The browser path is cookie-authenticated, so it never gets the Origin exception: it must
-        carry the exact UI origin plus X-RFQ-Review, exactly like every other owner mutation.
+        Mutations from the browser are cookie-authenticated, so they never get an Origin
+        exception: exact UI origin plus X-RFQ-Review, like every other owner mutation. A GET
+        download cannot set a custom header, so it is accepted only when the request itself
+        proves it came from the UI origin (Origin, Referer or Sec-Fetch-Site), and the response
+        stays unreadable to any other origin because CORS allows one origin only.
         """
         if request.headers.get('authorization', '').startswith('Bearer '):
             return bearer_client(request, tool), False
-        if request.headers.get('origin') != ui_origin or request.headers.get('x-rfq-review') != '1':
-            raise BridgeError(403, 'Owner Origin and review header required')
+        if csrf:
+            if request.headers.get('origin') != ui_origin or request.headers.get('x-rfq-review') != '1':
+                raise BridgeError(403, 'Owner Origin and review header required')
+        else:
+            origin = request.headers.get('origin')
+            referer = request.headers.get('referer') or ''
+            fetch_site = request.headers.get('sec-fetch-site')
+            same = (origin == ui_origin or referer.startswith(ui_origin + '/')
+                    or fetch_site in ('same-origin', 'same-site'))
+            if not same:
+                raise BridgeError(403, 'Owner Origin required for downloads')
         if not owner(request):
             raise BridgeError(401, 'owner session required')
         return {'id': 'owner-ui', 'scopes': list(SCOPES), 'platforms': [],
@@ -1371,7 +1383,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 return JSONResponse({'deleted': True, 'slot': int(params['slot']),
                                      'sha256': removed['sha256']})
             if path.startswith('/api/ai/attachments/blob/'):
-                client, is_owner = transfer_client(request, 'download_attachment')
+                client, is_owner = transfer_client(request, 'download_attachment', csrf=False)
                 params = request.path_params
                 record = (central.get(params['rfq']).get('record') or {})
                 if not record:
@@ -1563,9 +1575,12 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 CURRENT.reset(marker)
                 RAW_TOKEN.reset(token_marker)
 
+    # The browser transfer path needs its own request headers and the DELETE verb; nothing else
+    # is added to the allow-list.
     cors_app = CORSMiddleware(Guard(), allow_origins=[ui_origin], allow_credentials=True,
-                             allow_methods=['GET', 'POST', 'PATCH', 'OPTIONS'],
-                             allow_headers=['Content-Type', 'X-RFQ-Review'])
+                             allow_methods=['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+                             allow_headers=['Content-Type', 'X-RFQ-Review', 'X-RFQ-Ticket',
+                                            'X-RFQ-SHA256'])
 
     class HostGuard:
         # CORS answers preflight itself, so Host checks must also wrap it.

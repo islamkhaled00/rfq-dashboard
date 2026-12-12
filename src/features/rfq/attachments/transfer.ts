@@ -10,6 +10,10 @@
  * SHA-256 it computed while streaming.
  */
 
+import { BRIDGE } from '../central-api'
+
+/** The bridge is its own origin (127.0.0.1:8798); cookies stay same-site across ports. */
+export const API_BASE = BRIDGE
 export const CSRF_HEADERS = { 'X-RFQ-Review': '1' } as const
 export const DEFAULT_MAX_BYTES = 26 * 1024 * 1024
 
@@ -96,9 +100,9 @@ export async function requestTicket(
   slot: number,
   signal?: AbortSignal
 ): Promise<UploadTicket> {
-  const response = await fetch('/api/ai/attachments/tickets', {
+  const response = await fetch(`${API_BASE}/api/ai/attachments/tickets`, {
     method: 'POST',
-    credentials: 'same-origin',
+    credentials: 'include',
     signal,
     headers: { 'Content-Type': 'application/json', ...CSRF_HEADERS },
     body: JSON.stringify({
@@ -152,7 +156,9 @@ export function uploadAttachment(request: UploadRequest): Promise<UploadResult> 
         return
       }
       request.signal?.addEventListener('abort', abort)
-      xhr.open('POST', ticket.upload_url, true)
+      // The bridge returns a path; the client resolves it against the bridge origin.
+      const target = /^https?:/.test(ticket.upload_url) ? ticket.upload_url : `${API_BASE}${ticket.upload_url}`
+      xhr.open('POST', target, true)
       xhr.withCredentials = true
       xhr.setRequestHeader('X-RFQ-Review', '1')
       xhr.setRequestHeader('X-RFQ-Ticket', ticket.ticket)
@@ -190,7 +196,7 @@ export function uploadAttachment(request: UploadRequest): Promise<UploadResult> 
 
 /** Authorized download URL; the server re-checks the record's platform on every GET. */
 export function downloadUrl(rfqId: string, language: 'ar' | 'en', slot: number): string {
-  return `/api/ai/attachments/blob/${encodeURIComponent(rfqId)}/${language}/${slot}`
+  return `${API_BASE}/api/ai/attachments/blob/${encodeURIComponent(rfqId)}/${language}/${slot}`
 }
 
 /** Fetch the bytes (used for previews and for the ZIP/verify steps). */
@@ -200,7 +206,7 @@ export async function downloadAttachment(
   slot: number
 ): Promise<Blob> {
   const response = await fetch(downloadUrl(rfqId, language, slot), {
-    credentials: 'same-origin',
+    credentials: 'include',
     headers: CSRF_HEADERS,
   })
   if (!response.ok) {

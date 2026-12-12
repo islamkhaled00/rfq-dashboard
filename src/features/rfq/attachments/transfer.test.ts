@@ -27,7 +27,8 @@ describe('attachment transfer client', () => {
 
     expect(result.ticket).toBe('T-1')
     const [, init] = fetchMock.mock.calls[0]
-    expect(init.credentials).toBe('same-origin')
+    // 'include': the bridge is a different port on the same site, so the session cookie rides along.
+    expect(init.credentials).toBe('include')
     expect((init.headers as Record<string, string>)['X-RFQ-Review']).toBe(CSRF_HEADERS['X-RFQ-Review'])
     const body = JSON.parse(init.body as string)
     expect(body).toMatchObject({ rfq_id: 'RFQ-1', language: 'ar', slot: 2, name: 'report.pdf', size: 3 })
@@ -119,7 +120,7 @@ describe('attachment transfer client', () => {
   })
 
   it('encodes the download path and digests bytes as lowercase hex', async () => {
-    expect(downloadUrl('RFQ/1', 'en', 2)).toBe('/api/ai/attachments/blob/RFQ%2F1/en/2')
+    expect(downloadUrl('RFQ/1', 'en', 2)).toBe('http://127.0.0.1:8798/api/ai/attachments/blob/RFQ%2F1/en/2')
     const digest = await sha256Hex(new Blob(['abc']))
     expect(digest).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   })
