@@ -18,7 +18,7 @@
 | Tokens stored as SHA-256 digests, plaintext shown once | `gateway.create_client` / `rotate_client` | asserted in `test_gateway` | working |
 | OAuth 2.1: authorization code + PKCE **S256**, owner consent, refresh rotation (old refresh revoked), revocation, discovery | `oauth.py` | `test_oauth` 4/4 (code flow, PKCE failure, reuse, owner consent) | working |
 | Scope enforcement per tool, server-side | `require()` + `TOOL_SCOPES` (55 tools) | `test_bridge` real MCP sessions; the email test proves `mail.send` cannot call `approve_email` | working |
-| **Platform-specific authorization** | client `platforms` is stored and returned | — | **NOT ENFORCED.** A client restricted to one platform can still call tools that name any platform. Scope, not platform, is the enforced boundary. |
+| **Platform-specific authorization** | `ai_bridge/authz.py` (`PlatformScope`), wired into every platform-dependent tool in `server.py`; grants validated and stored canonically by `gateway.create_client` | `test_authz.py` 11/11 against a real HTTP+MCP bridge: cross-platform reads, writes, exports, archives, attachments, mail, aggregates, registry tools, revocation, audit of refusals | **FIXED in Beta.2 (P0-1)**. The stored record's own `reporting.platformId` is the tenant; a caller-supplied platform id is only a claim. Empty grants: tenant-wide for internal kinds, fail-closed for `chatgpt`/`hermes`/`platform`. Remaining: grant *issue* UI still lists registry ids (aliases resolve, unknown ids are refused 422), and supplier-directory rows stay global (documented, not tenant-scoped). |
 | Credential revocation is immediate on the gateway | `worker.js` `/v1/clients/{id}/revoke`; bridge re-checks each call | `worker.runtime.test.mjs` 5/5 (revoke → `revoked_or_disabled`) | working |
 | Rate limiting (per client, fixed 60 s window, default 120) | `gateway.rate_check` | `test_gateway` (pinned window via `at=`; overflow → 429; new window resets) | working; fixed-window, not sliding, and no global cap |
 | Audit logging of every allowed and refused decision, written **before** the call returns | `gateway.audit` | `test_gateway` (ok/denied ordering), runtime audit assertions, email test asserts per-tool names | working; no integrity chain, no retention policy, reads capped at 500 |
@@ -36,7 +36,7 @@
 
 ## 2. Known gaps, ranked
 
-1. **Platform restrictions are not enforced** (see table). Scope is the enforced boundary.
+1. ~~**Platform restrictions are not enforced**~~ - **closed in Beta.2 P0-1** (`ai_bridge/authz.py`, `test_authz.py`). Scope is no longer the only boundary.
 2. **SSRF is host-string based.** A hostname that resolves privately is accepted at registration.
    Fix shape: resolve, connect to the resolved IP, re-validate every redirect hop.
 3. **Remote-administration limitation:** the engineer hosts the bridge. Anyone with

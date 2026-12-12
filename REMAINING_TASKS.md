@@ -1,3 +1,41 @@
+# BETA.2 CHECKPOINT — platform authorization (P0-1)
+
+**Done and verified in this working tree (not yet pushed):**
+
+- `ai_bridge/authz.py` — one authorization module. The *stored* record's
+  `reporting.platformId` is the tenant; a caller-supplied platform id is a claim that is
+  validated, never an authority. Grant vocabulary is the publication-target namespace
+  (`made-eg`, `tenders-sa`, ...); registry slugs such as `made-in-egypt` are resolved by
+  `canonical_target`, anything unresolvable is `None` (denied), never a wildcard.
+- `gateway.create_client` now validates grants (`assert_grants`) and stores canonical ids,
+  so an unenforceable grant cannot be saved.
+- `server.py` enforces the intersection on every platform-dependent path: record reads
+  (`list_rfqs`, `get_rfq`, `search_rfqs`, `rfq_*` drafts), writes (`create_rfq`,
+  `update_rfq`, `rfq_update_draft`, delete/restore, `approve_rfq` targets, publish
+  attempts), attachments (list/upload/download/delete), mail (status/hold/approve/send/
+  cancel/delivery report), quotations and recipients, exports (`export_json/csv/excel/pdf/
+  archive`), reports and dashboard aggregates, sectors, published links, connector
+  registry tools and `sync_all_platforms`, and the legacy proposal API.
+  Cross-tenant edits report `platform_change_denied`; tenant-less rows are
+  `platform_unresolved`; a new record must name a granted tenant (`platform_required`).
+- Refusals are audited (`gateway.audit`, scope `platform`, detail `platform_denied: ...`).
+- Empty-grant semantics are now explicit: internal kinds (`owner`, `engineer`, `employee`,
+  `reporting`, and the legacy owner-issued agent key) are tenant-wide; external kinds
+  (`chatgpt`, `hermes`, `platform`) are fail-closed. This is a behaviour change from
+  beta.1.1 and needs the owner's written confirmation before release.
+- Evidence: `python -m unittest discover -s ai_bridge -p "test_*.py" -t .` -> **51 tests OK**
+  (40 pre-existing + 11 in `ai_bridge/test_authz.py`), all over a real HTTP+MCP bridge.
+
+**Next unfinished task (exact):** P0-2 — make the Cloudflare owner gateway an authoritative
+dependency for protected operations. Today `gateway.py` verifies credentials from the local
+SQLite `clients` table and never calls `owner-gateway/worker.js`; there is no `/v1/authorize`
+call, no revocation-propagation delay measurement, and no fail-closed behaviour when the
+Worker is unreachable. P0-3 (SSRF: resolve → connect to the resolved IP, revalidate every
+redirect, ports/encoded hosts/metadata endpoints, timeouts and response caps, with isolated
+local fixtures) follows.
+
+---
+
 # CHECKPOINT — resume here
 
 Verified state: branch `v19`, commit range `6a72238..HEAD` (this commit adds the engineer

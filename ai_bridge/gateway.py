@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timezone
 
 from .store import BridgeError
+from .authz import assert_grants
 
 SCOPES = (
     'dashboard.read',
@@ -150,6 +151,8 @@ class Gateway:
         platforms = platforms or []
         if not isinstance(platforms, list) or any(not isinstance(p, str) for p in platforms):
             raise BridgeError(422, 'Invalid platform restriction')
+        # Stored canonically: a grant that cannot be enforced can never be saved.
+        platforms = assert_grants(platforms)
         expires = None
         if expires_in_hours is not None:
             if type(expires_in_hours) not in (int, float) or not 1 <= expires_in_hours <= 24 * 365:

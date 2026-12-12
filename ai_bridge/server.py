@@ -23,6 +23,7 @@ from starlette.routing import Route
 from .store import BridgeError, LIMIT, Store, Submission
 from .central import Central
 from .gateway import Gateway, SCOPES, KINDS
+from .authz import PlatformScope, canonical_target, record_target
 from .platforms import Platforms
 from .oauth import OAuth
 from .connectors import Connectors, Unavailable
@@ -99,6 +100,23 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     attachments_store = Attachments(store)
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
 
+    def zscope():
+        """Effective platform authority of the current call.
+
+        Built from the *stored* credential row and compared against the *stored* record's
+        own platform id. Nothing a caller puts in a request body is trusted here.
+        """
+        return PlatformScope.for_client(CURRENT.get(), audit=gateway.audit).bind_records(central.get)
+
+    def scoped_mail(scope, ident, tool):
+        """Load one stored email and refuse unless its RFQ's platform is granted."""
+        mail = mailer.get(ident)
+        if scope.restricted:
+            rfq_id = mail.get('rfq_id') or ''
+            record = (central.get(rfq_id).get('record') or {}) if rfq_id else {}
+            scope.require_record(record, tool)
+        return mail
+
     def require(name, control=None):
         client = CURRENT.get() or {'id': 'legacy', 'scopes': list(SCOPES), 'platforms': []}
         scope = TOOL_SCOPES.get(name, '')
@@ -141,12 +159,15 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def list_platforms() -> dict:
         """Registered platforms with capabilities and status; no live connection is implied."""
         require('list_platforms')
-        return {'items': platforms.list()}
+        scope = zscope()
+        items = [row for row in platforms.list() if scope.allows(canonical_target(row['id']))]
+        return {'items': items}
 
     @tool()
     def test_platform_connection(id: str) -> dict:
         """Never returns success without a connector implementation."""
         require('test_platform_connection')
+        zscope().require_target(id, 'test_platform_connection')
         return platforms.test(id)
 
     @tool()
@@ -165,36 +186,41 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def list_quotations(rfq_id: str) -> dict:
         """Quotations actually recorded for an RFQ."""
         require('list_quotations')
+        zscope().require_rfq(rfq_id, 'list_quotations')
         return {'items': directory.quotations(rfq_id)}
 
     @tool()
     def get_rfq_recipients(rfq_id: str) -> dict:
         """Suppliers actually dispatched to, not suggestions."""
         require('list_quotations')
+        zscope().require_rfq(rfq_id, 'get_rfq_recipients')
         return directory.counts(rfq_id)
 
     @tool()
     def get_email_status(id: str) -> dict:
         """Email state and provider events."""
         require('get_email_status')
-        return mailer.get(id)
+        return scoped_mail(zscope(), id, 'get_email_status')
 
     @tool()
     def hold_email(id: str) -> dict:
         """Place a pending email on hold (owner approval still required to send)."""
         require('hold_email')
+        scoped_mail(zscope(), id, 'hold_email')
         return mailer.transition(id, 'held', 'agent')
 
     @tool()
     def list_connector_operations(platform_id: str) -> dict:
         """Connector operation log; every entry is a real attempt."""
         require('list_platforms')
+        zscope().require_target(platform_id, 'list_connector_operations')
         return {'items': [row for row in connectors.history() if row['platform'] == platform_id]}
 
     @tool()
     def sync_platform(id: str) -> dict:
         """Returns integration_unavailable until a connector exists."""
         require('sync_platform', 'enable_sync')
+        zscope().require_target(id, 'sync_platform')
         try:
             return connectors.run(id, 'sync')
         except Unavailable:
@@ -204,32 +230,41 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def publish_rfq(record: dict) -> dict:
         """Publishing requires a connected platform; never faked."""
         require('publish_rfq', 'enable_publish')
+        zscope().require_new_record(record, 'publish_rfq')
         raise BridgeError(503, 'integration_unavailable: publish requires a connected platform')
 
     @tool()
     def create_rfq(record: dict) -> dict:
         """Create a pending draft (never published); every create needs owner approval later."""
         require('create_rfq', 'enable_create')
+        zscope().require_new_record(record, 'create_rfq')
         return central.save(record, 0, 'agent')
 
     @tool()
     def update_rfq(id: str, patch: dict, revision: int) -> dict:
         """Edit revokes any previous approval; revision required."""
         require('update_rfq', 'enable_edit')
+        scope = zscope()
         current = central.get(id)
-        merged = {**(current.get('record') or {}), **patch}
+        stored = current.get('record') or {}
+        scope.require_record(stored, 'update_rfq')
+        merged = {**stored, **patch}
+        scope.require_same_tenant(stored, merged, 'update_rfq')
+        scope.require_new_record(merged, 'update_rfq')
         return central.save(merged, revision, 'agent')
 
     @tool()
     def delete_rfq(id: str) -> dict:
         """Soft delete only; the record stays restorable."""
         require('delete_rfq', 'enable_delete')
+        zscope().require_record(central.get(id).get('record') or {}, 'delete_rfq')
         return central.archive(id, 'agent')
 
     @tool()
     def restore_rfq(id: str) -> dict:
         """Restore a soft-deleted record."""
         require('restore_rfq')
+        zscope().require_record(central.get(id).get('record') or {}, 'restore_rfq')
         return central.restore(id, 'agent')
 
     @tool()
@@ -242,12 +277,14 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def add_quotation(id: str, rfq_id: str, supplier_id: str, amount: str | None = None) -> dict:
         """Record a received quotation."""
         require('add_quotation')
+        zscope().require_rfq(rfq_id, 'add_quotation')
         return directory.add_quotation(id, rfq_id, supplier_id, 'received', amount, None, [])
 
     @tool()
     def approve_email(id: str) -> dict:
         """Approve a pending email (sending still requires a separate authorized send)."""
         require('approve_email')
+        scoped_mail(zscope(), id, 'approve_email')
         return mailer.transition(id, 'approved', 'agent')
 
     def _dispatch_email(tool, id):
@@ -258,7 +295,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Nothing here may claim delivery: the returned state is whatever the provider reported.
         """
         require(tool, 'enable_email')
-        mail = mailer.get(id)
+        mail = scoped_mail(zscope(), id, tool)
         state = mail['state']
         if state == 'draft':
             # A draft was never submitted for owner approval, so there is nothing to send.
@@ -296,12 +333,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def cancel_email(id: str) -> dict:
         """Cancel a not-yet-sent email. Sent/in-flight rows cannot be cancelled."""
         require('cancel_email', 'enable_email')
+        scoped_mail(zscope(), id, 'cancel_email')
         return mailer.transition(id, 'cancelled', 'agent')
 
     def _record_rows():
         """Flat rows built only from drafts that actually exist in this store."""
         rows = []
-        for item in central.list():
+        for item in zscope().visible_drafts(central.list()):
             record = item.get('record') or {}
             title = record.get('title') or {}
             company = record.get('company') or {}
@@ -323,12 +361,16 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def approve_rfq(id: str, revision: int, targets: list[str]) -> dict:
         """Approve the exact current revision for the given platform targets. Publishing stays unavailable."""
         require('approve_rfq', 'enable_crm')
+        scope = zscope()
+        scope.require_record(central.get(id).get('record') or {}, 'approve_rfq')
+        scope.require_targets(targets, 'approve_rfq')
         return central.review([{'id': id, 'revision': revision}], targets, 'approve')[0]
 
     @tool()
     def unpublish_rfq(id: str) -> dict:
         """Nothing was ever published by this bridge, so there is nothing to unpublish."""
         require('unpublish_rfq', 'enable_publish')
+        zscope().require_record(central.get(id).get('record') or {}, 'unpublish_rfq')
         raise BridgeError(503, 'integration_unavailable: no publication exists to withdraw')
 
     @tool()
@@ -336,7 +378,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Sectors aggregated from stored requests; empty sectors are ignored, nothing is invented."""
         require('list_sectors')
         counts = Counter()
-        for item in central.list():
+        for item in zscope().visible_drafts(central.list()):
             sector = (item.get('record') or {}).get('sector') or {}
             ar, en = sector.get('ar', ''), sector.get('en', '')
             if ar or en:
@@ -349,6 +391,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Attachment manifests plus the bytes this bridge actually stores for the request."""
         require('get_attachments')
         record = central.get(id).get('record') or {}
+        zscope().require_record(record, 'get_attachments')
         stored = {(row['language'], row['slot']): row for row in attachments_store.list(id)}
         items = []
         for language, doc in (record.get('documents') or {}).items():
@@ -370,7 +413,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                           sha256: str | None = None) -> dict:
         """Store one attachment's bytes (base64) for a request; the digest is verified, nothing faked."""
         require('upload_attachment', 'enable_edit')
-        central.get(rfq_id)
+        zscope().require_record(central.get(rfq_id).get('record') or {}, 'upload_attachment')
         try:
             blob = base64.b64decode(content_base64, validate=True)
         except (binascii.Error, ValueError, TypeError):
@@ -383,6 +426,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def download_attachment(rfq_id: str, language: str, slot: int) -> dict:
         """Return the stored bytes as base64 after re-verifying their SHA-256."""
         require('download_attachment')
+        zscope().require_rfq(rfq_id, 'download_attachment')
         record, blob = attachments_store.read(rfq_id, language, slot)
         return {'format': 'binary', 'attachment': record, 'bytes': len(blob),
                 'content_base64': base64.b64encode(blob).decode('ascii'),
@@ -392,6 +436,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def delete_attachment(rfq_id: str, language: str, slot: int) -> dict:
         """Delete one stored attachment; the blob is removed only when nothing else references it."""
         require('delete_attachment', 'enable_delete')
+        zscope().require_rfq(rfq_id, 'delete_attachment')
         return attachments_store.delete(rfq_id, language, slot)
 
     @tool()
@@ -427,7 +472,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         writer.writeheader()
         writer.writerows(rows)
         links = [{'id': entry['id'], 'url': entry['link']} for entry in entries if entry['link'] != NOT_PROVIDED]
-        packed = attachments_store.archive_entries()
+        allowed_ids = {item['id'] for item in zscope().visible_drafts(central.list())}
+        packed = [entry for entry in attachments_store.archive_entries()
+                  if entry['record']['rfq_id'] in allowed_ids]
         stored = [entry for entry in packed if entry['bytes'] is not None]
         missing = [entry for entry in packed if entry['bytes'] is None]
         manifest = {
@@ -490,7 +537,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         received = _received_dates()
         email_state = _email_states()
         entries = []
-        for item in central.list():
+        for item in zscope().visible_drafts(central.list()):
             record = item.get('record') or {}
             ident = item.get('id')
             reporting = record.get('reporting') or {}
@@ -552,6 +599,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         lang = 'en' if language == 'en' else 'ar'
         entries = _master_entries(lang)
         if rfq_id:
+            zscope().require_rfq(rfq_id, 'export_pdf')
             entries = [entry for entry in entries if entry['id'] == rfq_id]
             if not entries:
                 raise BridgeError(404, 'Draft not found')
@@ -636,6 +684,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             'requests': {'total': len(rows), 'by_status': dict(Counter(row['status'] for row in rows))},
         }
         if rfq_id:
+            zscope().require_rfq(rfq_id, 'generate_report')
             quotes = directory.quotations(rfq_id)
             amounts = []
             for quote in quotes:
@@ -655,18 +704,28 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def get_dashboard_stats() -> dict:
         """Live counters straight from the stores; nothing is estimated."""
         require('get_dashboard_stats')
+        scope = zscope()
         rows = _record_rows()
+        allowed_ids = {item['id'] for item in scope.visible_drafts(central.list())}
         with store.tx() as db:
-            email_states = dict(db.execute('SELECT state, COUNT(*) FROM emails GROUP BY state').fetchall())
-            quotation_total = db.execute('SELECT COUNT(*) FROM quotations').fetchone()[0]
+            email_rows = db.execute('SELECT rfq_id, state FROM emails').fetchall()
+            quotation_rows = db.execute('SELECT rfq_id FROM quotations').fetchall()
+        email_states = dict(Counter(state for rfq_id, state in email_rows
+                                    if not scope.restricted or rfq_id in allowed_ids))
+        quotation_total = sum(1 for (rfq_id,) in quotation_rows
+                              if not scope.restricted or rfq_id in allowed_ids)
+        granted_platforms = [row for row in platforms.list() if scope.allows(canonical_target(row['id']))]
         logs = gateway.audit_logs(500)
         return {
             'requests': {'total': len(rows),
                          'by_status': dict(Counter(row['status'] for row in rows)),
-                         'by_platform': dict(Counter(row['platform'] for row in rows))},
-            'platforms': {'total': len(platforms.list()),
-                          'enabled': sum(1 for p in platforms.list() if p['enabled']),
-                          'never_tested': sum(1 for p in platforms.list() if p['status'] == 'never_tested')},
+                         'by_platform': dict(Counter(row['platform'] for row in rows)),
+                         'by_tenant': dict(Counter(record_target(item.get('record') or {}) or 'unscoped'
+                                                   for item in scope.visible_drafts(central.list())))},
+            'platforms': {'total': len(granted_platforms),
+                          'enabled': sum(1 for p in granted_platforms if p['enabled']),
+                          'never_tested': sum(1 for p in granted_platforms if p['status'] == 'never_tested'),
+                          'scope': scope.describe()},
             'suppliers': len(directory.suppliers()),
             'quotations': quotation_total,
             'emails': {'by_state': email_states},
@@ -686,7 +745,12 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def get_quotation(id: str) -> dict:
         """One recorded quotation."""
         require('get_quotation')
-        return directory.quotation(id)
+        quote = directory.quotation(id)
+        scope = zscope()
+        if scope.restricted:
+            record = (central.get(quote.get('rfq_id') or '').get('record') or {}) if quote.get('rfq_id') else {}
+            scope.require_record(record, 'get_quotation')
+        return quote
 
     @tool()
     def get_email_delivery_report(id: str | None = None) -> dict:
@@ -697,7 +761,17 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             return {'id': id, 'state': mail['state'], 'provider': mail['provider'],
                     'provider_id': mail['provider_id'], 'error': mail['error'],
                     'events': mail['events']}
-        messages = [mailer.get(mail_id) for mail_id in _email_ids(store)]
+        scope = zscope()
+
+        def in_scope(mail):
+            if not scope.restricted:
+                return True
+            try:
+                return scope.allows_record(central.get(mail.get('rfq_id') or '').get('record') or {})
+            except BridgeError:
+                return False
+
+        messages = [mail for mail in (mailer.get(mail_id) for mail_id in _email_ids(store)) if in_scope(mail)]
         return {'total': len(messages),
                 'by_state': dict(Counter(mail['state'] for mail in messages)),
                 'delivered_or_sent': sum(1 for mail in messages if mail['state'] in ('sent', 'delivered')),
@@ -707,8 +781,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def sync_all_platforms() -> dict:
         """Attempts sync on every registered platform; reports each real failure."""
         require('sync_all_platforms', 'enable_sync')
+        scope = zscope()
         results = []
         for platform in platforms.list():
+            if not scope.allows(canonical_target(platform['id'])):
+                continue
             try:
                 connectors.run(platform['id'], 'sync')
                 results.append({'platform': platform['id'], 'ok': True})
@@ -723,42 +800,57 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def rfq_list_requests() -> dict:
         """List this local integration's proposals, not browser records."""
         require('rfq_list_requests')
+        zscope().require_tenant_wide('rfq_list_requests')
         return {'items': store.list()}
 
     @tool()
     def rfq_get_request(id: str) -> dict:
         """Read one proposal from this integration."""
         require('rfq_get_request')
+        zscope().require_tenant_wide('rfq_get_request')
         return store.get(id)
 
     @tool()
     def rfq_submit_request(data: Submission) -> dict:
         """Submit plain bilingual text for human review; external_id is idempotent."""
         require('rfq_submit_request', 'enable_crm')
+        zscope().require_tenant_wide('rfq_submit_request')
         return store.submit(data.model_dump())
 
     @tool()
     def rfq_update_request(id: str, revision: int, data: Submission) -> dict:
         """Optimistically update a pending proposal only. Cannot change decisions."""
         require('rfq_update_request', 'enable_edit')
+        zscope().require_tenant_wide('rfq_update_request')
         return store.update(id, revision, data.model_dump(), 'agent')
 
     @tool()
     def rfq_list_drafts() -> dict:
         """List central draft snapshots; no approval or distribution capability."""
         require('rfq_list_drafts')
-        return {'items': central.list()}
+        return {'items': zscope().visible_drafts(central.list())}
 
     @tool()
     def rfq_get_draft(id: str) -> dict:
         """Read a versioned central draft."""
         require('rfq_get_draft')
-        return central.get(id)
+        item = central.get(id)
+        zscope().require_record(item.get('record') or {}, 'rfq_get_draft')
+        return item
 
     @tool()
     def rfq_update_draft(record: dict, revision: int) -> dict:
         """Create/update pending central draft; every edit revokes approval."""
         require('rfq_update_draft', 'enable_edit')
+        scope = zscope()
+        scope.require_new_record(record, 'rfq_update_draft')
+        try:
+            stored = central.get(record.get('id') or '').get('record') or {}
+        except BridgeError:
+            stored = None
+        if stored is not None:
+            scope.require_record(stored, 'rfq_update_draft')
+            scope.require_same_tenant(stored, record, 'rfq_update_draft')
         return central.save(record, revision, 'agent')
 
     # ---------- v18 gateway tools ----------
@@ -766,7 +858,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def get_dashboard() -> dict:
         """Totals plus platform connection state."""
         require('get_dashboard')
-        items = central.list()
+        items = zscope().visible_drafts(central.list())
         return {'total': len(items), 'pending': sum(1 for i in items if i['status'] == 'pending_review'), 'approved': sum(1 for i in items if i['status'] == 'approved'), 'publish_connected': False, 'controls': gateway.controls()}
 
     @tool()
@@ -774,14 +866,22 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """List drafts with optional platform/status filters."""
         require('list_rfqs')
         limit = max(1, min(int(limit), 200))
-        items = [i for i in central.list() if (platform == 'all' or i['record'].get('reporting', {}).get('platformId') == platform) and (status == 'all' or i['status'] == status)]
-        return {'items': items[:limit], 'total': len(items)}
+        scope = zscope()
+        wanted = None if platform in ('all', '', None) else canonical_target(platform)
+        if platform not in ('all', '', None):
+            scope.require_target(platform, 'list_rfqs')
+        items = [i for i in scope.visible_drafts(central.list())
+                 if (wanted is None or record_target(i['record']) == wanted)
+                 and (status == 'all' or i['status'] == status)]
+        return {'items': items[:limit], 'total': len(items), 'scope': scope.describe()}
 
     @tool()
     def get_rfq(id: str) -> dict:
         """Read one draft."""
         require('get_rfq')
-        return central.get(id)
+        item = central.get(id)
+        zscope().require_record(item.get('record') or {}, 'get_rfq')
+        return item
 
     @tool()
     def search_rfqs(query: str) -> dict:
@@ -790,20 +890,24 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         needle = (query or '').strip().lower()
         if not needle:
             return {'items': []}
-        found = [i for i in central.list() if needle in ' '.join([i['id'], str(i['record'].get('reporting', {}).get('reference') or ''), i['record'].get('title', {}).get('ar', ''), i['record'].get('title', {}).get('en', '')]).lower()]
+        found = [i for i in zscope().visible_drafts(central.list()) if needle in ' '.join([i['id'], str(i['record'].get('reporting', {}).get('reference') or ''), i['record'].get('title', {}).get('ar', ''), i['record'].get('title', {}).get('en', '')]).lower()]
         return {'items': found[:50], 'total': len(found)}
 
     @tool()
     def get_audit_logs(limit: int = 50) -> dict:
         """Recent audited operations."""
-        require('get_audit_logs')
-        return {'items': gateway.audit_logs(limit)}
+        client = require('get_audit_logs')
+        scope = zscope()
+        items = gateway.audit_logs(limit)
+        if scope.restricted:
+            items = [row for row in items if row.get('client') == client.get('id')]
+        return {'items': items}
 
     @tool()
     def get_published_links() -> dict:
         """Only links a real connector returned; empty until one is configured."""
         require('get_published_links')
-        links = [{'id': i['id'], 'platform': d['platformId'], 'url': d.get('url')} for i in central.list() for d in i.get('delivery', []) if d.get('published') and d.get('url')]
+        links = [{'id': i['id'], 'platform': d['platformId'], 'url': d.get('url')} for i in zscope().visible_drafts(central.list()) for d in i.get('delivery', []) if d.get('published') and d.get('url')]
         return {'items': links, 'note': 'Empty means nothing was published; it is not an error.'}
 
     @tool()
