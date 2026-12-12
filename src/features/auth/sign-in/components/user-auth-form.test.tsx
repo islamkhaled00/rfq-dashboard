@@ -21,15 +21,9 @@ function loginResponse(status: number, body: unknown) {
 
 const navigate = vi.fn()
 const setUserMock = vi.fn()
-const setAccessTokenMock = vi.fn()
 
 vi.mock('@/stores/auth-store', () => ({
-  useAuthStore: () => ({
-    auth: {
-      setUser: setUserMock,
-      setAccessToken: setAccessTokenMock,
-    },
-  }),
+  useAuthStore: () => ({ auth: { setUser: setUserMock } }),
 }))
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -112,9 +106,6 @@ describe('UserAuthForm', () => {
       expect(setUserMock).toHaveBeenCalledWith(
         expect.objectContaining({ email: 'a@b.com', accountNo: 'acc_1', role: ['member'] })
       )
-      // No client-side token is minted any more.
-      expect(setAccessTokenMock).not.toHaveBeenCalled()
-
       await vi.waitFor(() =>
         expect(navigate).toHaveBeenCalledWith({ to: '/', replace: true })
       )
@@ -153,7 +144,6 @@ describe('UserAuthForm', () => {
     await userEvent.click(getByRole('button', { name: /Sign in/i }))
 
     await vi.waitFor(() => expect(setUserMock).toHaveBeenCalledOnce())
-    expect(setAccessTokenMock).not.toHaveBeenCalled()
     fetchMock.mockRestore()
 
     await vi.waitFor(() =>

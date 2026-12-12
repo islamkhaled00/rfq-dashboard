@@ -223,6 +223,23 @@ replay an approval - the grant's existence, client, redirect, challenge and scop
 Worker's. The Worker trusts `BRIDGE_ORIGIN` from its own configuration for the return hop, so
 the return destination is operator-controlled, not attacker-controlled.
 
+## 2g. Protected-path matrix and production build safety (done)
+
+* `docs/security/PROTECTED_PATHS.md` is generated from `ai_bridge/server.py` by
+  `tools/protected-paths.py` (55 tools, scope, platform enforcement, revalidation, audit) plus
+  the REST surface and an explicit statement of the three gaps. It is a derived artifact, so a
+  tool that loses its platform check appears as `global` the next time the generator runs.
+* There is **no durable job queue** in this build: email is synchronous and approval-gated,
+  publication/unpublication return `integration_unavailable`, synchronization has no transport.
+  No queued action can execute later with stale authority; the prerequisite for future jobs is
+  recorded, not claimed as done.
+* Production safety is now enforced and tested (`ai_bridge/test_production_safety.py`, 8 tests):
+  the built bundle contains no TanStack/React Query devtools, no source maps and none of the old
+  mock-auth markers; no tracked file carries credential-shaped material (packaging guards that
+  contain the marker literals are exempted); a production process refuses to start without the
+  owner gateway or without `RFQ_COOKIE_SECURE=1`; the mock connector cannot be registered in
+  production; `src/stores/auth-store.ts` no longer keeps a fake access token in a JS cookie.
+
 ## 3. P0-3 — Outbound/SSRF policy (done)
 
 `ai_bridge/netguard.py`; 16 tests; residual risk documented separately. Unchanged by the

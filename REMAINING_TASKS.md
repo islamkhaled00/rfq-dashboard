@@ -133,4 +133,17 @@ instead of implying the local list is effective.
   rejection, tampering (scope/client/challenge/CSRF), replay of transaction and code, expiry,
   exactly-once concurrent redemption, grant binding, revoked client; backend suite 109 OK.
 
-**Next unfinished task (exact):** protected-path review — walk every
+## BETA.2 CHECKPOINT — protected-path matrix + production build safety
+
+- `docs/security/PROTECTED_PATHS.md` generated from the server source (55 tools + REST surface +
+  the three stated gaps); `tools/protected-paths.py` regenerates it.
+- `ai_bridge/test_production_safety.py`: bundle has no devtools/source maps/mock markers, no
+  credential-shaped material in tracked files, production refuses to start without the gateway or
+  secure cookies, mock connector refused in production, the fake JS access-token cookie removed.
+- Evidence: 8/8 new tests; backend suite 117 OK; vitest 78/78; tsc clean; production bundle
+  rebuilt and scanned.
+
+**Next unfinished task (exact):** P1 secure large attachments (>= 25 MiB, dedicated streaming
+transfer, quotas, SHA256, byte-for-byte ZIP integrity), then data protection/backups, approvals,
+rate limits, engineer package and the full acceptance gate. The protected-path review itself is
+complete for this build: see

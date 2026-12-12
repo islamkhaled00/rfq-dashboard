@@ -10,6 +10,15 @@ from urllib.parse import urlsplit
 from .store import BridgeError
 
 BLOCKED_HOSTS = {'localhost', 'metadata.google.internal', '169.254.169.254'}
+#: Hosts that only exist for the isolated mock connector. They are refused outright in a
+#: production process so a mock endpoint can never be registered as a real platform.
+MOCK_HOSTS = {'mock.invalid', 'mock.local', 'connector.mock'}
+PRODUCTION_ENVIRONMENTS = ('production', 'prod')
+
+
+def _production() -> bool:
+    import os
+    return os.environ.get('APP_ENV', '').strip().lower() in PRODUCTION_ENVIRONMENTS
 ALLOWED_PORTS = {443, 8443}
 PRIVATE = (
     ipaddress.ip_network('10.0.0.0/8'),
@@ -40,6 +49,10 @@ def validate_base_url(url: str) -> str:
     host = (parts.hostname or '').lower()
     if not host or host in BLOCKED_HOSTS or host.endswith(('.local', '.internal', '.localhost')):
         raise BridgeError(422, 'Private or reserved host is not allowed')
+    if host in MOCK_HOSTS or host.endswith('.invalid'):
+        if _production():
+            raise BridgeError(422, 'The mock connector cannot be registered in production')
+        raise BridgeError(422, 'Mock destinations are only available to the isolated test connector')
     port = parts.port or 443
     if port not in ALLOWED_PORTS:
         raise BridgeError(422, 'Only 443 or 8443 are allowed')
