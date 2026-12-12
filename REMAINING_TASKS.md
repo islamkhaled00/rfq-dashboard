@@ -68,7 +68,37 @@ owner needs the Worker credentials surface (the Worker already exposes `GET/POST
 deployments must manage credentials through the Worker API directly, and the UI must say so
 instead of implying the local list is effective.
 
-**Next unfinished task (exact):** P0-4 — replace the client-side mock authentication
+## BETA.2 CHECKPOINT — authentication and authoritative OAuth
+
+**Done and verified (commit 94c8866 + this one):**
+
+- P0-4: `ai_bridge/authn.py` — owner-provisioned accounts with one-time activation, scrypt
+  passwords, opaque sessions (HttpOnly/SameSite=Strict, `/api/ai`, 12h/30min), session
+  revocation, CSRF derived from the session, per-(email,address) lockout, disabled accounts
+  refused immediately. `/api/ai/auth/*` + owner-only `/api/ai/accounts`. Frontend posts to the
+  real endpoint; `mockUser`/`mock-access-token` are gone and a test fails if they return. The
+  `_authenticated` layout asks the server before rendering; sign-out revokes the session.
+- Authoritative OAuth: bridge registers the Worker client **inactive** (`/v1/oauth/register`),
+  the owner enables it and sets its platform grant (`/v1/clients/{id}/enable|platforms`), and
+  `/v1/oauth/issue` signs the access token for that row only, refusing scope escalation. So
+  OAuth access tokens are exactly what the gateway authorizes on every call. Refresh tokens
+  rotate locally and reuse revokes the family.
+- Evidence: `test_owner_gateway.py` 13/13 (11 against real `wrangler dev` + D1, incl. four
+  OAuth tests: activation gate, platform-bound access, refresh rotation + reuse, escalation /
+  replay / redirect / expiry, immediate revocation), `test_authn.py` 13/13, full backend suite
+  **99 tests OK**, vitest 78/78, tsc clean.
+- Fixed while here: `/api/ai/oauth/*` no longer needs the UI Origin header (its callers are
+  MCP clients, not this UI); a client registered without scopes can no longer inherit any
+  scope it asks for; refresh-token family revocation commits before the refusal is raised.
+
+**Next unfinished task (exact):** unified Worker-backed credential management — one screen
+that reads/writes the authoritative Worker (`/v1/clients`, `/enable`, `/platforms`, `/revoke`)
+when `authorization.mode == authoritative`, and clearly labels local development credentials
+otherwise (spec §2, decision: one screen, correct source per environment).
+
+**Known gap still open:** in authoritative mode the current API-key screen shows local rows;
+that screen is being replaced by the unified one above, so it must not be presented as
+production credentials in the meantime.
 (src/features/auth/sign-in/components/user-auth-form.tsx still sets `mockUser` and
 `mock-access-token` with no server call) with a server-verified session. — make the Cloudflare owner gateway an authoritative
 dependency for protected operations. Today `gateway.py` verifies credentials from the local

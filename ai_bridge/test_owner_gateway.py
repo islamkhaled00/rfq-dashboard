@@ -350,7 +350,7 @@ class WorkerIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 401, refused)
         self.assertEqual(refused['error'], 'stale_request')
 
-    def test_07_worker_outage_fails_closed(self):
+    def test_98_worker_outage_fails_closed(self):
         created = self.worker_client('gw-outage', ['mcp.access', 'rfq.read'], ['made-eg'], 'selected')
         self.assertFalse(self.mcp(created['token'], 'list_rfqs').is_error)
         self.worker.terminate()
@@ -362,12 +362,136 @@ class WorkerIntegrationTests(unittest.TestCase):
         self.assertTrue(denied.is_error)
         self.assertIn('gateway_unavailable', text(denied))
 
-    def test_08_oauth_is_refused_in_authoritative_mode(self):
-        status, data = http_json(self.bridge_base + '/api/ai/oauth/token', 'POST',
-                                 {'grant_type': 'authorization_code', 'code': 'x', 'code_verifier': 'y'})
-        self.assertEqual(status, 503, data)
-        self.assertIn('oauth_unavailable', data['error'])
+    # ---------- authoritative OAuth ----------
+    def oauth_register(self, scopes='mcp.access rfq.read'):
+        response = self.http.post('/api/ai/oauth/register', json={
+            'client_name': 'QA MCP client',
+            'redirect_uris': ['http://127.0.0.1:8899/callback'],
+            'scope': scopes,
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
 
+    def oauth_code(self, client_id, verifier, scope='mcp.access rfq.read',
+                   redirect='http://127.0.0.1:8899/callback'):
+        import base64
+        import hashlib
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+        response = self.http.get('/api/ai/oauth/authorize', params={
+            'response_type': 'code', 'client_id': client_id, 'redirect_uri': redirect,
+            'scope': scope, 'code_challenge': challenge, 'code_challenge_method': 'S256',
+        })
+        self.assertEqual(response.status_code, 302, response.text)
+        return re.search(r'code=([^&]+)', response.headers['location']).group(1)
+
+    def oauth_exchange(self, client_id, code, verifier):
+        return self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'authorization_code', 'code': code,
+            'code_verifier': verifier, 'client_id': client_id})
+
+    def activate_oauth_client(self, client_id, platform_mode='selected', platforms=('made-eg',)):
+        enabled = http_json(self.worker_base + f'/v1/clients/{client_id}/enable', 'POST',
+                            {'enabled': True}, headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(enabled[0], 200, enabled[1])
+        granted = http_json(self.worker_base + f'/v1/clients/{client_id}/platforms', 'POST',
+                            {'platform_mode': platform_mode, 'platforms': list(platforms)},
+                            headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(granted[0], 200, granted[1])
+
+    def test_07_oauth_needs_owner_activation_then_authorizes(self):
+        registered = self.oauth_register()
+        self.assertTrue(registered.get('owner_activation_required'))
+        verifier = 'v' * 48
+        code = self.oauth_code(registered['client_id'], verifier)
+        # No token may be issued before the owner activates the Worker client.
+        refused = self.oauth_exchange(registered['client_id'], code, verifier)
+        self.assertEqual(refused.status_code, 403, refused.text)
+        self.assertIn('oauth_client_not_activated', refused.text)
+
+        self.activate_oauth_client(registered['client_id'])
+        code = self.oauth_code(registered['client_id'], verifier)
+        issued = self.oauth_exchange(registered['client_id'], code, verifier)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        access = issued.json()['access_token']
+        listing = payload(self.mcp(access, 'list_rfqs'))
+        self.assertEqual([item['id'] for item in listing['items']], ['GW-EG-1'])
+        self.assertTrue(self.mcp(access, 'get_rfq', {'id': 'GW-SA-1'}).is_error)
+
+    def test_08_oauth_refresh_rotation_and_reuse_detection(self):
+        registered = self.oauth_register()
+        self.activate_oauth_client(registered['client_id'])
+        verifier = 'w' * 48
+        issued = self.oauth_exchange(registered['client_id'],
+                                     self.oauth_code(registered['client_id'], verifier), verifier)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        first = issued.json()
+        rotated = self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': first['refresh_token']})
+        self.assertEqual(rotated.status_code, 200, rotated.text)
+        second = rotated.json()
+        self.assertNotEqual(second['refresh_token'], first['refresh_token'])
+        self.assertFalse(self.mcp(second['access_token'], 'list_rfqs').is_error)
+        # Replaying the rotated refresh token is treated as a compromise: the family dies.
+        reuse = self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': first['refresh_token']})
+        self.assertEqual(reuse.status_code, 400, reuse.text)
+        self.assertIn('refresh_token_reuse', reuse.text)
+        after = self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': second['refresh_token']})
+        self.assertEqual(after.status_code, 400, after.text)
+
+    def test_09_oauth_escalation_replay_and_redirect_rules(self):
+        registered = self.oauth_register(scopes='mcp.access rfq.read')
+        self.activate_oauth_client(registered['client_id'])
+        # The service may not ask for a scope the row does not hold.
+        escalation = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
+                               {'client_id': registered['client_id'],
+                                'requested_scopes': ['mcp.access', 'backup.download']},
+                               headers={'x-service-key': self.verify_secret})
+        self.assertEqual(escalation[0], 403, escalation[1])
+        self.assertEqual(escalation[1]['error'], 'scope_escalation')
+        # A code is single-use.
+        verifier = 'x' * 48
+        code = self.oauth_code(registered['client_id'], verifier)
+        self.assertEqual(self.oauth_exchange(registered['client_id'], code, verifier).status_code, 200)
+        replay = self.oauth_exchange(registered['client_id'], code, verifier)
+        self.assertEqual(replay.status_code, 400, replay.text)
+        # An exact redirect URI is required.
+        mismatched = self.http.get('/api/ai/oauth/authorize', params={
+            'response_type': 'code', 'client_id': registered['client_id'],
+            'redirect_uri': 'http://127.0.0.1:8899/other', 'scope': 'mcp.access',
+            'code_challenge': 'c' * 43, 'code_challenge_method': 'S256'})
+        self.assertEqual(mismatched.status_code, 400, mismatched.text)
+        # An expired code is refused.
+        verifier = 'y' * 48
+        code = self.oauth_code(registered['client_id'], verifier)
+        from ai_bridge.store import Store
+        with Store(Path(self.tmp.name)).tx() as db:
+            db.execute('UPDATE oauth_codes SET expires_at=? WHERE code_hash=?',
+                       (time.time() - 1, __import__('ai_bridge.oauth', fromlist=['digest']).digest(code)))
+        expired = self.oauth_exchange(registered['client_id'], code, verifier)
+        self.assertEqual(expired.status_code, 400, expired.text)
+        self.assertIn('expired', expired.text)
+
+    def test_10_oauth_revocation_is_immediate(self):
+        registered = self.oauth_register()
+        self.activate_oauth_client(registered['client_id'])
+        verifier = 'z' * 48
+        issued = self.oauth_exchange(registered['client_id'],
+                                     self.oauth_code(registered['client_id'], verifier), verifier)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        access = issued.json()['access_token']
+        self.assertFalse(self.mcp(access, 'list_rfqs').is_error)
+        revoked = http_json(self.worker_base + f"/v1/clients/{registered['client_id']}/revoke",
+                            'POST', {}, headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(revoked[0], 200, revoked[1])
+        denied = self.mcp(access, 'list_rfqs')
+        self.assertTrue(denied.is_error)
+        self.assertIn('revoked_or_disabled', text(denied))
+        refreshed = self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': issued.json()['refresh_token']})
+        self.assertEqual(refreshed.status_code, 403, refreshed.text)
 
 class DecisionBindingTests(unittest.TestCase):
     """The response-binding rules, exercised without a socket."""

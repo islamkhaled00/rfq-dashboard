@@ -65,15 +65,35 @@ not the Owner Master token and not the token-signing key, and the Worker accepts
   for the same limitation in the outbound path.
 * rotation requires updating both secrets; there is no dual-key window in Beta.2.
 
-### OAuth in authoritative mode
+### OAuth in authoritative mode (implemented, not deferred)
 
-The local OAuth 2.1 server mints opaque tokens stored in local SQLite, which the Worker
-cannot verify. Minting them in authoritative mode would be a false claim of authorization,
-so `/api/ai/oauth/authorize` and `/api/ai/oauth/token` refuse with
-`oauth_unavailable: authoritative owner gateway mode issues credentials through the Worker`
-(asserted in `test_08`). Local development keeps the existing OAuth flow and its PKCE tests.
-**Disposition: deferred to RC.1** together with the Worker-side OAuth exchange; it is not
-marked fixed.
+The local OAuth server keeps its protocol work (registration policy, exact redirect URI,
+PKCE S256, single-use codes, refresh rotation) and delegates *issuance* to the Worker:
+
+* `POST /v1/oauth/register` (service-authenticated) creates the authoritative client row
+  **inactive** with the registered scopes and `platform_mode=none`. No token can be issued
+  until the owner enables it (`/v1/clients/{id}/enable`) and optionally sets a platform
+  grant (`/v1/clients/{id}/platforms`). That is owner-authorized activation.
+* `POST /v1/oauth/issue` signs the access token with the Worker key, for that row only, and
+  clamps the lifetime to `TOKEN_TTL_SECONDS`. A request for any scope the row does not hold
+  is refused as `scope_escalation`, so the backend cannot hand out wider credentials than
+  the owner granted.
+* Access tokens are therefore exactly the credentials the Owner Gateway authorizes on every
+  protected call: revocation, kill switch and platform grants apply to OAuth clients too.
+* Refresh tokens stay local (opaque, rotating). Presenting an already-rotated refresh token
+  is treated as reuse: the whole family is revoked in its own committed transaction and the
+  request is refused (`refresh_token_reuse`). The family revocation is deliberately not part
+  of the failing transaction, or a rollback could leave the family alive.
+* A client registered without scopes can no longer inherit whatever it asks for: authorize()
+  refuses a client with no registered scope (this was an escalation path in beta.1.1).
+* `/api/ai/oauth/*` no longer requires the UI Origin header, because its callers are MCP
+  clients rather than this UI; those endpoints carry no ambient cookie authority and are
+  protected by PKCE, single-use codes and the owner-consent step.
+
+Measured limits: token-level revocation of a single OAuth access token is not implemented -
+revocation is at the client level in the Worker, which is immediate and applies to every
+token that client holds. `/api/ai/oauth/revoke` in authoritative mode therefore reports
+`revoked: 0` and the owner revokes the client instead. Documented, not hidden.
 
 ## 3. P0-3 — Outbound/SSRF policy (done)
 
@@ -83,21 +103,34 @@ Owner Gateway work except that the bridge's own service call goes through it
 
 ## 4. Not started
 
-* P0-4 production authentication (the `mockUser` / `mock-access-token` path in
-  `src/features/auth/sign-in/components/user-auth-form.tsx` is still present and is still
-  client-side only — it grants no API access, because every protected call now needs a
-  Worker decision, but it must not ship).
-* P0-5 OAuth/API-key hardening beyond what P0-2 touched.
+* P0-5 OAuth/credential hardening beyond what P0-2/P0-4 touched: access-token denylisting,
+  dual-key rotation window, per-IP registration throttling.
+* Unified Worker-backed credential management screen (one screen that talks to the
+  authoritative source in production and clearly labels local development credentials).
 * P1 attachment transfer ≥25 MiB, data protection/backups, prompt-injection approvals,
   rate limiting, production build safety.
 * P2 UI refinements, engineer package, the remaining required documents, Beta.2 release.
 
+## 4b. P0-4 — production authentication (done)
+
+`ai_bridge/authn.py` replaces the browser-only `mockUser` path. Accounts are owner-provisioned
+with a one-time activation code (no public registration), passwords use scrypt, sessions are
+opaque SHA-256 digests in HttpOnly+SameSite=Strict cookies scoped to `/api/ai` with 12 h
+absolute / 30 min idle expiry, CSRF tokens are derived from the session, logins are throttled
+per (email, address) with exponential lockout, disabled accounts are refused on every request,
+and password change/disable revokes sessions. Owner authority accepts the bootstrap cookie or
+an active owner-role session; a client-supplied role is never trusted. Development identities
+come from `tools/create-account.py`, which refuses to run when `APP_ENV=production`.
+Evidence: `test_authn.py` 13/13 over a real bridge, plus a source-scan test that fails if
+`mockUser`, `mock-access-token` or `setAccessToken(` reappear in the sign-in path.
+
 ## 5. Test evidence (this working tree)
 
 ```
-python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # 83 OK
+python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # 99 OK
   ai_bridge/test_authz.py            17   platform authorization + modes + migration
-  ai_bridge/test_owner_gateway.py    10   8 against real workerd+D1, 2 binding rules
+  ai_bridge/test_owner_gateway.py    13   11 against real workerd+D1 (authz + OAuth), 2 binding
+  ai_bridge/test_authn.py            13   accounts, sessions, CSRF, lockout, admin routes
   ai_bridge/test_netguard.py         16   outbound policy
   pre-existing                       40
 ./node_modules/.bin/vitest run --config vitest.rfq.config.ts     # 78 passed

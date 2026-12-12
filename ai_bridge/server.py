@@ -96,18 +96,18 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     authn = Authn(store)
     platforms = Platforms(store)
     issuer = f'http://127.0.0.1:{port}'
-    oauth = OAuth(store, issuer=issuer, gateway=gateway)
+    owner_gateway = OwnerGateway(audience=f'{issuer}/mcp')
+    if not owner_gateway.authoritative:
+        gateway.audit('bridge', 'authorization_mode', '', True,
+                      'local_development: OWNER_GATEWAY_* unset, SQLite credentials are the '
+                      'authority in this process; production refuses to start without them')
+    oauth = OAuth(store, issuer=issuer, gateway=gateway, owner_gateway=owner_gateway)
     connectors = Connectors(platforms, store)
     mailer = Mailer(store)
     directory = Directory(store)
     attachments_store = Attachments(store)
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
     RAW_TOKEN = contextvars.ContextVar('rfq_raw_token', default=None)
-    owner_gateway = OwnerGateway(audience=f'{issuer}/mcp')
-    if not owner_gateway.authoritative:
-        gateway.audit('bridge', 'authorization_mode', '', True,
-                      'local_development: OWNER_GATEWAY_* unset, SQLite credentials are the '
-                      'authority in this process; production refuses to start without them')
 
     def zscope():
         """Effective platform authority of the current call.
@@ -1007,17 +1007,6 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         except BridgeError as failure:
             return JSONResponse({'error': str(failure)}, status_code=failure.status)
 
-    def oauth_authoritative():
-        """The local OAuth AS issues tokens the Worker cannot verify.
-
-        In authoritative mode those tokens must not exist: every protected call is decided by
-        the Worker, so a locally minted token would either be silently refused (confusing) or
-        accepted locally (a bypass). The exchange moves to the Worker in RC.1.
-        """
-        if owner_gateway.authoritative:
-            raise BridgeError(503, 'oauth_unavailable: authoritative owner gateway mode issues '
-                                   'credentials through the Worker, not this local server')
-
     async def oauth_authorize(request):
         if not owner(request):
             return JSONResponse({'error': 'owner_consent_required',
@@ -1025,7 +1014,6 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         query = request.query_params
         if query.get('response_type') != 'code':
             raise BridgeError(400, 'response_type must be code')
-        oauth_authoritative()
         if not gateway.controls()['enable_gateway'] or gateway.controls()['kill_switch']:
             raise BridgeError(503, 'Gateway disabled by the owner')
         try:
@@ -1039,10 +1027,6 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     async def oauth_token(request):
         raw = await request.body()
-        try:
-            oauth_authoritative()
-        except BridgeError as failure:
-            return JSONResponse({'error': str(failure)}, status_code=failure.status)
         if request.headers.get('content-type', '').startswith('application/json'):
             form = json.loads(raw or b'{}')
         else:
@@ -1070,9 +1054,12 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 response = RedirectResponse(ui_origin + '/rfq?view=ai', status_code=303)
                 response.set_cookie(COOKIE, token, httponly=True, samesite='strict', secure=False, max_age=43200, path='/api/ai')
                 return response
-            if request.method in ('POST', 'PATCH'):
+            if request.method in ('POST', 'PATCH') and not path.startswith('/api/ai/oauth/'):
                 # Exact Origin plus a custom header: a cross-site form cannot send either, so
                 # login and session mutations are CSRF-resistant at the transport level.
+                # The OAuth protocol endpoints are exempt because their callers are MCP clients,
+                # not this UI: they carry no ambient cookie authority, and are protected by
+                # PKCE, single-use codes and the owner-consent step instead.
                 if request.headers.get('origin') != ui_origin or request.headers.get('x-rfq-review') != '1':
                     raise BridgeError(403, 'Owner Origin and review header required')
             if path == '/api/ai/auth/login':

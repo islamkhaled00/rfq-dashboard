@@ -29,7 +29,8 @@ def digest(value: str) -> str:
 
 
 class OAuth:
-    def __init__(self, store, issuer: str, gateway):
+    def __init__(self, store, issuer: str, gateway, owner_gateway=None):
+        self.owner_gateway = owner_gateway
         self.store = store
         self.issuer = issuer.rstrip('/')
         self.gateway = gateway
@@ -74,15 +75,27 @@ class OAuth:
         unknown = set(scopes) - set(SCOPES)
         if unknown:
             raise BridgeError(422, f'Unknown scopes: {sorted(unknown)}')
+        if not scopes:
+            # A client with no registered scope must not be able to request one later.
+            raise BridgeError(422, 'At least one scope must be registered')
         client_id = 'rfq_' + secrets.token_hex(12)
         with self.store.tx() as db:
             db.execute('INSERT INTO oauth_clients VALUES (?,?,?,?,?,?)',
                        (client_id, (payload.get('client_name') or 'MCP client')[:60], json.dumps(uris),
                         json.dumps(scopes), now_iso(), 'none'))
-        return {'client_id': client_id, 'client_id_issued_at': int(time.time()),
-                'redirect_uris': uris, 'grant_types': ['authorization_code', 'refresh_token'],
-                'response_types': ['code'], 'token_endpoint_auth_method': 'none',
-                'scope': ' '.join(scopes)}
+        result = {'client_id': client_id, 'client_id_issued_at': int(time.time()),
+                  'redirect_uris': uris, 'grant_types': ['authorization_code', 'refresh_token'],
+                  'response_types': ['code'], 'token_endpoint_auth_method': 'none',
+                  'scope': ' '.join(scopes)}
+        if self.owner_gateway is not None and self.owner_gateway.authoritative:
+            # The Worker holds the authoritative row; it starts inactive so the owner must
+            # enable it before a single token can be issued.
+            self.owner_gateway.register_oauth_client(client_id, result['client_name']
+                                                     if 'client_name' in result else
+                                                     (payload.get('client_name') or 'MCP client'),
+                                                     scopes)
+            result['owner_activation_required'] = True
+        return result
 
     def client(self, client_id):
         with self.store.tx() as db:
@@ -102,7 +115,9 @@ class OAuth:
         unknown = set(requested) - set(SCOPES)
         if unknown:
             raise BridgeError(400, f'Unknown scopes: {sorted(unknown)}')
-        granted = sorted(set(requested) & (set(client['scopes']) or set(requested)))
+        if not client['scopes']:
+            raise BridgeError(400, 'This client has no registered scope')
+        granted = sorted(set(requested) & set(client['scopes']))
         if not granted:
             raise BridgeError(400, 'No scope granted to this client')
         code = secrets.token_urlsafe(32)
@@ -117,6 +132,11 @@ class OAuth:
 
     # ---- token ----------------------------------------------------------
     def _issue(self, client_id, scopes, audience, kind, parent=None):
+        if kind == 'access' and self.owner_gateway is not None and self.owner_gateway.authoritative:
+            # The Worker signs the access token, so it is the same credential the Owner
+            # Gateway authorizes on every protected call. The bridge never holds the signing key.
+            issued = self.owner_gateway.issue_oauth_token(client_id, scopes, ACCESS_TTL)
+            return issued['access_token']
         token = secrets.token_urlsafe(32)
         with self.store.tx() as db:
             db.execute('INSERT INTO oauth_tokens VALUES (?,?,?,?,?,?,?,?,?)',
@@ -151,11 +171,20 @@ class OAuth:
             token = form.get('refresh_token')
             with self.store.tx() as db:
                 row = db.execute('SELECT * FROM oauth_tokens WHERE token_hash=? AND kind="refresh"', (digest(token or ''),)).fetchone()
-                if not row or row[6]:
+                if not row:
                     raise BridgeError(400, 'Invalid refresh token')
-                if row[5] < time.time():
+                if row[5] < time.time() and not row[6]:
                     raise BridgeError(400, 'Refresh token expired')
-                db.execute('UPDATE oauth_tokens SET revoked=1 WHERE token_hash=?', (digest(token),))
+                if not row[6]:
+                    db.execute('UPDATE oauth_tokens SET revoked=1 WHERE token_hash=?', (digest(token),))
+            if row[6]:
+                # An already-rotated refresh token was presented again: treat it as a
+                # compromise and revoke everything issued to that client. The revocation is
+                # committed in its own transaction, before the refusal is raised, so a
+                # rollback cannot leave the family alive.
+                with self.store.tx() as db:
+                    db.execute('UPDATE oauth_tokens SET revoked=1 WHERE client_id=?', (row[1],))
+                raise BridgeError(400, 'refresh_token_reuse')
             scopes, audience, client_id = json.loads(row[3]), row[4], row[1]
             access = self._issue(client_id, scopes, audience, 'access')
             refresh = self._issue(client_id, scopes, audience, 'refresh', digest(token))

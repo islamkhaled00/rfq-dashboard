@@ -73,11 +73,13 @@ class OAuthTests(unittest.TestCase):
         self.assertEqual(reused.status_code, 400)
         rotated = self.c.post('/api/ai/oauth/token', data={'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
         self.assertEqual(rotated.status_code, 200)
+        # Replaying a rotated refresh token is reuse: the whole family is revoked.
         again = self.c.post('/api/ai/oauth/token', data={'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
         self.assertEqual(again.status_code, 400)
-        self.c.post('/api/ai/oauth/revoke', data={'token': rotated.json()['access_token']})
+        self.assertIn('refresh_token_reuse', again.text)
         blocked = self.c.post('/api/ai/oauth/token', data={'grant_type': 'refresh_token', 'refresh_token': rotated.json()['refresh_token']})
-        self.assertEqual(blocked.status_code, 200)
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn('refresh_token_reuse', blocked.text)
 
     def test_authorize_requires_owner_session(self):
         saved = dict(self.c.cookies)

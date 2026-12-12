@@ -210,6 +210,53 @@ async function issue(env, payload) {
     platform_mode: mode, expires_at: expires, rate_limit }, 201)
 }
 
+/**
+ * OAuth clients are created *inactive* by the bridge and only issue tokens after the owner
+ * enables them. The bridge can request a token, never a grant: scopes come from the stored
+ * row and a request for anything wider is refused.
+ */
+async function oauthRegister(env, body) {
+  const clientId = String(body.client_id || '')
+  const name = String(body.name || 'MCP client').slice(0, 60)
+  const scopes = Array.isArray(body.scopes) ? body.scopes.filter((item) => typeof item === 'string') : []
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(clientId)) return json({ error: 'invalid_client_id' }, 422)
+  if (!scopes.length) return json({ error: 'scopes_required' }, 422)
+  const existing = await env.DB.prepare('SELECT id FROM clients WHERE id=?').bind(clientId).first()
+  if (existing) return json({ error: 'client_exists' }, 409)
+  await env.DB.prepare(
+    'INSERT INTO clients (id,name,kind,scopes,platforms,created_at,expires_at,revoked,enabled,last_used,request_count,error_count,platform_mode) ' +
+    'VALUES (?,?,?,?,?,?,NULL,0,0,NULL,0,0,?)')
+    .bind(clientId, name, 'oauth', JSON.stringify(scopes), '[]', new Date().toISOString(), 'none').run()
+  await audit(env, clientId, 'oauth.register', '', true, 'inactive until the owner enables it')
+  return json({ client_id: clientId, enabled: false, platform_mode: 'none',
+    note: 'owner activation required' }, 201)
+}
+
+async function oauthIssue(env, body) {
+  const clientId = String(body.client_id || '')
+  const requested = Array.isArray(body.requested_scopes) ? body.requested_scopes : []
+  const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0').bind(clientId).first()
+  if (!row) return json({ error: 'unknown_client' }, 401)
+  if (!row.enabled) {
+    await audit(env, clientId, 'oauth.issue', '', false, 'oauth_client_not_activated')
+    return json({ error: 'oauth_client_not_activated' }, 403)
+  }
+  if (row.expires_at && Number(row.expires_at) < Date.now()) return json({ error: 'client_expired' }, 403)
+  const scopes = JSON.parse(row.scopes)
+  if (!scopes.includes('mcp.access')) return json({ error: 'missing_scope', scope: 'mcp.access' }, 403)
+  const wider = requested.filter((scope) => !scopes.includes(scope))
+  if (wider.length) {
+    await audit(env, clientId, 'oauth.issue', '', false, 'scope_escalation:' + wider.join(','))
+    return json({ error: 'scope_escalation', scopes: wider }, 403)
+  }
+  const ceiling = Number(env.TOKEN_TTL_SECONDS || 3600)
+  const ttl = Math.max(60, Math.min(Number(body.ttl || ceiling) || ceiling, ceiling))
+  const token = await signToken(env.SIGNING_KEY, row.id, ttl)
+  await audit(env, row.id, 'oauth.issue', '', true, `ttl=${ttl} scopes=${requested.join(' ')}`)
+  return json({ access_token: token, token_type: 'Bearer', expires_in: ttl,
+    client_id: row.id, platform_mode: modeOf(row) })
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -236,6 +283,16 @@ export default {
         await env.DB.prepare('UPDATE clients SET last_used=? WHERE id=?').bind(new Date().toISOString(), claims.clientId).run()
         await audit(env, claims.clientId, 'verify', scope || '', true, 'ok')
         return json({ ok: true, client: { id: row.id, kind: row.kind, scopes, platforms: JSON.parse(row.platforms) }, exp: claims.exp })
+      }
+      if ((path === '/v1/oauth/register' || path === '/v1/oauth/issue') && method === 'POST') {
+        if (!(await serviceKeyOk(env, request))) {
+          await audit(env, 'service', path, '', false, 'service_authentication_failed')
+          return json({ error: 'service_authentication_required' }, 401)
+        }
+        const payload = await bodyOf(request)
+        return path === '/v1/oauth/register'
+          ? oauthRegister(env, payload)
+          : oauthIssue(env, payload)
       }
       if (path === '/v1/authorize' && method === 'POST') {
         if (!(await serviceKeyOk(env, request))) {
@@ -272,6 +329,26 @@ export default {
         await env.DB.prepare('UPDATE clients SET enabled=? WHERE id=?').bind(enabled ? 1 : 0, id).run()
         await audit(env, 'owner', 'client.enable', '', true, String(enabled))
         return json({ id, enabled })
+      }
+      if (path.startsWith('/v1/clients/') && path.endsWith('/platforms') && method === 'POST') {
+        const id = path.split('/')[3]
+        const { platform_mode = 'none', platforms = [] } = await bodyOf(request)
+        if (!['none', 'selected', 'all'].includes(platform_mode)) return json({ error: 'unknown_platform_mode' }, 422)
+        let grants = []
+        for (const entry of Array.isArray(platforms) ? platforms : []) {
+          const target = canonicalTarget(entry)
+          if (!target) return json({ error: `unknown_platform:${entry}` }, 422)
+          if (!grants.includes(target)) grants.push(target)
+        }
+        grants = platform_mode === 'selected' ? grants.sort() : []
+        if (platform_mode === 'selected' && !grants.length) return json({ error: 'selected mode needs at least one platform' }, 422)
+        const row = await env.DB.prepare('SELECT platforms, platform_mode FROM clients WHERE id=?').bind(id).first()
+        if (!row) return json({ error: 'not_found' }, 404)
+        await env.DB.prepare('UPDATE clients SET platforms=?, platform_mode=? WHERE id=?')
+          .bind(JSON.stringify(grants), platform_mode, id).run()
+        await audit(env, 'owner', 'client.platforms', '', true,
+          `${id} before=${modeOf(row)}:${row.platforms} after=${platform_mode}:${JSON.stringify(grants)}`)
+        return json({ id, platform_mode, platforms: grants })
       }
       if (path === '/v1/audit' && method === 'GET') {
         const rows = await env.DB.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT 200').all()

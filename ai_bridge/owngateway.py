@@ -95,6 +95,42 @@ class OwnerGateway:
             'cache': 'none',
         }
 
+    # ---------- delegated OAuth issuance ----------
+    def _post(self, path, payload, what):
+        parts = urlsplit(self.url)
+        ports = (443, 8443) if self.production else ((parts.port or 80),)
+        try:
+            response = netguard.fetch(
+                self.url + path, method='POST',
+                headers={'content-type': 'application/json', 'x-service-key': self.secret},
+                body=json.dumps(payload).encode('utf-8'), timeout=self.timeout,
+                max_bytes=64 * 1024, max_redirects=0,
+                allow_development=not self.production, allowed_ports=ports,
+            )
+        except BridgeError as failure:
+            raise BridgeError(503, f'gateway_unavailable: {failure}') from None
+        try:
+            data = json.loads(response['body'].decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            raise BridgeError(503, f'gateway_invalid_response: {what} not JSON') from None
+        if response['status'] == 200 or response['status'] == 201:
+            return data
+        if response['status'] == 503:
+            raise BridgeError(503, 'gateway_unavailable: worker refuses while the kill switch is on')
+        if response['status'] in (401, 403, 409, 422):
+            raise BridgeError(403, f"gateway_denied: {data.get('error', 'denied')}")
+        raise BridgeError(503, f"gateway_invalid_response: {what} status {response['status']}")
+
+    def register_oauth_client(self, client_id, name, scopes):
+        return self._post('/v1/oauth/register',
+                          {'client_id': client_id, 'name': name, 'scopes': list(scopes)},
+                          'oauth register')
+
+    def issue_oauth_token(self, client_id, scopes, ttl):
+        return self._post('/v1/oauth/issue',
+                          {'client_id': client_id, 'requested_scopes': list(scopes), 'ttl': int(ttl)},
+                          'oauth issue')
+
     # ---------- decision ----------
     def authorize(self, token, operation, scope='', control=None, platform=None, record=None):
         """Ask the Worker for one decision. Returns the decision dict on allow."""
