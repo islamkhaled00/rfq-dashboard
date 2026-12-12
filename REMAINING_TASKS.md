@@ -61,6 +61,13 @@
 - `tools/run-acceptance.sh` gained a mandatory step: `owner gateway integration` with
   `RFQ_REQUIRE_WORKER=1` (a missing wrangler fails the gate instead of skipping).
 
+**Known gap introduced by P0-2 (must be closed before release):** in authoritative mode the
+owner API-Key screen still lists/edits *local* SQLite clients, which the Worker ignores. The
+owner needs the Worker credentials surface (the Worker already exposes `GET/POST /v1/clients`,
+`/revoke`, `/enable` behind the Owner token). Until that screen exists, authoritative
+deployments must manage credentials through the Worker API directly, and the UI must say so
+instead of implying the local list is effective.
+
 **Next unfinished task (exact):** P0-4 — replace the client-side mock authentication
 (src/features/auth/sign-in/components/user-auth-form.tsx still sets `mockUser` and
 `mock-access-token` with no server call) with a server-verified session. — make the Cloudflare owner gateway an authoritative
