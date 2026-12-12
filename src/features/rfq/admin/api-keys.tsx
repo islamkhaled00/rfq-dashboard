@@ -47,9 +47,9 @@ type ClientRow = {
   kind: string
   enabled: boolean
   rate_limit: number
+  platform_mode: 'none' | 'selected' | 'all'
 }
 type UsageRow = { client: string; requests: number; ok: number; failed: number }
-type PlatformRow = { id: string; name: string; enabled: boolean }
 
 const KIND_LABELS: Record<string, { ar: string; en: string }> = {
   owner: { ar: 'المالك', en: 'Owner' },
@@ -76,7 +76,7 @@ export function ApiKeys({ lang }: { lang: Language }) {
   const [clients, setClients] = useState<ClientRow[]>([])
   const [scopes, setScopes] = useState<string[]>([])
   const [usage, setUsage] = useState<UsageRow[]>([])
-  const [platforms, setPlatforms] = useState<PlatformRow[]>([])
+  const [targets, setTargets] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -91,19 +91,25 @@ export function ApiKeys({ lang }: { lang: Language }) {
   const [kind, setKind] = useState('engineer')
   const [picked, setPicked] = useState<string[]>(['mcp.access', 'rfq.read'])
   const [pickedPlatforms, setPickedPlatforms] = useState<string[]>([])
+  const [mode, setMode] = useState<'none' | 'selected' | 'all'>('none')
   const [expires, setExpires] = useState('')
   const [rateLimit, setRateLimit] = useState('120')
+  const [grantId, setGrantId] = useState<string | null>(null)
+  const [grantMode, setGrantMode] = useState<'none' | 'selected' | 'all'>('none')
+  const [grantTargets, setGrantTargets] = useState<string[]>([])
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    const [clientList, usageList, platformList] = await Promise.all([
+    const [clientList, usageList, openapi] = await Promise.all([
       adminApi<{ items: ClientRow[]; scopes: string[] }>('/clients', undefined, signal),
       adminApi<{ items: UsageRow[] }>('/usage', undefined, signal),
-      adminApi<{ items: PlatformRow[] }>('/platforms', undefined, signal),
+      adminApi<{ 'x-platform-targets'?: string[] }>('/openapi', undefined, signal),
     ])
     setClients(clientList.items)
     setScopes(clientList.scopes)
     setUsage(usageList.items)
-    setPlatforms(platformList.items)
+    // Grants are expressed in the server's publication-target namespace, never in
+    // whatever an operator typed into the connector registry.
+    setTargets(openapi['x-platform-targets'] ?? [])
   }, [])
 
   useEffect(() => {
@@ -157,6 +163,15 @@ export function ApiKeys({ lang }: { lang: Language }) {
       )
       return
     }
+    if (mode === 'selected' && !pickedPlatforms.length) {
+      setError(
+        t(
+          'وضع selected يحتاج منصة واحدة على الأقل. الوضع الافتراضي هو none.',
+          'Selected mode needs at least one platform. The default is none.'
+        )
+      )
+      return
+    }
     const limit = Number(rateLimit)
     if (!Number.isInteger(limit) || limit < 1 || limit > 100000) {
       setError(t('حد الطلبات يجب أن يكون 1–100000.', 'Rate limit must be 1–100000.'))
@@ -175,7 +190,8 @@ export function ApiKeys({ lang }: { lang: Language }) {
         {
           name: clean,
           scopes: picked,
-          platforms: pickedPlatforms,
+          platforms: mode === 'selected' ? pickedPlatforms : [],
+          platform_mode: mode,
           expires_in_hours: hours,
           kind,
           rate_limit: limit,
@@ -186,6 +202,7 @@ export function ApiKeys({ lang }: { lang: Language }) {
       setName('')
       setPicked(['mcp.access', 'rfq.read'])
       setPickedPlatforms([])
+      setMode('none')
       setExpires('')
       await load()
       setNotice(
@@ -194,6 +211,27 @@ export function ApiKeys({ lang }: { lang: Language }) {
           'Client created. The secret is shown once — copy it now.'
         )
       )
+    })
+  }
+
+  function saveGrant(id: string) {
+    if (grantMode === 'selected' && !grantTargets.length) {
+      setError(
+        t(
+          'وضع selected يحتاج منصة واحدة على الأقل.',
+          'Selected mode needs at least one platform.'
+        )
+      )
+      return
+    }
+    void run(id, async () => {
+      await adminApi(`/clients/${id}/platforms`, {
+        platform_mode: grantMode,
+        platforms: grantMode === 'selected' ? grantTargets : [],
+      })
+      setGrantId(null)
+      await load()
+      setNotice(t('حُدّثت صلاحية المنصات.', 'Platform access updated.'))
     })
   }
 
@@ -410,29 +448,57 @@ export function ApiKeys({ lang }: { lang: Language }) {
             </fieldset>
             <fieldset className='grid gap-1.5'>
               <legend className='text-sm font-medium'>
-                {t('تقييد المنصات (اختياري)', 'Platform restriction (optional)')}
+                {t('صلاحية المنصات', 'Platform access')}
               </legend>
-              <div className='grid gap-1 rounded-md border p-2'>
-                {platforms.map((platform) => (
-                  <label key={platform.id} className='flex items-center gap-2 text-xs'>
-                    <Checkbox
-                      checked={pickedPlatforms.includes(platform.id)}
-                      onCheckedChange={(checked) =>
-                        setPickedPlatforms((current) =>
-                          toggle(current, platform.id, checked === true)
-                        )
-                      }
+              <div className='grid gap-1 rounded-md border p-2' data-testid='keys-platform-mode'>
+                {(
+                  [
+                    ['none', t('بلا وصول (الافتراضي)', 'No access (default)')],
+                    ['selected', t('منصات محددة', 'Selected platforms')],
+                    ['all', t('كل المنصات (منح صريح)', 'All platforms (explicit grant)')],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className='flex items-center gap-2 text-xs'>
+                    <input
+                      type='radio'
+                      name='platform-mode'
+                      value={value}
+                      checked={mode === value}
+                      data-testid={`keys-mode-${value}`}
+                      onChange={() => setMode(value)}
                     />
-                    <span>
-                      {platform.name} <code dir='ltr'>({platform.id})</code>
-                    </span>
+                    <span>{label}</span>
                   </label>
                 ))}
-                {!platforms.length && (
-                  <span className='text-muted-foreground text-xs'>
-                    {t('لا منصات مسجلة — البديل: بلا تقييد.', 'No platforms registered — leave unrestricted.')}
-                  </span>
+                {mode === 'selected' && (
+                  <div className='mt-1 grid max-h-40 gap-1 overflow-y-auto border-t pt-1'>
+                    {targets.map((target) => (
+                      <label key={target} className='flex items-center gap-2 text-xs'>
+                        <Checkbox
+                          checked={pickedPlatforms.includes(target)}
+                          data-testid={`keys-platform-${target}`}
+                          onCheckedChange={(checked) =>
+                            setPickedPlatforms((current) =>
+                              toggle(current, target, checked === true)
+                            )
+                          }
+                        />
+                        <code dir='ltr'>{target}</code>
+                      </label>
+                    ))}
+                    {!targets.length && (
+                      <span className='text-muted-foreground text-xs'>
+                        {t('لم تُقرأ المناطق بعد.', 'Targets not loaded yet.')}
+                      </span>
+                    )}
+                  </div>
                 )}
+                <span className='text-muted-foreground text-[11px]'>
+                  {t(
+                    'الوصول للمنصات مستقل عن النطاقات: عميل «كل المنصات» يبقى مقيّدًا بنطاقاته.',
+                    'Platform access is independent of scopes: an all-platform client is still limited by its scopes.'
+                  )}
+                </span>
               </div>
             </fieldset>
             <div className='grid gap-3 sm:grid-cols-2'>
@@ -511,7 +577,15 @@ export function ApiKeys({ lang }: { lang: Language }) {
                             >
                               {KIND_LABELS[client.kind]?.[lang] ?? client.kind}
                             </Badge>
-                            {client.platforms.length > 0 && (
+                            <Badge
+                              variant={client.platform_mode === 'all' ? 'secondary' : 'outline'}
+                              className='mt-0.5 w-fit text-[10px]'
+                              dir='ltr'
+                              data-testid={`keys-mode-badge-${client.id}`}
+                            >
+                              platforms: {client.platform_mode}
+                            </Badge>
+                            {client.platform_mode === 'selected' && client.platforms.length > 0 && (
                               <span className='text-muted-foreground text-[11px]' dir='ltr'>
                                 {client.platforms.join(', ')}
                               </span>
@@ -575,6 +649,21 @@ export function ApiKeys({ lang }: { lang: Language }) {
                               type='button'
                               size='sm'
                               variant='ghost'
+                              data-testid={`keys-grant-${client.id}`}
+                              disabled={!!busy || client.revoked}
+                              onClick={() => {
+                                setGrantId(grantId === client.id ? null : client.id)
+                                setGrantMode(client.platform_mode)
+                                setGrantTargets(client.platforms)
+                              }}
+                            >
+                              <KeyRound size={13} />
+                              {t('صلاحية المنصات', 'Platform access')}
+                            </Button>
+                            <Button
+                              type='button'
+                              size='sm'
+                              variant='ghost'
                               data-testid={`keys-revoke-${client.id}`}
                               disabled={!!busy || client.revoked}
                               onClick={() => setRevokeId(client.id)}
@@ -583,6 +672,68 @@ export function ApiKeys({ lang }: { lang: Language }) {
                               {t('إبطال', 'Revoke')}
                             </Button>
                           </div>
+                          {grantId === client.id && (
+                            <div
+                              className='border-border mt-2 grid gap-2 rounded-md border p-2 text-start'
+                              data-testid={`keys-grant-editor-${client.id}`}
+                            >
+                              {(
+                                [
+                                  ['none', t('بلا وصول', 'No access')],
+                                  ['selected', t('منصات محددة', 'Selected')],
+                                  ['all', t('كل المنصات', 'All platforms')],
+                                ] as const
+                              ).map(([value, label]) => (
+                                <label key={value} className='flex items-center gap-2 text-[11px]'>
+                                  <input
+                                    type='radio'
+                                    name={`grant-mode-${client.id}`}
+                                    value={value}
+                                    checked={grantMode === value}
+                                    data-testid={`keys-grant-mode-${value}-${client.id}`}
+                                    onChange={() => setGrantMode(value)}
+                                  />
+                                  <span dir='ltr'>{label}</span>
+                                </label>
+                              ))}
+                              {grantMode === 'selected' && (
+                                <div className='grid max-h-32 gap-1 overflow-y-auto border-t pt-1'>
+                                  {targets.map((target) => (
+                                    <label key={target} className='flex items-center gap-2 text-[11px]'>
+                                      <Checkbox
+                                        checked={grantTargets.includes(target)}
+                                        onCheckedChange={(checked) =>
+                                          setGrantTargets((current) =>
+                                            toggle(current, target, checked === true)
+                                          )
+                                        }
+                                      />
+                                      <code dir='ltr'>{target}</code>
+                                    </label>
+                                  ))}
+                                </div>
+                              )}
+                              <div className='flex justify-end gap-1'>
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  variant='ghost'
+                                  onClick={() => setGrantId(null)}
+                                >
+                                  {t('إلغاء', 'Cancel')}
+                                </Button>
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  data-testid={`keys-grant-save-${client.id}`}
+                                  disabled={!!busy}
+                                  onClick={() => saveGrant(client.id)}
+                                >
+                                  {t('حفظ', 'Save')}
+                                </Button>
+                              </div>
+                            </div>
+                          )}
                         </TableCell>
                       </TableRow>
                     )

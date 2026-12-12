@@ -175,7 +175,13 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(c.get('/api/ai/config').headers['cache-control'], 'no-store')
         self.assertEqual(c.get('/api/ai/config').json()['private_owner_file'], str(Path(self.tmp.name) / 'owner-access.html'))
         self.assertNotIn('code=', (Path(self.tmp.name) / 'owner-access.html').read_text())
-        token = c.post('/api/ai/agent-key', json={}, headers=self.headers).json()['token']
+        owner_client = c.post('/api/ai/clients', json={
+            'name': 'qa-all-platforms', 'scopes': list(c.get('/api/ai/clients', headers=self.headers).json()['scopes']),
+            'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None,
+            'kind': 'owner', 'rate_limit': 500,
+        }, headers=self.headers)
+        self.assertEqual(owner_client.status_code, 200, owner_client.text[:300])
+        token = owner_client.json()['token']
         self.assertEqual(c.post('/api/ai/config', json={'enabled': False}, headers=self.headers).status_code, 200)
         self.assertEqual(c.post('/mcp', json={}, headers={'Authorization': 'Bearer ' + token}).status_code, 403)
         status = c.get('/api/ai/status').json()
@@ -198,7 +204,13 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True}).status_code, 403)
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers={'Origin': self.origin}).status_code, 403)
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers={**self.headers, 'Origin': 'http://evil.example'}).status_code, 403)
-        token = c.post('/api/ai/agent-key', json={}, headers=self.headers).json()['token']
+        owner_client = c.post('/api/ai/clients', json={
+            'name': 'qa-all-platforms', 'scopes': list(c.get('/api/ai/clients', headers=self.headers).json()['scopes']),
+            'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None,
+            'kind': 'owner', 'rate_limit': 500,
+        }, headers=self.headers)
+        self.assertEqual(owner_client.status_code, 200, owner_client.text[:300])
+        token = owner_client.json()['token']
         self.assertEqual(c.post('/mcp', json={}).status_code, 401)
         self.assertEqual(c.post('/mcp', json={}, headers={'Authorization': 'Bearer ' + token}).status_code, 403)
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
@@ -277,9 +289,10 @@ class HTTPTests(unittest.TestCase):
                         self.assertTrue(attempt.is_error)
         asyncio.run(rejected_edit())
         self.assertEqual(c.get(route).json()['status'], 'rejected')
+        agent = c.post('/api/ai/agent-key', json={}, headers=self.headers).json()['token']
         rotated = c.post('/api/ai/agent-key', json={}, headers=self.headers)
         self.assertEqual(rotated.status_code, 200)
-        self.assertEqual(c.post('/mcp', json={}, headers={'Authorization': 'Bearer ' + token}).status_code, 401)
+        self.assertEqual(c.post('/mcp', json={}, headers={'Authorization': 'Bearer ' + agent}).status_code, 401)
         self.assertNotIn('token', c.get('/api/ai/config').json())
 
 
@@ -292,7 +305,13 @@ class HTTPTests(unittest.TestCase):
         from mcp.client.streamable_http import streamable_http_client
         c = self.client
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
-        token = c.post('/api/ai/agent-key', json={}, headers=self.headers).json()['token']
+        owner_client = c.post('/api/ai/clients', json={
+            'name': 'qa-all-platforms', 'scopes': list(c.get('/api/ai/clients', headers=self.headers).json()['scopes']),
+            'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None,
+            'kind': 'owner', 'rate_limit': 500,
+        }, headers=self.headers)
+        self.assertEqual(owner_client.status_code, 200, owner_client.text[:300])
+        token = owner_client.json()['token']
         expected = {
             'approve_rfq', 'unpublish_rfq', 'list_sectors', 'get_attachments', 'upload_attachment',
             'download_attachment', 'delete_attachment', 'export_json', 'export_csv', 'export_archive',
@@ -398,7 +417,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
         scoped = c.post('/api/ai/clients', json={
             'name': 'email-qa', 'scopes': ['mcp.access', 'mail.send', 'mail.read'],
-            'platforms': [], 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
+            'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
         }, headers=self.headers)
         self.assertEqual(scoped.status_code, 200, scoped.text[:300])
         token = scoped.json()['token']
@@ -519,7 +538,7 @@ class HTTPTests(unittest.TestCase):
             'name': 'excel-qa',
             'scopes': ['mcp.access', 'rfq.create', 'rfq.read', 'rfq.update', 'data.export',
                        'suppliers.read', 'quotations.read', 'mail.read'],
-            'platforms': [], 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
+            'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
         }, headers=self.headers)
         self.assertEqual(scoped.status_code, 200, scoped.text[:300])
         token = scoped.json()['token']
@@ -571,7 +590,7 @@ class HTTPTests(unittest.TestCase):
 
         # re-export after the counts/email change so the file reflects stored rows, not a snapshot
         token2 = c.post('/api/ai/clients', json={
-            'name': 'excel-qa-2', 'scopes': ['mcp.access', 'data.export'], 'platforms': [],
+            'name': 'excel-qa-2', 'scopes': ['mcp.access', 'data.export'], 'platforms': [], 'platform_mode': 'all',
             'expires_in_hours': None, 'kind': 'reporting', 'rate_limit': 500}, headers=self.headers).json()['token']
 
         async def reexport():
@@ -658,7 +677,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
         token = c.post('/api/ai/clients', json={
             'name': 'pdf-qa', 'scopes': ['mcp.access', 'rfq.create', 'rfq.read', 'rfq.update', 'data.export'],
-            'platforms': [], 'expires_in_hours': None, 'kind': 'reporting', 'rate_limit': 500,
+            'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None, 'kind': 'reporting', 'rate_limit': 500,
         }, headers=self.headers).json()['token']
         record = {
             'id': 'QA-PDF-1', 'reference': 'QA-PDF-REF-1',
@@ -749,7 +768,7 @@ class HTTPTests(unittest.TestCase):
             'name': 'attach-qa',
             'scopes': ['mcp.access', 'rfq.create', 'rfq.read', 'attachments.read',
                        'attachments.write', 'attachments.delete', 'data.export'],
-            'platforms': [], 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
+            'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
         }, headers=self.headers).json()['token']
         record = {
             'id': 'QA-ATT-1', 'reference': 'QA-ATT-REF-1',
@@ -853,7 +872,7 @@ class HTTPTests(unittest.TestCase):
         token = c.post('/api/ai/clients', json={
             'name': 'attach-bad', 'scopes': ['mcp.access', 'rfq.create', 'rfq.read', 'attachments.read',
                                              'attachments.write', 'attachments.delete', 'backup.download'],
-            'platforms': [], 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
+            'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
         }, headers=self.headers).json()['token']
         record = {
             'id': 'QA-ATT-2', 'title': {'ar': '', 'en': 'Refusal probe'}, 'company': {'ar': '', 'en': ''},

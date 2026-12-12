@@ -70,6 +70,32 @@ try {
   )
   record('one-time secret shown after create', firstToken.length >= 32, `${firstToken.length} chars`)
 
+  // 2b. Default-deny: the form's default mode is `none`, and the server stores it.
+  record(
+    'new client defaults to platform_mode=none',
+    created?.platform_mode === 'none' && (created?.platforms ?? []).length === 0,
+    `mode=${created?.platform_mode} platforms=${JSON.stringify(created?.platforms)}`
+  )
+
+  // 2c. The per-row editor is the owner-only grant path; `all` must persist.
+  await page.locator(`[data-testid=keys-grant-${createdId}]`).click()
+  await page.locator(`[data-testid=keys-grant-mode-all-${createdId}]`).check()
+  await page.locator(`[data-testid=keys-grant-save-${createdId}]`).click()
+  await page.waitForFunction(
+    (id) =>
+      document
+        .querySelector(`[data-testid=keys-mode-badge-${id}]`)
+        ?.textContent?.includes('all'),
+    createdId,
+    { timeout: 15000 }
+  )
+  const granted = (await clients()).find((item) => item.id === createdId)
+  record(
+    'per-row grant to all platforms persisted',
+    granted?.platform_mode === 'all',
+    `mode=${granted?.platform_mode}`
+  )
+
   // 3. Rotate issues a different secret and marks the row.
   await page.locator(`[data-testid=keys-rotate-${createdId}]`).click()
   await page.locator('[data-testid=keys-secret]').waitFor({ timeout: 15000 })

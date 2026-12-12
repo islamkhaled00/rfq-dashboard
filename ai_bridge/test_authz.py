@@ -70,16 +70,33 @@ class CanonicalTargetTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertIsNone(canonical_target(raw))
 
-    def test_empty_grant_semantics_are_explicit(self):
+    def test_empty_grant_is_default_deny_for_every_kind(self):
+        """Approved Beta.2 decision: kind is never authority, an empty grant is `none`."""
         from ai_bridge.authz import PlatformScope
-        external = PlatformScope.for_client({'id': 'c', 'kind': 'chatgpt', 'platforms': []})
-        self.assertTrue(external.restricted)
-        self.assertFalse(external.allows('made-eg'))
-        self.assertEqual(external.note, 'external_kind_empty_grant')
-        internal = PlatformScope.for_client({'id': 'w', 'kind': 'engineer', 'platforms': []})
-        self.assertFalse(internal.restricted)
-        self.assertTrue(internal.allows('made-eg'))
-        self.assertEqual(PlatformScope.for_client({'id': 'legacy', 'scopes': []}).note, 'tenant_wide')
+        for kind in ('engineer', 'chatgpt', 'hermes', 'employee', 'reporting', 'platform', 'owner', None):
+            with self.subTest(kind=kind):
+                scope = PlatformScope.for_client({'id': 'c', 'kind': kind, 'platforms': []})
+                self.assertTrue(scope.restricted)
+                self.assertEqual(scope.mode, 'none')
+                self.assertEqual(scope.note, 'no_platform_access')
+                self.assertFalse(scope.allows('made-eg'))
+        legacy = PlatformScope.for_client({'id': 'legacy-agent', 'scopes': []})
+        self.assertTrue(legacy.restricted)
+
+    def test_modes_are_distinct_and_all_is_explicit(self):
+        from ai_bridge.authz import PlatformScope
+        empty = PlatformScope.for_client({'id': 'c', 'kind': 'engineer', 'platforms': []})
+        selected = PlatformScope.for_client({'id': 'c', 'kind': 'engineer', 'platforms': ['made-eg'],
+                                            'platform_mode': 'selected'})
+        everything = PlatformScope.for_client({'id': 'c', 'kind': 'engineer', 'platforms': [],
+                                              'platform_mode': 'all'})
+        self.assertTrue(empty.restricted)
+        self.assertTrue(selected.restricted)
+        self.assertEqual(selected.targets, frozenset({'made-eg'}))
+        self.assertFalse(everything.restricted)
+        self.assertEqual(everything.note, 'explicit_all_grant')
+        # `all` is never inferred from a kind or an empty list - not even for `owner`.
+        self.assertTrue(PlatformScope.for_client({'id': 'o', 'kind': 'owner', 'platforms': []}).restricted)
 
     def test_unresolvable_stored_entry_cannot_widen_authority(self):
         from ai_bridge.authz import PlatformScope
@@ -130,11 +147,12 @@ class PlatformAuthorizationTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     # ---------- helpers ----------
-    def make_client(self, name, platforms, kind='chatgpt', scopes=None):
-        response = self.http.post('/api/ai/clients', json={
-            'name': name, 'scopes': scopes or ALL_SCOPES, 'platforms': platforms,
-            'expires_in_hours': None, 'kind': kind, 'rate_limit': 500,
-        }, headers=self.headers)
+    def make_client(self, name, platforms, kind='chatgpt', scopes=None, mode=None):
+        payload = {'name': name, 'scopes': scopes or ALL_SCOPES, 'platforms': platforms,
+                   'expires_in_hours': None, 'kind': kind, 'rate_limit': 500}
+        if mode is not None:
+            payload['platform_mode'] = mode
+        response = self.http.post('/api/ai/clients', json=payload, headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -161,7 +179,7 @@ class PlatformAuthorizationTests(unittest.TestCase):
         cache = getattr(type(self), '_fixtures', None)
         if cache:
             return cache
-        writer = self.make_client('p0-writer', [], kind='engineer')
+        writer = self.make_client('p0-writer', [], kind='engineer', mode='all')
         eg_record = record('P0-EG-1', 'made-eg', title='Egypt packaging RFQ', sector_ar='التعبئة', sector_en='Packaging')
         sa_record = record('P0-SA-1', 'tenders-sa', title='Saudi tender RFQ', sector_ar='البناء', sector_en='Construction')
 
@@ -188,7 +206,7 @@ class PlatformAuthorizationTests(unittest.TestCase):
             'eg': self.make_client('p0-eg', ['made-in-egypt']),
             'sa': self.make_client('p0-sa', ['tenders-sa']),
             'both': self.make_client('p0-both', ['made-eg', 'tenders-sa'], kind='employee'),
-            'empty_external': self.make_client('p0-empty', [], kind='hermes'),
+            'empty_external': self.make_client('p0-empty', [], kind='hermes', mode='none'),
             'mail_id': mail.json()['id'],
         }
         type(self)._fixtures = cache
@@ -198,12 +216,31 @@ class PlatformAuthorizationTests(unittest.TestCase):
     def test_grants_are_validated_and_stored_canonically(self):
         created = self.make_client('p0-canonical', ['made-in-egypt', 'tenders-saudi'])
         self.assertEqual(created['platforms'], ['made-eg', 'tenders-sa'])
+        self.assertEqual(created['platform_mode'], 'selected')
         rejected = self.http.post('/api/ai/clients', json={
             'name': 'p0-bad-grant', 'scopes': ALL_SCOPES, 'platforms': ['shopify'],
             'expires_in_hours': None, 'kind': 'chatgpt', 'rate_limit': 500,
         }, headers=self.headers)
         self.assertEqual(rejected.status_code, 422, rejected.text)
         self.assertIn('Unknown platform', rejected.json()['error'])
+        # Explicit modes are validated, not guessed.
+        for payload, why in (
+            ({'platform_mode': 'selected', 'platforms': []}, 'Selected mode needs'),
+            ({'platform_mode': 'everything', 'platforms': []}, 'Unknown platform access mode'),
+            ({'platform_mode': 'all', 'platforms': ['made-eg']}, None),
+        ):
+            body = {'name': 'p0-mode', 'scopes': ALL_SCOPES, 'platforms': payload['platforms'],
+                    'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
+                    'platform_mode': payload['platform_mode']}
+            response = self.http.post('/api/ai/clients', json=body, headers=self.headers)
+            if why is None:
+                # `all` is stored deliberately with an empty platform list.
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()['platform_mode'], 'all')
+                self.assertEqual(response.json()['platforms'], [])
+            else:
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertIn(why, response.json()['error'])
 
     # ---------- reads ----------
     def test_cross_platform_reads_are_refused(self):
@@ -377,6 +414,63 @@ class PlatformAuthorizationTests(unittest.TestCase):
                                   {'platform_id': 'made-in-egypt'}).is_error)
         self.assertTrue(self.call(f['sa']['token'], 'sync_platform', {'id': 'made-in-egypt'}).is_error)
 
+    # ---------- approved Beta.2 modes ----------
+    def test_every_non_owner_kind_is_default_deny(self):
+        f = self.built()
+        for kind in ('engineer', 'chatgpt', 'hermes', 'employee', 'reporting', 'platform'):
+            with self.subTest(kind=kind):
+                created = self.make_client(f'p0-deny-{kind}', [], kind=kind)
+                self.assertEqual(created['platform_mode'], 'none')
+                listing = payload(self.call(created['token'], 'list_rfqs'))
+                self.assertEqual(listing['items'], [])
+                self.assertTrue(listing['scope']['restricted'])
+                self.assertTrue(self.call(created['token'], 'get_rfq', {'id': 'P0-EG-1'}).is_error)
+                self.assertEqual(payload(self.call(created['token'], 'get_dashboard_stats'))['requests']['total'], 0)
+
+    def test_legacy_agent_key_has_no_platform_access(self):
+        self.built()
+        agent = self.http.post('/api/ai/agent-key', json={}, headers=self.headers).json()['token']
+        listing = payload(self.call(agent, 'list_rfqs'))
+        self.assertEqual(listing['items'], [])
+        self.assertTrue(listing['scope']['restricted'])
+        self.assertTrue(self.call(agent, 'get_rfq', {'id': 'P0-EG-1'}).is_error)
+        backup = self.call(agent, 'download_backup', {})
+        self.assertTrue(backup.is_error)
+        self.assertIn('backup_owner_only', text(backup))
+
+    def test_all_grant_is_explicit_and_still_scope_limited(self):
+        self.built()
+        reader = self.make_client('p0-all-read', [], kind='engineer',
+                                  scopes=['mcp.access', 'rfq.read'], mode='all')
+        listing = payload(self.call(reader['token'], 'list_rfqs'))
+        self.assertEqual(sorted(item['id'] for item in listing['items']), ['P0-EG-1', 'P0-SA-1'])
+        self.assertFalse(listing['scope']['restricted'])
+        self.assertEqual(listing['scope']['mode'], 'all')
+        denied = self.call(reader['token'], 'create_rfq', {'record': record('P0-ALL-1', 'made-eg')})
+        self.assertTrue(denied.is_error)
+        self.assertIn('Missing scope', text(denied))
+
+    def test_platform_grants_are_owner_only(self):
+        self.built()
+        target = self.make_client('p0-grant-target', [], kind='engineer')
+        with self.http.__class__(base_url=self.base, headers={'Authorization': 'Bearer ' + target['token']}) as client_session:
+            r = client_session.post(f"/api/ai/clients/{target['id']}/platforms",
+                                    json={'platform_mode': 'all'},
+                                    headers={'Origin': self.origin, 'X-RFQ-Review': '1'})
+            self.assertEqual(r.status_code, 401)
+        granted = self.http.post(f"/api/ai/clients/{target['id']}/platforms",
+                                 json={'platform_mode': 'selected', 'platforms': ['tenders-sa']},
+                                 headers=self.headers)
+        self.assertEqual(granted.status_code, 200, granted.text)
+        self.assertEqual(granted.json()['platform_mode'], 'selected')
+        listing = payload(self.call(target['token'], 'list_rfqs'))
+        self.assertEqual([item['id'] for item in listing['items']], ['P0-SA-1'])
+        audit = self.http.get('/api/ai/audit', params={'limit': 300}, headers=self.headers).json()['items']
+        rows = [row for row in audit if row['tool'] == 'set_platform_mode' and row['client'] == target['id']]
+        self.assertTrue(rows)
+        self.assertIn('before=none', rows[0]['detail'])
+        self.assertIn('after=selected', rows[0]['detail'])
+
     # ---------- revocation and audit ----------
     def test_refusals_are_audited_and_revocation_is_immediate(self):
         f = self.built()
@@ -393,6 +487,48 @@ class PlatformAuthorizationTests(unittest.TestCase):
         revoked = self.http.post('/mcp', json={}, headers={'Authorization': 'Bearer ' + victim['token']})
         self.assertEqual(revoked.status_code, 401)
         self.assertIn('credential', revoked.json()['error'].lower())
+
+
+
+class MigrationTests(unittest.TestCase):
+    """Beta.1.1 rows must be narrowed visibly, never silently widened."""
+
+    def test_beta11_empty_grant_rows_become_none_with_an_audit_row(self):
+        import tempfile
+        from pathlib import Path
+        from ai_bridge.gateway import Gateway
+        from ai_bridge.store import Store
+        scratch = Path(__file__).resolve().parents[2] / 'platform-qa-scratch'
+        scratch.mkdir(exist_ok=True)
+        tmp = tempfile.TemporaryDirectory(dir=scratch)
+        try:
+            store = Store(Path(tmp.name))
+            Gateway(store)  # schema only
+            with store.tx() as db:
+                for ident, platforms, kind in (('legacy-1', '[]', 'engineer'),
+                                               ('legacy-2', '["made-eg"]', 'chatgpt')):
+                    db.execute(
+                        'INSERT INTO clients (id,name,token_hash,scopes,platforms,created_at,'
+                        'expires_at,revoked,last_used,rotated_at,kind,enabled,rate_limit,platform_mode) '
+                        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                        (ident, ident, 'hash-' + ident, '["mcp.access"]', platforms,
+                         '2026-01-01T00:00:00+00:00', None, 0, None, None, kind, 1, 120, None),
+                    )
+            gateway = Gateway(store)  # constructor runs the migration
+            modes = {row['id']: row['platform_mode'] for row in gateway.clients()}
+            self.assertEqual(modes['legacy-1'], 'none')
+            self.assertEqual(modes['legacy-2'], 'selected')
+            with store.tx() as db:
+                rows = db.execute("SELECT client, ok, detail FROM audit WHERE tool='platform_mode_migration'").fetchall()
+            self.assertEqual({row[0] for row in rows}, {'legacy-1', 'legacy-2'})
+            self.assertTrue(all(row[1] == 1 for row in rows))
+            self.assertTrue(any('no longer means unrestricted' in row[2] for row in rows))
+            # Idempotent: a second construction changes nothing and adds no rows.
+            Gateway(store)
+            with store.tx() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM audit WHERE tool='platform_mode_migration'").fetchone()[0], 2)
+        finally:
+            tmp.cleanup()
 
 
 if __name__ == '__main__':

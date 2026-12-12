@@ -21,8 +21,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Route
 from .store import BridgeError, LIMIT, Store, Submission
-from .central import Central
-from .gateway import Gateway, SCOPES, KINDS
+from .central import Central, PLATFORMS
+from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES
 from .authz import PlatformScope, canonical_target, record_target
 from .platforms import Platforms
 from .oauth import OAuth
@@ -118,7 +118,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return mail
 
     def require(name, control=None):
-        client = CURRENT.get() or {'id': 'legacy', 'scopes': list(SCOPES), 'platforms': []}
+        client = CURRENT.get() or {'id': 'legacy', 'scopes': list(SCOPES),
+                                   'platforms': [], 'platform_mode': 'none'}
         scope = TOOL_SCOPES.get(name, '')
         try:
             gateway.ensure_enabled(control)
@@ -645,8 +646,12 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def download_backup() -> dict:
         """Consistent SQLite backup plus a manifest, zipped with its SHA-256. Owner credentials only."""
         client = require('download_backup')
-        if client.get('kind') not in (None, 'owner'):
-            raise BridgeError(403, 'backup_owner_only: a full database copy requires an owner credential')
+        # Owner identity is not inferred from a kind string: it needs the owner kind *and*
+        # an explicit all-platform grant, so the legacy agent key and every scoped client
+        # are refused a full database copy.
+        if client.get('kind') != 'owner' or client.get('platform_mode') != 'all':
+            raise BridgeError(403, 'backup_owner_only: a full database copy requires an owner '
+                                   'credential with an explicit all-platform grant')
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
         folder = store.directory / 'backups'
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -925,14 +930,15 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def owner(request):
         return store.owner_valid(request.cookies.get(COOKIE, ''))
 
-    async def body(request, keys):
+    async def body(request, keys, optional=()):
         if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'application/json':
             raise BridgeError(422, 'application/json required')
         try:
             data = await request.json()
         except (ValueError, UnicodeError):
             raise BridgeError(422, 'Invalid JSON') from None
-        if not isinstance(data, dict) or set(data) != set(keys):
+        allowed = set(keys) | set(optional)
+        if not isinstance(data, dict) or not set(keys) <= set(data) or not set(data) <= allowed:
             raise BridgeError(422, 'Unknown or missing properties')
         return data
 
@@ -1089,14 +1095,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 return JSONResponse({'items': gateway.usage(), 'kinds': list(KINDS)})
             if path == '/api/ai/clients':
                 if request.method == 'POST':
-                    data = await body(request, ['name', 'scopes', 'platforms', 'expires_in_hours', 'kind', 'rate_limit'])
-                    return JSONResponse(gateway.create_client(data['name'], data['scopes'], data['platforms'], data['expires_in_hours'], data['kind'], data['rate_limit']))
-                return JSONResponse({'items': gateway.clients(), 'scopes': list(SCOPES), 'kinds': list(KINDS)})
-            if path == '/api/ai/clients':
-                if request.method == 'POST':
-                    data = await body(request, ['name', 'scopes', 'platforms', 'expires_in_hours'])
-                    return JSONResponse(gateway.create_client(data['name'], data['scopes'], data['platforms'], data['expires_in_hours']))
-                return JSONResponse({'items': gateway.clients(), 'scopes': list(SCOPES)})
+                    data = await body(request, ['name', 'scopes', 'platforms', 'expires_in_hours',
+                                                'kind', 'rate_limit'], optional=['platform_mode'])
+                    return JSONResponse(gateway.create_client(data['name'], data['scopes'], data['platforms'],
+                                                              data['expires_in_hours'], data['kind'],
+                                                              data['rate_limit'], data.get('platform_mode')))
+                return JSONResponse({'items': gateway.clients(), 'scopes': list(SCOPES),
+                                     'kinds': list(KINDS), 'platform_modes': list(PLATFORM_MODES)})
             if path.startswith('/api/ai/clients/'):
                 ident = request.path_params['id']
                 if path.endswith('/rotate'):
@@ -1108,6 +1113,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 if path.endswith('/enable'):
                     data = await body(request, ['enabled'])
                     return JSONResponse(gateway.set_client_enabled(ident, data['enabled']))
+                if path.endswith('/platforms'):
+                    data = await body(request, ['platform_mode'], optional=['platforms'])
+                    return JSONResponse(gateway.set_client_platform_mode(
+                        ident, data['platform_mode'], data.get('platforms', [])))
                 raise BridgeError(404, 'Unknown client operation')
             if path == '/api/ai/controls':
                 if request.method == 'POST':
@@ -1120,7 +1129,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 return JSONResponse({'openapi': '3.1.0', 'info': {'title': 'RFQ Desk owner gateway', 'version': '18.0.0'},
                                      'servers': [{'url': endpoint.replace('/mcp', '')}],
                                      'paths': {route: {'summary': route} for route in ['/api/ai/status', '/api/ai/central/requests', '/api/ai/central/draft', '/api/ai/central/review', '/api/ai/central/dispatch', '/api/ai/clients', '/api/ai/controls', '/api/ai/audit']},
-                                     'x-mcp-tools': TOOLS, 'x-scopes': list(SCOPES)})
+                                     'x-mcp-tools': TOOLS, 'x-scopes': list(SCOPES),
+                                     'x-platform-targets': sorted(PLATFORMS),
+                                     'x-platform-modes': list(PLATFORM_MODES)})
             if path == '/api/ai/config':
                 if request.method == 'POST':
                     data = await body(request, ['enabled'])
@@ -1158,6 +1169,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/agent-key', api, methods=['POST']),
         Route('/api/ai/clients', api, methods=['GET', 'POST']),
         Route('/api/ai/clients/{id}/enable', api, methods=['POST']),
+        Route('/api/ai/clients/{id}/platforms', api, methods=['POST']),
         Route('/api/ai/platforms', api, methods=['GET', 'POST']),
         Route('/api/ai/platforms/{id}', api, methods=['GET']),
         Route('/api/ai/platforms/{id}/enable', api, methods=['POST']),
@@ -1224,7 +1236,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                         gateway.rate_check(client['id'])
                     except BridgeError as failure:
                         if store.agent_valid(token):
-                            client = {'id': 'legacy-agent', 'scopes': list(SCOPES), 'platforms': []}
+                            # The legacy owner-issued agent key is a credential, not an owner
+                            # identity: it keeps its scopes but has no platform grant until
+                            # the owner migrates it to an explicit client (P0-1, approved).
+                            client = {'id': 'legacy-agent', 'scopes': list(SCOPES),
+                                      'platforms': [], 'platform_mode': 'none'}
                         else:
                             error = (failure.status, str(failure))
                             client = None

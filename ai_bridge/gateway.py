@@ -64,6 +64,11 @@ CONTROLS = (
 
 KINDS = ('owner', 'engineer', 'chatgpt', 'hermes', 'employee', 'reporting', 'platform')
 
+#: Platform access modes. `all` is an explicit owner grant, never a default, and it is
+#: independent of scopes: a client may hold `all` platforms and still be limited to
+#: `rfq.read`.
+PLATFORM_MODES = ('none', 'selected', 'all')
+
 RATE_WINDOW = 60
 RATE_LIMIT = 120
 
@@ -105,6 +110,7 @@ class Gateway:
                 ('rate_limit', f'INTEGER NOT NULL DEFAULT {RATE_LIMIT}'),
                 ('request_count', 'INTEGER NOT NULL DEFAULT 0'),
                 ('error_count', 'INTEGER NOT NULL DEFAULT 0'),
+                ('platform_mode', 'TEXT'),
             ):
                 try:
                     db.execute(f'ALTER TABLE clients ADD COLUMN {column} {ddl}')
@@ -114,6 +120,48 @@ class Gateway:
                 db.execute(
                     "INSERT OR IGNORE INTO controls VALUES (?,?,?)",
                     (key, 'true' if key != 'kill_switch' else 'false', now()),
+                )
+        # Outside the schema transaction: it opens its own.
+        self._migrate_platform_modes()
+
+    # ---------- platform access modes ----------
+    @staticmethod
+    def derive_mode(platforms_json, stored):
+        """Effective mode for one row. A legacy NULL row with no grant is `none`.
+
+        Beta.1.1 treated `platforms: []` as unrestricted for every kind. Nothing here
+        reproduces that: absent history means no platform access until the owner grants
+        it explicitly.
+        """
+        if stored in PLATFORM_MODES:
+            return stored
+        try:
+            declared = json.loads(platforms_json or '[]')
+        except (TypeError, ValueError):
+            declared = []
+        return 'selected' if declared else 'none'
+
+    def _migrate_platform_modes(self):
+        """Write the derived mode for pre-Beta.2 rows, and audit what changed.
+
+        The migration only *narrows*: empty grants become `none`, grants that named
+        platforms stay `selected`. It never invents an `all` grant, and it records a row
+        per credential so the owner can see which ones lost access and must be re-granted.
+        """
+        with self.store.tx() as db:
+            rows = db.execute(
+                'SELECT id, platforms, platform_mode FROM clients WHERE platform_mode IS NULL'
+            ).fetchall()
+            for ident, platforms_json, stored in rows:
+                mode = self.derive_mode(platforms_json, stored)
+                db.execute('UPDATE clients SET platform_mode=? WHERE id=?', (mode, ident))
+                detail = ('beta.1.1 empty grant migrated to platform_mode=none '
+                          '(an empty grant no longer means unrestricted)'
+                          if mode == 'none' else
+                          'existing platform list kept as platform_mode=selected')
+                db.execute(
+                    'INSERT INTO audit (at,client,tool,scope,ok,detail,idempotency_key) VALUES (?,?,?,?,?,?,?)',
+                    (now(), ident, 'platform_mode_migration', 'platform', 1, detail, None),
                 )
 
     # ---------- controls ----------
@@ -141,7 +189,8 @@ class Gateway:
             raise BridgeError(403, f'Owner disabled {needed}')
 
     # ---------- clients ----------
-    def create_client(self, name, scopes, platforms=None, expires_in_hours=None, kind='engineer', rate_limit=None):
+    def create_client(self, name, scopes, platforms=None, expires_in_hours=None, kind='engineer',
+                      rate_limit=None, platform_mode=None):
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
             raise BridgeError(422, 'Client name required')
         if not isinstance(scopes, list) or not scopes or any(scope not in SCOPES for scope in scopes):
@@ -151,8 +200,17 @@ class Gateway:
         platforms = platforms or []
         if not isinstance(platforms, list) or any(not isinstance(p, str) for p in platforms):
             raise BridgeError(422, 'Invalid platform restriction')
-        # Stored canonically: a grant that cannot be enforced can never be saved.
-        platforms = assert_grants(platforms)
+        # Default-deny: an omitted mode with an empty list is `none`, never unrestricted.
+        if platform_mode is None:
+            platform_mode = 'selected' if platforms else 'none'
+        if platform_mode not in PLATFORM_MODES:
+            raise BridgeError(422, 'Unknown platform access mode')
+        if platform_mode == 'selected':
+            grants = assert_grants(platforms)
+            if not grants:
+                raise BridgeError(422, 'Selected mode needs at least one platform')
+        else:
+            grants = []
         expires = None
         if expires_in_hours is not None:
             if type(expires_in_hours) not in (int, float) or not 1 <= expires_in_hours <= 24 * 365:
@@ -167,11 +225,13 @@ class Gateway:
         ident = secrets.token_hex(8)
         with self.store.tx() as db:
             db.execute(
-                'INSERT INTO clients (id,name,token_hash,scopes,platforms,created_at,expires_at,revoked,last_used,rotated_at,kind,enabled,rate_limit) '
-                'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                (ident, name.strip(), digest(token), json.dumps(sorted(set(scopes))), json.dumps(platforms), now(), expires, 0, None, None, kind, 1, limit),
+                'INSERT INTO clients (id,name,token_hash,scopes,platforms,created_at,expires_at,revoked,last_used,rotated_at,kind,enabled,rate_limit,platform_mode) '
+                'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (ident, name.strip(), digest(token), json.dumps(sorted(set(scopes))), json.dumps(grants), now(), expires, 0, None, None, kind, 1, limit, platform_mode),
             )
-        return {'id': ident, 'token': token, 'name': name.strip(), 'kind': kind, 'scopes': sorted(set(scopes)), 'platforms': platforms, 'expires_at': expires, 'rate_limit': limit}
+        return {'id': ident, 'token': token, 'name': name.strip(), 'kind': kind,
+                'scopes': sorted(set(scopes)), 'platforms': grants, 'platform_mode': platform_mode,
+                'expires_at': expires, 'rate_limit': limit}
 
     def rotate_client(self, ident):
         token = secrets.token_urlsafe(32)
@@ -192,13 +252,44 @@ class Gateway:
     def client_by_id(self, ident):
         with self.store.tx() as db:
             row = db.execute(
-                'SELECT id,name,scopes,platforms,enabled,kind,rate_limit FROM clients WHERE id=? AND revoked=0',
+                'SELECT id,name,scopes,platforms,enabled,kind,rate_limit,platform_mode FROM clients WHERE id=? AND revoked=0',
                 (ident,),
             ).fetchone()
         if not row:
             return None
         return dict(id=row[0], name=row[1], scopes=json.loads(row[2]), platforms=json.loads(row[3]),
-                    enabled=bool(row[4]), kind=row[5], rate_limit=row[6])
+                    enabled=bool(row[4]), kind=row[5], rate_limit=row[6],
+                    platform_mode=self.derive_mode(row[3], row[7]))
+
+    def set_client_platform_mode(self, ident, platform_mode, platforms=()):
+        """Owner-only grant change (the REST route is owner-session protected).
+
+        A credential can never reach this code path: there is no MCP tool for it, and the
+        HTTP route sits behind the verified owner cookie. Every change is audited with the
+        before/after grant so an unexpected widening is visible.
+        """
+        if platform_mode not in PLATFORM_MODES:
+            raise BridgeError(422, 'Unknown platform access mode')
+        grants = assert_grants(list(platforms or [])) if platform_mode == 'selected' else []
+        if platform_mode == 'selected' and not grants:
+            raise BridgeError(422, 'Selected mode needs at least one platform')
+        with self.store.tx() as db:
+            row = db.execute('SELECT platforms, platform_mode FROM clients WHERE id=?', (ident,)).fetchone()
+            if not row:
+                raise BridgeError(404, 'Client not found')
+            before = f'{self.derive_mode(row[0], row[1])}:{row[0]}'
+            changed = db.execute(
+                'UPDATE clients SET platforms=?, platform_mode=? WHERE id=?',
+                (json.dumps(grants), platform_mode, ident),
+            ).rowcount
+            db.execute(
+                'INSERT INTO audit (at,client,tool,scope,ok,detail,idempotency_key) VALUES (?,?,?,?,?,?,?)',
+                (now(), ident, 'set_platform_mode', 'platform', bool(changed),
+                 f'before={before} after={platform_mode}:{json.dumps(grants)}', None),
+            )
+        if not changed:
+            raise BridgeError(404, 'Client not found')
+        return self.client_by_id(ident) or {'id': ident, 'platform_mode': platform_mode, 'platforms': grants}
 
     def set_client_enabled(self, ident, enabled):
         if type(enabled) is not bool:
@@ -236,7 +327,7 @@ class Gateway:
     def clients(self):
         with self.store.tx() as db:
             rows = db.execute(
-                'SELECT id,name,scopes,platforms,created_at,expires_at,revoked,last_used,rotated_at,kind,enabled,rate_limit FROM clients ORDER BY created_at DESC'
+                'SELECT id,name,scopes,platforms,created_at,expires_at,revoked,last_used,rotated_at,kind,enabled,rate_limit,platform_mode FROM clients ORDER BY created_at DESC'
             ).fetchall()
         return [
             dict(
@@ -252,6 +343,7 @@ class Gateway:
                 kind=row[9],
                 enabled=bool(row[10]),
                 rate_limit=row[11],
+                platform_mode=self.derive_mode(row[3], row[12]),
             )
             for row in rows
         ]
@@ -261,7 +353,7 @@ class Gateway:
             raise BridgeError(401, 'Client credential required')
         with self.store.tx() as db:
             row = db.execute(
-                'SELECT id,name,scopes,platforms,expires_at,revoked,enabled,kind,rate_limit FROM clients WHERE token_hash=?',
+                'SELECT id,name,scopes,platforms,expires_at,revoked,enabled,kind,rate_limit,platform_mode FROM clients WHERE token_hash=?',
                 (digest(token),),
             ).fetchone()
             if not row or row[5]:
@@ -271,7 +363,9 @@ class Gateway:
             if not row[6]:
                 raise BridgeError(403, 'Credential disabled by the owner')
             db.execute('UPDATE clients SET last_used=? WHERE id=?', (now(), row[0]))
-        client = {'id': row[0], 'name': row[1], 'scopes': json.loads(row[2]), 'platforms': json.loads(row[3]), 'kind': row[7], 'rate_limit': row[8]}
+        client = {'id': row[0], 'name': row[1], 'scopes': json.loads(row[2]),
+                  'platforms': json.loads(row[3]), 'kind': row[7], 'rate_limit': row[8],
+                  'platform_mode': self.derive_mode(row[3], row[9])}
         state = self.controls()
         if client['kind'] == 'chatgpt' and not state['enable_chatgpt']:
             raise BridgeError(403, 'Owner disabled the ChatGPT integration')

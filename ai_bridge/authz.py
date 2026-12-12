@@ -21,25 +21,26 @@ This module is the single place where that is decided. Three rules:
    * *record taxonomy* - ``record.platform`` in ``{supply, build, industry}``. It is a
      classification field, NOT a tenant boundary, and is never used for authorization.
 
-Empty-grant semantics (explicit, tested, documented - beta.1 left this undefined):
+Access modes (approved Beta.2 architecture, replacing the beta.1.1 guesswork):
 
-* internal kinds (``owner``, ``engineer``, ``employee``, ``reporting`` and the legacy
-  owner-issued agent key, which carries no kind) are tenant-wide. These are credentials
-  the owner issues to their own infrastructure; their empty list means "no restriction"
-  and is reported as such by :meth:`PlatformScope.describe`.
-* external kinds (``chatgpt``, ``hermes``, ``platform``) are fail-closed: with no explicit
-  grant they reach no platform-scoped data at all. This is a deliberate behaviour change
-  from beta.1.1, where an empty list was silently unrestricted for every kind.
+* ``none`` - no platform-scoped data at all. This is what a row with an empty grant means,
+  for **every** kind. Kind is never authority: an engineer, a reporting credential, a
+  ChatGPT client and the legacy owner-issued agent key are all judged by their grant.
+* ``selected`` - only the listed publication targets.
+* ``all`` - an explicit owner grant, stored deliberately and audited. It is still subject
+  to the credential's scopes: `all` platforms plus `rfq.read` is read-only everywhere.
+
+Only the verified owner session (the bootstrap-issued HttpOnly cookie, checked by
+`store.owner_valid`) carries inherent owner authority. It does not travel through this
+module at all: the owner REST surface never calls `require()`.
 """
 from __future__ import annotations
 
 from .central import PLATFORMS
 from .store import BridgeError
 
-#: Kinds whose empty grant means "the owner's own infrastructure: tenant-wide".
-TENANT_WIDE_KINDS = ('owner', 'engineer', 'employee', 'reporting')
-#: Kinds that must carry an explicit grant; empty means no platform access.
-EXTERNAL_KINDS = ('chatgpt', 'hermes', 'platform')
+#: The three approved access modes. `all` is always an explicit, audited owner grant.
+MODES = ('none', 'selected', 'all')
 
 _COUNTRY = {
     'egypt': 'eg', 'eg': 'eg', 'مصر': 'eg',
@@ -112,12 +113,13 @@ def assert_grants(values) -> list[str]:
 class PlatformScope:
     """The effective platform authority of one credential for one call."""
 
-    def __init__(self, client_id, kind, restricted, targets, note, audit=None):
+    def __init__(self, client_id, kind, restricted, targets, note, audit=None, mode='none'):
         self.client_id = client_id
         self.kind = kind
         self.restricted = restricted
         self.targets = frozenset(targets)
         self.note = note
+        self.mode = mode
         self._audit = audit
 
     # ---------- construction ----------
@@ -128,15 +130,18 @@ class PlatformScope:
         declared = client.get('platforms') or []
         if not isinstance(declared, list):
             declared = []
-        if declared:
-            # An unresolvable stored entry is dropped, so a hand-edited row can only lose
-            # authority - it can never widen one.
-            targets = {t for t in (canonical_target(v) for v in declared) if t}
-            note = 'explicit:' + ','.join(sorted(targets))
-            return cls(client.get('id'), kind, True, targets, note, audit)
-        if kind in EXTERNAL_KINDS:
-            return cls(client.get('id'), kind, True, (), 'external_kind_empty_grant', audit)
-        return cls(client.get('id'), kind, False, (), 'tenant_wide', audit)
+        mode = client.get('platform_mode')
+        if mode not in MODES:
+            # A row read from an older store has no stored mode; an empty grant is `none`.
+            mode = 'selected' if declared else 'none'
+        if mode == 'all':
+            return cls(client.get('id'), kind, False, (), 'explicit_all_grant', audit, 'all')
+        if mode == 'none':
+            return cls(client.get('id'), kind, True, (), 'no_platform_access', audit, 'none')
+        # An unresolvable stored entry is dropped, so a hand-edited row can only lose
+        # authority - it can never widen one.
+        targets = {t for t in (canonical_target(v) for v in declared) if t}
+        return cls(client.get('id'), kind, True, targets, 'selected', audit, 'selected')
 
     # ---------- decisions ----------
     def allows(self, target) -> bool:
@@ -272,4 +277,4 @@ class PlatformScope:
     # ---------- reporting ----------
     def describe(self):
         return {'client': self.client_id, 'kind': self.kind, 'restricted': self.restricted,
-                'targets': sorted(self.targets), 'semantics': self.note}
+                'mode': self.mode, 'targets': sorted(self.targets), 'semantics': self.note}
