@@ -110,6 +110,50 @@ class Attachments:
                        (rfq_id, language, slot, name, len(blob), content_type, digest, stamp()))
         return self.get(rfq_id, language, slot)
 
+    def commit_stream(self, rfq_id, language, slot, name, temp_path, size, digest,
+                      content_type=None, ceiling=None):
+        """Finish a streamed upload: validate, move the temp file into place, then record it.
+
+        The temp file is written and fsynced by the caller (transfers.Transfers.receive); this
+        method only renames it under its digest, so a partial transfer can never be published.
+        """
+        if not isinstance(rfq_id, str) or not rfq_id or len(rfq_id) > 64:
+            raise BridgeError(422, 'invalid_rfq_id')
+        if language not in LANGUAGES:
+            raise BridgeError(422, 'invalid_language')
+        if type(slot) is not int or slot not in SLOTS:
+            raise BridgeError(422, 'invalid_slot')
+        name = validate_name(name)
+        content_type = validate_type(content_type)
+        if not DIGEST.fullmatch(digest or ''):
+            raise BridgeError(422, 'invalid_sha256')
+        size = int(size)
+        if size <= 0:
+            raise BridgeError(422, 'empty_payload')
+        if size > (ceiling or MAX_BYTES):
+            raise BridgeError(413, f'payload_too_large: {size} > {ceiling or MAX_BYTES}')
+        target = self.path_for(digest)
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if target.is_file() and target.stat().st_size == size:
+            os.unlink(temp_path)
+        else:
+            os.replace(temp_path, target)
+        with self.store.tx() as db:
+            db.execute('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(rfq_id,language,slot) '
+                       'DO UPDATE SET name=excluded.name, size=excluded.size, type=excluded.type, '
+                       'sha256=excluded.sha256, created_at=excluded.created_at',
+                       (rfq_id, language, slot, name, size, content_type, digest, stamp()))
+        return self.get(rfq_id, language, slot)
+
+    def blob_path(self, record):
+        """Path of the stored bytes for an existing record, verified for presence only."""
+        path = self.path_for(record['sha256'])
+        if not path.is_file():
+            raise BridgeError(410, 'attachment_bytes_missing')
+        if path.stat().st_size != record['size']:
+            raise BridgeError(500, 'attachment_corrupt: stored size does not match the record')
+        return path
+
     def get(self, rfq_id, language, slot):
         with self.store.tx() as db:
             row = db.execute('SELECT rfq_id,language,slot,name,size,type,sha256,created_at FROM attachments '

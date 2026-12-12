@@ -13,12 +13,12 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 from http.cookies import SimpleCookie
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, RedirectResponse
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.routing import Route
 from .store import BridgeError, LIMIT, Store, Submission
 from .central import Central, PLATFORMS
@@ -34,6 +34,7 @@ from .directory import Directory
 from .spreadsheet import MASTER_COLUMNS, build_master_workbook, html_to_text, NOT_PROVIDED
 from .pdf_report import build_pdf_report
 from .attachments import Attachments
+from .transfers import Transfers
 import contextvars
 
 TOOLS = [
@@ -131,6 +132,40 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                            None, target, record)
         CURRENT.set(OwnerGateway.client_from(decision))
         return decision
+
+    def bearer_client(request, tool):
+        """Resolve a bearer credential for a non-/mcp route and apply the tool's scope."""
+        header = request.headers.get('authorization', '')
+        if not header.startswith('Bearer '):
+            raise BridgeError(401, 'client credential required')
+        token = header[7:]
+        RAW_TOKEN.set(token)
+        if owner_gateway.authoritative:
+            decision = owner_gateway.authorize(token, tool, TOOL_SCOPES.get(tool, ''))
+            client = OwnerGateway.client_from(decision)
+        else:
+            try:
+                client = gateway.verify(token)
+            except BridgeError:
+                client = oauth.verify(token, audience=issuer)
+            gateway.ensure_enabled()
+            if 'mcp.access' not in client['scopes'] or TOOL_SCOPES.get(tool, '') not in client['scopes']:
+                raise BridgeError(403, f'Missing scope {TOOL_SCOPES.get(tool, tool)}')
+            gateway.rate_check(client['id'])
+        CURRENT.set(client)
+        return client
+
+    def transfer_authorize(client, tool, record=None):
+        """Record/platform authorization for the bytes themselves (never the id alone)."""
+        scope = zscope()
+        if record is not None:
+            scope.require_record(record, tool)
+        elif owner_gateway.authoritative:
+            verify_target(tool)
+        return None
+
+    transfers = Transfers(store, attachments_store, resolve=bearer_client,
+                          authorize=transfer_authorize, audit=gateway.audit)
 
     def scoped_mail(scope, ident, tool):
         """Load one stored email and refuse unless its RFQ's platform is granted."""
@@ -1075,12 +1110,15 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 response = RedirectResponse(ui_origin + '/rfq?view=ai', status_code=303)
                 response.set_cookie(COOKIE, token, httponly=True, samesite='strict', secure=False, max_age=43200, path='/api/ai')
                 return response
-            if request.method in ('POST', 'PATCH') and not path.startswith('/api/ai/oauth/'):
+            if (request.method in ('POST', 'PATCH') and not path.startswith('/api/ai/oauth/')
+                    and path not in ('/api/ai/attachments/tickets', '/api/ai/attachments/upload')):
                 # Exact Origin plus a custom header: a cross-site form cannot send either, so
                 # login and session mutations are CSRF-resistant at the transport level.
                 # The OAuth protocol endpoints are exempt because their callers are MCP clients,
                 # not this UI: they carry no ambient cookie authority, and are protected by
-                # PKCE, single-use codes and the owner-consent step instead.
+                # PKCE, single-use codes and the owner-consent step instead. The binary transfer
+                # routes are exempt for the same reason - they authenticate the bearer credential
+                # themselves and re-check record/platform authority before touching a file.
                 if request.headers.get('origin') != ui_origin or request.headers.get('x-rfq-review') != '1':
                     raise BridgeError(403, 'Owner Origin and review header required')
             if path == '/api/ai/auth/login':
@@ -1264,6 +1302,47 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             if path == '/api/ai/agent-key':
                 await body(request, [])
                 return JSONResponse(dict(token=store.rotate_key(), endpoint=endpoint))
+            if path == '/api/ai/attachments/tickets':
+                client = bearer_client(request, 'upload_attachment')
+                data = await body(request, ['rfq_id', 'language', 'slot', 'name', 'size',
+                                            'content_type'])
+                record = (central.get(data['rfq_id']).get('record') or {})
+                if not record:
+                    raise BridgeError(404, 'unknown_rfq')
+                transfer_authorize(client, 'upload_attachment', record)
+                return JSONResponse(transfers.issue(client['id'], data['rfq_id'], data['language'],
+                                                   data['slot'], data['name'],
+                                                   data.get('content_type') or 'application/octet-stream',
+                                                   data['size']))
+            if path == '/api/ai/attachments/upload':
+                client = bearer_client(request, 'upload_attachment')
+                header = request.headers.get('x-rfq-ticket', '')
+                if not header:
+                    raise BridgeError(403, 'transfer_ticket_required')
+                ticket = transfers.consume(header, client['id'])
+                record = (central.get(ticket['rfq_id']).get('record') or {})
+                if not record:
+                    raise BridgeError(404, 'unknown_rfq')
+                transfer_authorize(client, 'upload_attachment', record)
+                result = await transfers.receive(request, ticket, client['id'],
+                                                 request.headers.get('x-rfq-sha256') or None)
+                return JSONResponse(result, status_code=201)
+            if path.startswith('/api/ai/attachments/blob/'):
+                client = bearer_client(request, 'download_attachment')
+                params = request.path_params
+                record = (central.get(params['rfq']).get('record') or {})
+                if not record:
+                    raise BridgeError(404, 'unknown_rfq')
+                transfer_authorize(client, 'download_attachment', record)
+                meta = attachments_store.get(params['rfq'], params['language'], int(params['slot']))
+                path_on_disk = attachments_store.blob_path(meta)
+                gateway.audit(client['id'], 'attachment_download', 'attachments.read', True,
+                              f"{params['rfq']}:{params['slot']}:{meta['size']} bytes")
+                return FileResponse(path_on_disk, media_type=meta['type'] or 'application/octet-stream',
+                                    headers={'Content-Disposition':
+                                             f"attachment; filename*=UTF-8''{quote(meta['name'])}",
+                                             'X-RFQ-SHA256': meta['sha256'],
+                                             'Cache-Control': 'no-store'})
             if path == '/api/ai/proposals':
                 return JSONResponse({'items': store.list()})
             ident = request.path_params['id']
@@ -1296,6 +1375,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/accounts/{id}/{action}', api, methods=['POST']),
         Route('/api/ai/config', api, methods=['GET', 'POST']),
         Route('/api/ai/agent-key', api, methods=['POST']),
+        Route('/api/ai/attachments/tickets', api, methods=['POST']),
+        Route('/api/ai/attachments/upload', api, methods=['POST']),
+        Route('/api/ai/attachments/blob/{rfq}/{language}/{slot}', api, methods=['GET']),
         Route('/api/ai/clients', api, methods=['GET', 'POST']),
         Route('/api/ai/clients/{id}/enable', api, methods=['POST']),
         Route('/api/ai/clients/{id}/platforms', api, methods=['POST']),
@@ -1388,7 +1470,14 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 return await JSONResponse({'error': error[1]}, status_code=error[0])(scope, receive, send)
             chunks = []
             size = 0
-            if scope['method'] in ('POST', 'PATCH', 'PUT'):
+            if scope['path'] == '/api/ai/attachments/upload':
+                # Dedicated binary route: never buffered, the endpoint streams to disk with its
+                # own ticket-bound ceiling. All other routes keep the 256 KiB JSON limit.
+                if scope['method'] != 'POST' or not headers.get('authorization', '').startswith('Bearer '):
+                    return await JSONResponse({'error': 'Client credential required'},
+                                              status_code=401)(scope, receive, send)
+                incoming = receive
+            elif scope['method'] in ('POST', 'PATCH', 'PUT'):
                 try:
                     if int(headers.get('content-length', '0')) > LIMIT:
                         return await JSONResponse({'error': 'Body exceeds 256 KiB'}, status_code=413)(scope, receive, send)

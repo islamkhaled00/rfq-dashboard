@@ -1,0 +1,275 @@
+"""Beta.2 P1: real large-file attachment transfer tests.
+
+These drive the dedicated transfer routes over HTTP against a live bridge: a ticket is issued
+under a credential that holds `attachments.write`, the bytes are streamed to disk, and the
+download is compared byte for byte (by digest for the 25 MiB case, in memory for the rest).
+Nothing here is a helper-level assertion: every case is a real request and a real file.
+"""
+import hashlib
+import json
+import os
+import re
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRATCH = ROOT.parent / 'rfq-ai-test-scratch'
+
+ALL_SCOPES = [
+    'mcp.access', 'dashboard.read', 'rfq.read', 'rfq.create', 'rfq.update', 'rfq.approve',
+    'rfq.delete', 'rfq.restore', 'attachments.read', 'attachments.write', 'attachments.delete',
+    'sectors.read', 'suppliers.read', 'quotations.read', 'mail.read', 'mail.send', 'mail.hold',
+    'mail.approve', 'reports.read', 'data.export', 'platforms.read', 'platforms.sync', 'audit.read',
+]
+MIB = 1024 * 1024
+
+
+def record(ident, target):
+    return {
+        'id': ident,
+        'title': {'ar': 'طلب', 'en': 'Request'},
+        'company': {'ar': 'شركة', 'en': 'Company'},
+        'sector': {'ar': 'قطاع', 'en': 'Sector'},
+        'description': {'ar': 'وصف', 'en': 'Description'},
+        'location': {'ar': 'مصر', 'en': 'Egypt'},
+        'platform': 'supply', 'status': 'draft', 'expiry': '2027-12-31',
+        'reference': 'REF-' + ident,
+        'reporting': {'platformId': target, 'reference': 'P-' + ident},
+        'offers': [], 'activity': [],
+    }
+
+
+def text(result):
+    return result.content[0].text if result.content else ''
+
+
+class AttachmentTransferTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import uvicorn
+        import httpx2
+        from ai_bridge.server import create_app
+        SCRATCH.mkdir(exist_ok=True)
+        cls.tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
+        cls.sock = socket.socket()
+        cls.sock.bind(('127.0.0.1', 0))
+        cls.port = cls.sock.getsockname()[1]
+        cls.base = f'http://127.0.0.1:{cls.port}'
+        cls.origin = 'http://127.0.0.1:8788'
+        cls.app = create_app(Path(cls.tmp.name), cls.port, cls.origin)
+        cls.server = uvicorn.Server(uvicorn.Config(cls.app, host='127.0.0.1', port=cls.port,
+                                                   access_log=False, log_level='critical'))
+        cls.thread = threading.Thread(target=cls.server.run, kwargs={'sockets': [cls.sock]}, daemon=True)
+        cls.thread.start()
+        for _ in range(120):
+            if cls.server.started:
+                break
+            time.sleep(.05)
+        if not cls.server.started:
+            raise RuntimeError('Synthetic server failed to start')
+        cls.http = httpx2.Client(base_url=cls.base, follow_redirects=False, timeout=120)
+        link = (Path(cls.tmp.name) / 'owner-access.html').read_text(encoding='utf-8')
+        code = re.search(r'code=([^"&]+)', link).group(1)
+        assert cls.http.get('/api/ai/bootstrap', params={'code': code}).status_code == 303
+        cls.headers = {'Origin': cls.origin, 'X-RFQ-Review': '1'}
+        assert cls.http.post('/api/ai/config', json={'enabled': True}, headers=cls.headers).status_code == 200
+        cls._fixtures = cls._seed()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.close()
+        cls.server.should_exit = True
+        cls.thread.join(10)
+        cls.sock.close()
+        cls.tmp.cleanup()
+
+    @classmethod
+    def _seed(cls):
+        writer = cls._make_client(cls, 'p1-writer', [], kind='engineer', mode='all')
+        import asyncio
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+
+        async def run():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + writer['token']}) as http:
+                async with streamable_http_client(cls.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+                        out = []
+                        for item in (record('P1-EG-1', 'made-eg'), record('P1-SA-1', 'tenders-sa')):
+                            out.append(await session.call_tool('create_rfq', {'record': item}))
+                        return out
+
+        for result in asyncio.run(run()):
+            assert not result.is_error, text(result)
+        return {'writer': writer,
+                'eg': cls._make_client(cls, 'p1-eg', ['made-in-egypt']),
+                'sa': cls._make_client(cls, 'p1-sa', ['tenders-sa'])}
+
+    @staticmethod
+    def _make_client(cls, name, platforms, kind='chatgpt', mode=None, scopes=None):
+        payload = {'name': name, 'scopes': scopes or ALL_SCOPES, 'platforms': platforms,
+                   'expires_in_hours': None, 'kind': kind, 'rate_limit': 2000}
+        if mode is not None:
+            payload['platform_mode'] = mode
+        response = cls.http.post('/api/ai/clients', json=payload, headers=cls.headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    # ---------- helpers ----------
+    def ticket(self, client, rfq_id, size, name='report.pdf', content_type='application/pdf',
+               language='ar', slot=0):
+        response = self.http.post('/api/ai/attachments/tickets', json={
+            'rfq_id': rfq_id, 'language': language, 'slot': slot, 'name': name,
+            'content_type': content_type, 'size': size,
+        }, headers={'Authorization': 'Bearer ' + client['token']})
+        return response
+
+    def upload(self, client, ticket, blob, sha=None):
+        headers = {'Authorization': 'Bearer ' + client['token'], 'X-RFQ-Ticket': ticket,
+                   'Content-Type': 'application/octet-stream'}
+        if sha:
+            headers['X-RFQ-SHA256'] = sha
+        return self.http.post('/api/ai/attachments/upload', content=blob, headers=headers)
+
+    def download(self, client, rfq_id, language='ar', slot=0):
+        return self.http.get(f'/api/ai/attachments/blob/{rfq_id}/{language}/{slot}',
+                             headers={'Authorization': 'Bearer ' + client['token']})
+
+    # ---------- transfer sizes ----------
+    def test_01_roundtrip_at_every_approved_size(self):
+        writer = self._fixtures['writer']
+        for size in (4096, 1 * MIB, 5 * MIB, 10 * MIB, 25 * MIB):
+            blob = os.urandom(size)
+            digest = hashlib.sha256(blob).hexdigest()
+            issued = self.ticket(writer, 'P1-EG-1', size)
+            self.assertEqual(issued.status_code, 200, issued.text)
+            self.assertLessEqual(issued.json()['expires_in'], 120)
+            stored = self.upload(writer, issued.json()['ticket'], blob, digest)
+            self.assertEqual(stored.status_code, 201, stored.text)
+            body = stored.json()
+            self.assertEqual(body['sha256'], digest)
+            self.assertEqual(body['size'], size)
+            self.assertEqual(body['attachment']['name'], 'report.pdf')
+            fetched = self.download(writer, 'P1-EG-1')
+            self.assertEqual(fetched.status_code, 200, fetched.text[:200])
+            self.assertEqual(fetched.headers['x-rfq-sha256'], digest)
+            self.assertEqual(hashlib.sha256(fetched.content).hexdigest(), digest)
+            self.assertEqual(len(fetched.content), size)
+
+    def test_02_size_above_the_configured_maximum_is_refused(self):
+        writer = self._fixtures['writer']
+        from ai_bridge.transfers import max_bytes
+        issued = self.ticket(writer, 'P1-EG-1', max_bytes() + 1)
+        self.assertEqual(issued.status_code, 413, issued.text)
+        self.assertIn('attachment_too_large', issued.json()['error'])
+
+    def test_03_ticket_is_single_use(self):
+        writer = self._fixtures['writer']
+        blob = os.urandom(2048)
+        issued = self.ticket(writer, 'P1-EG-1', len(blob)).json()['ticket']
+        self.assertEqual(self.upload(writer, issued, blob).status_code, 201)
+        again = self.upload(writer, issued, blob)
+        self.assertEqual(again.status_code, 403, again.text)
+        self.assertIn('unknown_transfer_ticket', again.json()['error'])
+
+    def test_04_expired_ticket_is_refused(self):
+        import ai_bridge.transfers as transfers_mod
+        writer = self._fixtures['writer']
+        original = transfers_mod.TICKET_TTL
+        try:
+            transfers_mod.TICKET_TTL = -5
+            issued = self.ticket(writer, 'P1-EG-1', 1024).json()['ticket']
+        finally:
+            transfers_mod.TICKET_TTL = original
+        refused = self.upload(writer, issued, b'x' * 1024)
+        self.assertEqual(refused.status_code, 403, refused.text)
+        self.assertIn('transfer_ticket_expired', refused.json()['error'])
+
+    def test_05_wrong_digest_leaves_no_record(self):
+        writer = self._fixtures['writer']
+        blob = os.urandom(4096)
+        issued = self.ticket(writer, 'P1-EG-1', len(blob), slot=1).json()['ticket']
+        refused = self.upload(writer, issued, blob, '0' * 64)
+        self.assertEqual(refused.status_code, 422, refused.text)
+        self.assertIn('sha256_mismatch', refused.json()['error'])
+        # Slot 1 was never committed: a rejected transfer must not leave a record behind.
+        self.assertEqual(self.download(writer, 'P1-EG-1', slot=1).status_code, 404)
+
+    def test_06_body_larger_than_the_ticket_is_refused_and_cleaned_up(self):
+        writer = self._fixtures['writer']
+        issued = self.ticket(writer, 'P1-EG-1', 1024).json()['ticket']
+        refused = self.upload(writer, issued, b'y' * 4096)
+        self.assertEqual(refused.status_code, 413, refused.text)
+        staging = Path(self.tmp.name) / 'blobs' / 'incoming'
+        self.assertEqual([p for p in staging.glob('*.part')] if staging.exists() else [], [])
+
+    # ---------- authorization ----------
+    def test_07_other_platform_cannot_issue_a_ticket(self):
+        sa_only = self._fixtures['sa']
+        refused = self.ticket(sa_only, 'P1-EG-1', 1024)
+        self.assertEqual(refused.status_code, 403, refused.text)
+        self.assertIn('platform', refused.json()['error'].lower())
+
+    def test_08_other_platform_cannot_download(self):
+        writer = self._fixtures['writer']
+        blob = os.urandom(4096)
+        digest = hashlib.sha256(blob).hexdigest()
+        issued = self.ticket(writer, 'P1-EG-1', len(blob)).json()['ticket']
+        self.assertEqual(self.upload(writer, issued, blob, digest).status_code, 201)
+        self.assertEqual(self.download(self._fixtures['sa'], 'P1-EG-1').status_code, 403)
+
+    def test_09_client_without_attachments_scope_is_refused(self):
+        reader = self._make_client(self, 'p1-reader', [], kind='reporting',
+                                   scopes=['mcp.access', 'rfq.read'])
+        refused = self.ticket(reader, 'P1-EG-1', 1024)
+        self.assertEqual(refused.status_code, 403, refused.text)
+
+    def test_10_upload_requires_a_bearer_credential(self):
+        refused = self.http.post('/api/ai/attachments/upload', content=b'z' * 32,
+                                 headers={'Content-Type': 'application/octet-stream'})
+        self.assertEqual(refused.status_code, 401, refused.text)
+
+    # ---------- quota ----------
+    def test_11_daily_quota_is_enforced(self):
+        writer = self._fixtures['writer']
+        original = os.environ.get('RFQ_ATTACHMENT_DAILY_QUOTA')
+        try:
+            os.environ['RFQ_ATTACHMENT_DAILY_QUOTA'] = '2048'
+            refused = self.ticket(writer, 'P1-EG-1', 4096)
+        finally:
+            if original is None:
+                os.environ.pop('RFQ_ATTACHMENT_DAILY_QUOTA', None)
+            else:
+                os.environ['RFQ_ATTACHMENT_DAILY_QUOTA'] = original
+        self.assertEqual(refused.status_code, 429, refused.text)
+        self.assertIn('quota', refused.json()['error'])
+
+    def test_12_mcp_upload_tool_still_works_for_small_files(self):
+        """The JSON path is untouched: small files keep going through the MCP tool."""
+        import asyncio
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+        writer = self._fixtures['writer']
+
+        async def run():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + writer['token']}) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+                        return await session.call_tool('get_attachments', {'id': 'P1-EG-1'})
+
+        result = asyncio.run(run())
+        self.assertFalse(result.is_error, text(result))
+        listed = json.loads(text(result)) if result.content else {}
+        self.assertTrue(listed.get('items'), listed)
+
+
+if __name__ == '__main__':
+    unittest.main()

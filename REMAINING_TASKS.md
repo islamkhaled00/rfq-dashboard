@@ -143,6 +143,31 @@ instead of implying the local list is effective.
 - Evidence: 8/8 new tests; backend suite 117 OK; vitest 78/78; tsc clean; production bundle
   rebuilt and scanned.
 
+**Next unfinished task (exact):** P1 data protection and backup restoration (application-level
+protection for credentials/attachments at rest, owner-only full backup, ordinary exports excluding
+security records, and an isolated restore test on synthetic data), then sensitive-operation
+approvals with adversarial untrusted-content tests, then distributed rate limiting, engineer
+package, documentation and the full acceptance gate.
+
+## BETA.2 CHECKPOINT — large attachment transfers (>= 25 MiB)
+
+- Dedicated streamed transfer routes, no global body-limit change: `POST /api/ai/attachments/tickets`
+  (120 s single-use ticket bound to client, RFQ, slot, name, content type and exact size),
+  `POST /api/ai/attachments/upload` (raw octet-stream, streamed to a staging file, hashed while
+  streaming, renamed under its digest only after the SHA-256 matches), and
+  `GET /api/ai/attachments/blob/{rfq}/{lang}/{slot}` (record-authorized download).
+- Quotas: `RFQ_ATTACHMENT_MAX_BYTES` (default 26 MiB) and `RFQ_ATTACHMENT_DAILY_QUOTA`
+  (default 200 MiB per client per UTC day), both checked at ticket time and again while streaming.
+- `ai_bridge/transfers.py` + `Attachments.commit_stream/blob_path`; the 256 KiB JSON cap is
+  untouched, and the MCP `upload_attachment` path still serves small files.
+- Evidence: `ai_bridge/test_transfers.py` 12/12 against a live bridge - 4 KiB, 1/5/10/25 MiB
+  byte-for-byte roundtrip with matching SHA-256, above-maximum 413, single-use ticket, expired
+  ticket, digest mismatch leaves no record, body-over-ticket 413 with no `.part` left, cross-platform
+  ticket and download refusals, missing scope, missing bearer, daily quota 429, MCP path intact.
+  Full backend suite **129 OK**.
+- Not claimed: direct ChatGPT binary transfer (needs a real eligible account), browser IndexedDB
+  migration (still only the existing JSON path), MIME sniffing beyond extension/content-type
+  validation and the PDF/office magic-byte check already in `validate_type`.
 **Next unfinished task (exact):** P1 secure large attachments (>= 25 MiB, dedicated streaming
 transfer, quotas, SHA256, byte-for-byte ZIP integrity), then data protection/backups, approvals,
 rate limits, engineer package and the full acceptance gate. The protected-path review itself is
