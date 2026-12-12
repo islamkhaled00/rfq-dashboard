@@ -362,6 +362,94 @@ class WorkerIntegrationTests(unittest.TestCase):
         self.assertTrue(denied.is_error)
         self.assertIn('gateway_unavailable', text(denied))
 
+    # ---------- token-level revocation and delegated issuance ----------
+    def oauth_tokens(self, scopes='mcp.access rfq.read', grant_platforms=('made-eg',)):
+        registered = self.oauth_register(scopes=scopes)
+        self.activate_oauth_client(registered['client_id'], platforms=grant_platforms)
+        verifier = 'q' * 48
+        issued = self.oauth_exchange(registered['client_id'],
+                                     self.oauth_code(registered['client_id'], verifier), verifier)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        return registered, issued.json()
+
+    def test_11_access_token_revocation_is_authoritative(self):
+        registered, tokens = self.oauth_tokens()
+        self.assertFalse(self.mcp(tokens['access_token'], 'list_rfqs').is_error)
+        revoked = self.http.post('/api/ai/oauth/revoke', data={'token': tokens['access_token']})
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertTrue(revoked.json()['revoked'])
+        denied = self.mcp(tokens['access_token'], 'list_rfqs')
+        self.assertTrue(denied.is_error)
+        self.assertIn('token_revoked', text(denied))
+        # Unknown or already-revoked tokens get the same non-disclosing answer.
+        again = self.http.post('/api/ai/oauth/revoke', data={'token': tokens['access_token']})
+        self.assertEqual(again.status_code, 200)
+        unknown = self.http.post('/api/ai/oauth/revoke', data={'token': 'not-a-real-token'})
+        self.assertEqual(unknown.status_code, 200)
+        self.assertEqual(unknown.json()['revoked'], False)
+
+    def test_12_family_revocation_invalidates_live_access_tokens(self):
+        registered, tokens = self.oauth_tokens()
+        rotated = self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
+        self.assertEqual(rotated.status_code, 200, rotated.text)
+        second = rotated.json()
+        self.assertFalse(self.mcp(second['access_token'], 'list_rfqs').is_error)
+        # Replaying the rotated refresh token is reuse; the family must die at the Worker too,
+        # so the access token that family already minted stops authorizing immediately.
+        reuse = self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
+        self.assertEqual(reuse.status_code, 400, reuse.text)
+        dead = self.mcp(second['access_token'], 'list_rfqs')
+        self.assertTrue(dead.is_error)
+        self.assertIn('token_family_revoked', text(dead))
+
+    def test_13_issuance_requires_a_real_authorization_transaction(self):
+        registered = self.oauth_register()
+        self.activate_oauth_client(registered['client_id'])
+        client_id = registered['client_id']
+        # No grant at all: the service credential alone must not mint a token.
+        missing = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
+                            {'client_id': client_id, 'requested_scopes': ['mcp.access']},
+                            headers={'x-service-key': self.verify_secret})
+        self.assertEqual(missing[0], 403, missing[1])
+        self.assertEqual(missing[1]['error'], 'grant_required')
+        # A fabricated grant is refused.
+        fake = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
+                         {'client_id': client_id, 'grant_id': 'g_deadbeefdeadbeef',
+                          'requested_scopes': ['mcp.access']},
+                         headers={'x-service-key': self.verify_secret})
+        self.assertEqual(fake[0], 403, fake[1])
+        self.assertEqual(fake[1]['error'], 'unknown_grant')
+        # A real grant spent by the code exchange cannot be used a second time.
+        grant = http_json(self.worker_base + '/v1/oauth/grant', 'POST',
+                          {'client_id': client_id, 'scopes': ['mcp.access', 'rfq.read'],
+                           'audience': f'{self.bridge_base}/mcp'},
+                          headers={'x-service-key': self.verify_secret})
+        self.assertEqual(grant[0], 200, grant[1])
+        grant_id = grant[1]['grant_id']
+        verifier = 'r' * 48
+        # The bridge creates its own grant at consent time; this one is spent directly.
+        first = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
+                          {'client_id': client_id, 'grant_id': grant_id,
+                           'requested_scopes': ['mcp.access', 'rfq.read']},
+                          headers={'x-service-key': self.verify_secret})
+        self.assertEqual(first[0], 200, first[1])
+        second = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
+                           {'client_id': client_id, 'grant_id': grant_id,
+                            'requested_scopes': ['mcp.access']},
+                           headers={'x-service-key': self.verify_secret})
+        self.assertEqual(second[0], 403, second[1])
+        self.assertEqual(second[1]['error'], 'grant_already_used')
+        # A grant for one client cannot mint for another.
+        other = self.oauth_register()
+        self.activate_oauth_client(other['client_id'])
+        cross = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
+                          {'client_id': other['client_id'], 'grant_id': grant_id,
+                           'requested_scopes': ['mcp.access']},
+                          headers={'x-service-key': self.verify_secret})
+        self.assertEqual(cross[0], 403, cross[1])
+
     # ---------- authoritative OAuth ----------
     def oauth_register(self, scopes='mcp.access rfq.read'):
         response = self.http.post('/api/ai/oauth/register', json={
@@ -444,9 +532,15 @@ class WorkerIntegrationTests(unittest.TestCase):
     def test_09_oauth_escalation_replay_and_redirect_rules(self):
         registered = self.oauth_register(scopes='mcp.access rfq.read')
         self.activate_oauth_client(registered['client_id'])
-        # The service may not ask for a scope the row does not hold.
+        # The service may not ask for a scope the transaction did not authorize.
+        grant = http_json(self.worker_base + '/v1/oauth/grant', 'POST',
+                          {'client_id': registered['client_id'], 'scopes': ['mcp.access', 'rfq.read'],
+                           'audience': f'{self.bridge_base}/mcp'},
+                          headers={'x-service-key': self.verify_secret})
+        self.assertEqual(grant[0], 200, grant[1])
         escalation = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
                                {'client_id': registered['client_id'],
+                                'grant_id': grant[1]['grant_id'],
                                 'requested_scopes': ['mcp.access', 'backup.download']},
                                headers={'x-service-key': self.verify_secret})
         self.assertEqual(escalation[0], 403, escalation[1])

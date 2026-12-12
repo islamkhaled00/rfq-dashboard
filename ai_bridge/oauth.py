@@ -38,6 +38,7 @@ class OAuth:
             db.execute('CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, name TEXT, redirect_uris TEXT, scopes TEXT, created_at TEXT, token_endpoint_auth_method TEXT)')
             db.execute('CREATE TABLE IF NOT EXISTS oauth_codes (code_hash TEXT PRIMARY KEY, client_id TEXT, redirect_uri TEXT, scopes TEXT, audience TEXT, challenge TEXT, expires_at REAL, used INTEGER DEFAULT 0)')
             db.execute('CREATE TABLE IF NOT EXISTS oauth_tokens (token_hash TEXT PRIMARY KEY, client_id TEXT, kind TEXT, scopes TEXT, audience TEXT, expires_at REAL, revoked INTEGER DEFAULT 0, created_at TEXT, rotated_from TEXT)')
+        self._ensure_columns()
 
     # ---- metadata -------------------------------------------------------
     def authorization_server_metadata(self):
@@ -97,6 +98,15 @@ class OAuth:
             result['owner_activation_required'] = True
         return result
 
+    def _ensure_columns(self):
+        with self.store.tx() as db:
+            for table, column, ddl in (('oauth_codes', 'grant_id', 'TEXT'),
+                                       ('oauth_tokens', 'fam', 'TEXT')):
+                try:
+                    db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {ddl}')
+                except Exception:
+                    pass
+
     def client(self, client_id):
         with self.store.tx() as db:
             row = db.execute('SELECT * FROM oauth_clients WHERE client_id=?', (client_id,)).fetchone()
@@ -120,29 +130,50 @@ class OAuth:
         granted = sorted(set(requested) & set(client['scopes']))
         if not granted:
             raise BridgeError(400, 'No scope granted to this client')
+        audience = audience or f'{self.issuer}/mcp'
+        grant_id = None
+        if self.owner_gateway is not None and self.owner_gateway.authoritative:
+            # One grant per completed authorization transaction. The Worker signs a token only
+            # when a grant is spent, so the backend service credential cannot mint tokens on
+            # its own and a compromised bridge cannot widen a client's grants.
+            grant_id = self.owner_gateway.create_oauth_grant(client_id, granted, audience)['grant_id']
         code = secrets.token_urlsafe(32)
         with self.store.tx() as db:
-            db.execute('INSERT INTO oauth_codes (code_hash,client_id,redirect_uri,scopes,audience,challenge,expires_at) VALUES (?,?,?,?,?,?,?)',
-                       (digest(code), client_id, redirect_uri, json.dumps(granted),
-                        audience or f'{self.issuer}/mcp', challenge, time.time() + CODE_TTL))
+            db.execute(
+                'INSERT INTO oauth_codes (code_hash,client_id,redirect_uri,scopes,audience,'
+                'challenge,expires_at,grant_id) VALUES (?,?,?,?,?,?,?,?)',
+                (digest(code), client_id, redirect_uri, json.dumps(granted), audience,
+                 challenge, time.time() + CODE_TTL, grant_id))
         params = {'code': code}
         if state:
             params['state'] = state
         return f'{redirect_uri}{"&" if "?" in redirect_uri else "?"}{urlencode(params)}'
 
     # ---- token ----------------------------------------------------------
-    def _issue(self, client_id, scopes, audience, kind, parent=None):
-        if kind == 'access' and self.owner_gateway is not None and self.owner_gateway.authoritative:
-            # The Worker signs the access token, so it is the same credential the Owner
-            # Gateway authorizes on every protected call. The bridge never holds the signing key.
-            issued = self.owner_gateway.issue_oauth_token(client_id, scopes, ACCESS_TTL)
-            return issued['access_token']
+    def _issue(self, client_id, scopes, audience, kind, parent=None, fam=None):
         token = secrets.token_urlsafe(32)
         with self.store.tx() as db:
-            db.execute('INSERT INTO oauth_tokens VALUES (?,?,?,?,?,?,?,?,?)',
-                       (digest(token), client_id, kind, json.dumps(scopes), audience,
-                        time.time() + (ACCESS_TTL if kind == 'access' else REFRESH_TTL), 0, now_iso(), parent))
+            db.execute(
+                'INSERT INTO oauth_tokens (token_hash,client_id,kind,scopes,audience,expires_at,'
+                'revoked,created_at,rotated_from,fam) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                (digest(token), client_id, kind, json.dumps(scopes), audience,
+                 time.time() + (ACCESS_TTL if kind == 'access' else REFRESH_TTL), 0, now_iso(),
+                 parent, fam))
         return token
+
+    def _access(self, client_id, scopes, audience, grant_id=None, fam=None):
+        """Mint an access token.
+
+        In authoritative mode the Worker signs it: from a one-shot grant for a code exchange,
+        or inside an existing family for a refresh. Locally (development) it stays opaque.
+        """
+        if self.owner_gateway is not None and self.owner_gateway.authoritative:
+            if fam:
+                issued = self.owner_gateway.refresh_oauth_token(client_id, fam, ACCESS_TTL)
+            else:
+                issued = self.owner_gateway.issue_oauth_token(client_id, grant_id, scopes, ACCESS_TTL)
+            return issued['access_token']
+        return self._issue(client_id, scopes, audience, 'access')
 
     def token(self, form):
         grant = form.get('grant_type')
@@ -162,9 +193,9 @@ class OAuth:
                 if form.get('client_id') and form['client_id'] != row[1]:
                     raise BridgeError(400, 'client_id mismatch')
                 db.execute('UPDATE oauth_codes SET used=1 WHERE code_hash=?', (digest(code),))
-            scopes, audience, client_id = json.loads(row[3]), row[4], row[1]
-            access = self._issue(client_id, scopes, audience, 'access')
-            refresh = self._issue(client_id, scopes, audience, 'refresh')
+            scopes, audience, client_id, grant_id = json.loads(row[3]), row[4], row[1], row[8]
+            access = self._access(client_id, scopes, audience, grant_id=grant_id)
+            refresh = self._issue(client_id, scopes, audience, 'refresh', fam=grant_id)
             return {'access_token': access, 'token_type': 'Bearer', 'expires_in': ACCESS_TTL,
                     'refresh_token': refresh, 'scope': ' '.join(scopes)}
         if grant == 'refresh_token':
@@ -177,24 +208,38 @@ class OAuth:
                     raise BridgeError(400, 'Refresh token expired')
                 if not row[6]:
                     db.execute('UPDATE oauth_tokens SET revoked=1 WHERE token_hash=?', (digest(token),))
+            scopes, audience, client_id = json.loads(row[3]), row[4], row[1]
+            fam = row[9] if len(row) > 9 else None
             if row[6]:
-                # An already-rotated refresh token was presented again: treat it as a
-                # compromise and revoke everything issued to that client. The revocation is
-                # committed in its own transaction, before the refusal is raised, so a
-                # rollback cannot leave the family alive.
+                # A rotated refresh token was presented again: treat it as a compromise and
+                # kill the family everywhere - locally, and at the Worker, because the access
+                # tokens that family already produced are signed there and would otherwise
+                # stay valid until their own expiry.
+                if fam and self.owner_gateway is not None and self.owner_gateway.authoritative:
+                    self.owner_gateway.revoke_oauth_token(fam=fam)
                 with self.store.tx() as db:
                     db.execute('UPDATE oauth_tokens SET revoked=1 WHERE client_id=?', (row[1],))
                 raise BridgeError(400, 'refresh_token_reuse')
-            scopes, audience, client_id = json.loads(row[3]), row[4], row[1]
-            access = self._issue(client_id, scopes, audience, 'access')
-            refresh = self._issue(client_id, scopes, audience, 'refresh', digest(token))
+            access = self._access(client_id, scopes, audience, fam=fam)
+            refresh = self._issue(client_id, scopes, audience, 'refresh', parent=digest(token), fam=fam)
             return {'access_token': access, 'token_type': 'Bearer', 'expires_in': ACCESS_TTL,
                     'refresh_token': refresh, 'scope': ' '.join(scopes)}
         raise BridgeError(400, 'Unsupported grant_type')
 
-    def revoke(self, token):
+    def revoke(self, token, include_family=False):
+        """RFC 7009. In authoritative mode the Worker must confirm the revocation.
+
+        An access token is revoked on its own; a refresh token revokes its whole family, since
+        every access token that family produced is still valid at the Worker until it expires.
+        The response never reveals whether the token existed.
+        """
+        if self.owner_gateway is not None and self.owner_gateway.authoritative:
+            result = self.owner_gateway.revoke_oauth_token(token=token,
+                                                           include_family=bool(include_family))
+            return {'revoked': bool(result.get('revoked'))}
         with self.store.tx() as db:
-            return {'revoked': db.execute('UPDATE oauth_tokens SET revoked=1 WHERE token_hash=?', (digest(token or ''),)).rowcount}
+            return {'revoked': db.execute('UPDATE oauth_tokens SET revoked=1 WHERE token_hash=?',
+                                          (digest(token or ''),)).rowcount}
 
     def verify(self, token, audience=None):
         with self.store.tx() as db:

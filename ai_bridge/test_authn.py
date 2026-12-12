@@ -4,6 +4,7 @@ Every HTTP assertion runs against a real bridge with real cookies. Nothing here 
 the check it is testing: the login endpoint, the session cookie, the owner gate and the
 account administration routes are the production code paths.
 """
+import os
 import re
 import socket
 import tempfile
@@ -213,7 +214,11 @@ class AccountHTTPTests(unittest.TestCase):
             self.assertEqual(changed.status_code, 200, changed.text)
             self.assertEqual(first.get('/api/ai/auth/session').status_code, 401)
             self.assertEqual(second.get('/api/ai/auth/session').status_code, 200)
-            self.assertEqual(self.login(self.client(), 'rotate@example.invalid', password).status_code, 401)
+            probe = self.client()
+            try:
+                self.assertEqual(self.login(probe, 'rotate@example.invalid', password).status_code, 401)
+            finally:
+                probe.close()
         finally:
             first.close()
             second.close()
@@ -235,6 +240,43 @@ class AccountHTTPTests(unittest.TestCase):
                 self.assertEqual(accounts.status_code, expected)
             finally:
                 client.close()
+
+    def test_throttling_ignores_forwarded_headers(self):
+        """A client cannot pick its own bucket with X-Forwarded-For.
+
+        The bridge never reads forwarded headers, so two attempts with different values are
+        still the same (email, address) key and the lockout holds.
+        """
+        self.make_account('forward@example.invalid', password='correct horse battery')
+        client = self.client()
+        try:
+            last = None
+            for index in range(5):
+                last = client.post('/api/ai/auth/login',
+                                   json={'email': 'forward@example.invalid', 'password': 'wrong password!!'},
+                                   headers={**self.http_headers, 'X-Forwarded-For': f'10.0.0.{index}'})
+                self.assertEqual(last.status_code, 401)
+            blocked = client.post('/api/ai/auth/login',
+                                  json={'email': 'forward@example.invalid', 'password': 'correct horse battery'},
+                                  headers={**self.http_headers, 'X-Forwarded-For': '10.9.9.9'})
+            self.assertEqual(blocked.status_code, 429)
+        finally:
+            client.close()
+
+    def test_production_refuses_insecure_session_cookies(self):
+        from ai_bridge.authn import Authn
+        from ai_bridge.store import Store
+        from pathlib import Path as _Path
+        previous = os.environ.get('APP_ENV')
+        os.environ['APP_ENV'] = 'production'
+        try:
+            with self.assertRaises(RuntimeError):
+                Authn(Store(_Path(self.tmp.name)), cookie_secure=False)
+        finally:
+            if previous is None:
+                os.environ.pop('APP_ENV', None)
+            else:
+                os.environ['APP_ENV'] = previous
 
     def test_login_requires_exact_origin_and_review_header(self):
         client = self.client()

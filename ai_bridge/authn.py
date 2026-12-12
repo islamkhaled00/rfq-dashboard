@@ -47,6 +47,8 @@ FAILED_WINDOW = 15 * 60
 MAX_FAILURES = 5
 LOCK_BASE = 60
 LOCK_MAX = 15 * 60
+#: Across every account: a ceiling the caller cannot dodge by rotating identities.
+GLOBAL_MAX_FAILURES = 40
 
 
 def now_iso():
@@ -102,6 +104,11 @@ class Authn:
         self.store = store
         self.cookie_secure = (os.environ.get('RFQ_COOKIE_SECURE', '') == '1'
                               if cookie_secure is None else cookie_secure)
+        # Fail closed: a production process must not hand out session cookies without the
+        # Secure attribute. The flag is explicit because TLS may terminate at a reverse proxy
+        # the application cannot detect; nothing here reads X-Forwarded-* headers.
+        if os.environ.get('APP_ENV', '').strip().lower() in ('production', 'prod') and not self.cookie_secure:
+            raise RuntimeError('APP_ENV=production requires RFQ_COOKIE_SECURE=1 for session cookies')
         secret = store.setting('csrf_secret') or ''
         if len(secret) < 32:
             secret = secrets.token_urlsafe(32)
@@ -287,17 +294,43 @@ class Authn:
             db.execute('INSERT INTO login_attempts VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET '
                        'failed=excluded.failed, first_at=excluded.first_at, locked_until=excluded.locked_until',
                        (key, failed, first_at, locked))
+            global_row = db.execute('SELECT failed, first_at FROM login_attempts WHERE key=?',
+                                    (self.GLOBAL_KEY,)).fetchone()
+            if not global_row or now - float(global_row[1]) > FAILED_WINDOW:
+                db.execute('INSERT OR REPLACE INTO login_attempts VALUES (?,?,?,?)',
+                           (self.GLOBAL_KEY, 1, now, 0))
+            else:
+                db.execute('UPDATE login_attempts SET failed=failed+1 WHERE key=?', (self.GLOBAL_KEY,))
 
     def _clear_failures(self, key):
         with self.store.tx() as db:
             db.execute('DELETE FROM login_attempts WHERE key=?', (key,))
 
+    GLOBAL_KEY = 'global'
+
+    def _global_ceiling(self, now):
+        """A ceiling that does not depend on anything the caller controls."""
+        with self.store.tx() as db:
+            row = db.execute('SELECT failed, first_at FROM login_attempts WHERE key=?',
+                             (self.GLOBAL_KEY,)).fetchone()
+        if row and float(row[1]) < now - FAILED_WINDOW:
+            with self.store.tx() as db:
+                db.execute('DELETE FROM login_attempts WHERE key=?', (self.GLOBAL_KEY,))
+            return
+        if row and int(row[0]) >= GLOBAL_MAX_FAILURES:
+            raise BridgeError(429, 'Login is temporarily unavailable; try again later')
+
     # ---------- sessions ----------
     def login(self, email, password, address='', agent=''):
         email = (email or '').strip().lower()
-        key = f'{digest(email)[:32]}|{digest(address)[:16]}'
+        # The bucket is the account, never the client address. The bridge does not read
+        # X-Forwarded-* headers, and uvicorn's proxy-header middleware would otherwise let a
+        # caller choose its own bucket by rotating a forwarded value. `address` is recorded on
+        # the session for audit only.
+        key = digest(email)[:32]
         now = time.time()
         self._throttle(key, now)
+        self._global_ceiling(now)
         account = self.by_email(email)
         # Uniform failure: nothing distinguishes a wrong password from an unknown account.
         if not account or account['status'] != 'active':

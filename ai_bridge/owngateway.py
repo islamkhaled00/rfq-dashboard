@@ -126,10 +126,34 @@ class OwnerGateway:
                           {'client_id': client_id, 'name': name, 'scopes': list(scopes)},
                           'oauth register')
 
-    def issue_oauth_token(self, client_id, scopes, ttl):
+    def create_oauth_grant(self, client_id, scopes, audience, ttl=120):
+        """Record one completed authorization transaction; issuance is bound to it."""
+        return self._post('/v1/oauth/grant',
+                          {'client_id': client_id, 'scopes': list(scopes),
+                           'audience': audience, 'ttl': int(ttl)},
+                          'oauth grant')
+
+    def issue_oauth_token(self, client_id, grant_id, scopes, ttl):
         return self._post('/v1/oauth/issue',
-                          {'client_id': client_id, 'requested_scopes': list(scopes), 'ttl': int(ttl)},
+                          {'client_id': client_id, 'grant_id': grant_id,
+                           'requested_scopes': list(scopes), 'ttl': int(ttl)},
                           'oauth issue')
+
+    def refresh_oauth_token(self, client_id, fam, ttl):
+        return self._post('/v1/oauth/refresh',
+                          {'client_id': client_id, 'fam': fam, 'ttl': int(ttl)},
+                          'oauth refresh')
+
+    def revoke_oauth_token(self, token=None, fam=None, include_family=False):
+        """Authoritative revocation: one access token, or a whole refresh family."""
+        payload = {}
+        if token:
+            payload['token'] = token
+        if fam:
+            payload['fam'] = fam
+        if include_family:
+            payload['include_family'] = True
+        return self._post('/v1/oauth/revoke', payload, 'oauth revoke')
 
     # ---------- decision ----------
     def authorize(self, token, operation, scope='', control=None, platform=None, record=None):

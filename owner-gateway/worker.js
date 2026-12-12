@@ -20,18 +20,38 @@ export async function sha256(value) {
   return b64url(await crypto.subtle.digest('SHA-256', enc.encode(value)))
 }
 
-export async function signToken(signingKey, clientId, ttlSeconds, now = Math.floor(Date.now() / 1000)) {
+/**
+ * Tokens carry a token id (jti) and a family id (fam) so a single access token, a whole
+ * refresh family, or an entire client can be revoked authoritatively. Format:
+ *   clientId.exp.jti.fam.signature      (signature covers clientId.exp.jti.fam)
+ * `fam` is the OAuth grant id for delegated tokens and 'api' for directly issued keys.
+ */
+export async function signToken(signingKey, clientId, ttlSeconds, now = Math.floor(Date.now() / 1000), extra = {}) {
   const exp = now + ttlSeconds
-  return `${clientId}.${exp}.${await hmac(signingKey, `${clientId}.${exp}`)}`
+  const jti = extra.jti || ('j_' + b64url(crypto.getRandomValues(new Uint8Array(9))))
+  const fam = extra.fam || 'api'
+  const payload = `${clientId}.${exp}.${jti}.${fam}`
+  return `${payload}.${await hmac(signingKey, payload)}`
 }
 
 export async function verifyToken(signingKey, token, now = Math.floor(Date.now() / 1000)) {
   const parts = String(token || '').split('.')
-  if (parts.length !== 3) return null
-  const [clientId, exp, sig] = parts
-  if (!clientId || !Number.isFinite(Number(exp)) || Number(exp) <= now) return null
-  const expected = await hmac(signingKey, `${clientId}.${exp}`)
-  return expected === sig ? { clientId, exp: Number(exp) } : null
+  if (parts.length !== 5) return null
+  const [clientId, exp, jti, fam, sig] = parts
+  if (!clientId || !jti || !fam) return null
+  if (!Number.isFinite(Number(exp)) || Number(exp) <= now) return null
+  const expected = await hmac(signingKey, `${clientId}.${exp}.${jti}.${fam}`)
+  return expected === sig ? { clientId, exp: Number(exp), jti, fam } : null
+}
+
+async function tokenDead(env, claims, now) {
+  const revoked = await env.DB.prepare('SELECT 1 AS hit FROM revoked_tokens WHERE jti=?').bind(claims.jti).first()
+  if (revoked) return 'token_revoked'
+  if (claims.fam && claims.fam !== 'api') {
+    const family = await env.DB.prepare('SELECT 1 AS hit FROM revoked_families WHERE fam=?').bind(claims.fam).first()
+    if (family) return 'token_family_revoked'
+  }
+  return null
 }
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
@@ -135,6 +155,11 @@ async function authorize(env, body) {
   }
   const claims = await verifyToken(env.SIGNING_KEY, String(body.token || ''))
   if (!claims) return json({ ok: false, error: 'invalid_token' }, 401)
+  const dead = await tokenDead(env, claims, now)
+  if (dead) {
+    await audit(env, claims.clientId, operation, scope, false, dead)
+    return json({ ok: false, error: dead }, 403)
+  }
   const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0 AND enabled=1').bind(claims.clientId).first()
   if (!row) {
     await audit(env, claims.clientId, operation, scope, false, 'revoked_or_disabled')
@@ -232,29 +257,112 @@ async function oauthRegister(env, body) {
     note: 'owner activation required' }, 201)
 }
 
-async function oauthIssue(env, body) {
+/**
+ * A grant records one completed authorization transaction (owner consent + PKCE code).
+ * Issuance is bound to it: the service credential alone can never mint a token, and a grant
+ * can be spent exactly once.
+ */
+async function oauthGrant(env, body) {
   const clientId = String(body.client_id || '')
-  const requested = Array.isArray(body.requested_scopes) ? body.requested_scopes : []
+  const audience = String(body.audience || '')
+  const scopes = Array.isArray(body.scopes) ? body.scopes : []
   const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0').bind(clientId).first()
   if (!row) return json({ error: 'unknown_client' }, 401)
-  if (!row.enabled) {
-    await audit(env, clientId, 'oauth.issue', '', false, 'oauth_client_not_activated')
-    return json({ error: 'oauth_client_not_activated' }, 403)
+  // A grant is not a credential: it is recorded even for a client the owner has not enabled
+  // yet, so the refusal happens at issuance (where it is unambiguous) rather than at consent.
+  if (!audience) return json({ error: 'audience_required' }, 422)
+  const allowed = JSON.parse(row.scopes)
+  if (!scopes.length || scopes.some((scope) => !allowed.includes(scope))) {
+    await audit(env, clientId, 'oauth.grant', '', false, 'scope_escalation')
+    return json({ error: 'scope_escalation' }, 403)
   }
+  const id = 'g_' + b64url(crypto.getRandomValues(new Uint8Array(12)))
+  const ttl = Math.max(30, Math.min(Number(body.ttl || 120) || 120, 600))
+  await env.DB.prepare('INSERT INTO oauth_grants (id,client_id,scopes,audience,expires_at,used,minted,last_mint) ' +
+    'VALUES (?,?,?,?,?,0,0,0)')
+    .bind(id, clientId, JSON.stringify(scopes), audience, Date.now() + ttl * 1000).run()
+  await audit(env, clientId, 'oauth.grant', '', true, `scopes=${scopes.join(' ')} ttl=${ttl}`)
+  return json({ grant_id: id, fam: id, expires_in: ttl })
+}
+
+async function oauthIssue(env, body) {
+  const clientId = String(body.client_id || '')
+  const grantId = String(body.grant_id || '')
+  const requested = Array.isArray(body.requested_scopes) ? body.requested_scopes : []
+  if (!grantId) return json({ error: 'grant_required' }, 403)
+  const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0').bind(clientId).first()
+  if (!row) return json({ error: 'unknown_client' }, 401)
+  if (!row.enabled) return json({ error: 'oauth_client_not_activated' }, 403)
   if (row.expires_at && Number(row.expires_at) < Date.now()) return json({ error: 'client_expired' }, 403)
-  const scopes = JSON.parse(row.scopes)
-  if (!scopes.includes('mcp.access')) return json({ error: 'missing_scope', scope: 'mcp.access' }, 403)
-  const wider = requested.filter((scope) => !scopes.includes(scope))
+  const grant = await env.DB.prepare('SELECT * FROM oauth_grants WHERE id=? AND client_id=?').bind(grantId, clientId).first()
+  if (!grant) return json({ error: 'unknown_grant' }, 403)
+  if (Number(grant.expires_at) < Date.now()) return json({ error: 'grant_expired' }, 403)
+  const granted = JSON.parse(grant.scopes)
+  const wider = requested.filter((scope) => !granted.includes(scope))
   if (wider.length) {
     await audit(env, clientId, 'oauth.issue', '', false, 'scope_escalation:' + wider.join(','))
     return json({ error: 'scope_escalation', scopes: wider }, 403)
   }
+  const claimed = await env.DB.prepare('UPDATE oauth_grants SET used=1, minted=minted+1, last_mint=? WHERE id=? AND used=0')
+    .bind(Date.now(), grantId).run()
+  if (!claimed.meta || claimed.meta.changes !== 1) {
+    await audit(env, clientId, 'oauth.issue', '', false, 'grant_already_used')
+    return json({ error: 'grant_already_used' }, 403)
+  }
   const ceiling = Number(env.TOKEN_TTL_SECONDS || 3600)
   const ttl = Math.max(60, Math.min(Number(body.ttl || ceiling) || ceiling, ceiling))
-  const token = await signToken(env.SIGNING_KEY, row.id, ttl)
-  await audit(env, row.id, 'oauth.issue', '', true, `ttl=${ttl} scopes=${requested.join(' ')}`)
+  const token = await signToken(env.SIGNING_KEY, row.id, ttl, undefined, { fam: grantId })
+  await audit(env, row.id, 'oauth.issue', '', true, `ttl=${ttl} fam=${grantId}`)
   return json({ access_token: token, token_type: 'Bearer', expires_in: ttl,
     client_id: row.id, platform_mode: modeOf(row) })
+}
+
+/** Refresh issuance stays inside a spent grant (family), with a hard mint budget. */
+async function oauthRefresh(env, body) {
+  const clientId = String(body.client_id || '')
+  const fam = String(body.fam || '')
+  const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0').bind(clientId).first()
+  if (!row) return json({ error: 'unknown_client' }, 401)
+  if (!row.enabled) return json({ error: 'oauth_client_not_activated' }, 403)
+  const grant = await env.DB.prepare('SELECT * FROM oauth_grants WHERE id=? AND client_id=?').bind(fam, clientId).first()
+  if (!grant) return json({ error: 'unknown_grant' }, 403)
+  if (!grant.used) return json({ error: 'grant_not_spent' }, 403)
+  const dead = await env.DB.prepare('SELECT 1 AS hit FROM revoked_families WHERE fam=?').bind(fam).first()
+  if (dead) return json({ error: 'token_family_revoked' }, 403)
+  // A bound on how many tokens one authorized family may ever mint: a leaked service
+  // credential with a known family id cannot mint without limit, and legitimate rotation is
+  // never throttled into failure.
+  if (Number(grant.minted) >= 500) return json({ error: 'family_mint_limit' }, 403)
+  await env.DB.prepare('UPDATE oauth_grants SET minted=minted+1, last_mint=? WHERE id=?').bind(Date.now(), fam).run()
+  const ceiling = Number(env.TOKEN_TTL_SECONDS || 3600)
+  const ttl = Math.max(60, Math.min(Number(body.ttl || ceiling) || ceiling, ceiling))
+  const token = await signToken(env.SIGNING_KEY, row.id, ttl, undefined, { fam })
+  await audit(env, row.id, 'oauth.refresh', '', true, `fam=${fam}`)
+  return json({ access_token: token, token_type: 'Bearer', expires_in: ttl, client_id: row.id })
+}
+
+/** RFC 7009-shaped revocation. Always answers 200 so it never becomes a token oracle. */
+async function oauthRevoke(env, body) {
+  const now = Math.floor(Date.now() / 1000)
+  const token = String(body.token || '')
+  const fam = String(body.fam || '')
+  const claims = token ? await verifyToken(env.SIGNING_KEY, token, now) : null
+  if (claims) {
+    await env.DB.prepare('INSERT OR REPLACE INTO revoked_tokens (jti,client_id,fam,expires_at,at) VALUES (?,?,?,?,?)')
+      .bind(claims.jti, claims.clientId, claims.fam, Number(claims.exp) * 1000, new Date().toISOString()).run()
+    if (body.include_family && claims.fam && claims.fam !== 'api') {
+      await env.DB.prepare('INSERT OR REPLACE INTO revoked_families (fam,expires_at,at) VALUES (?,?,?)')
+        .bind(claims.fam, Date.now() + 30 * 86400000, new Date().toISOString()).run()
+    }
+    await audit(env, claims.clientId, 'oauth.revoke', '', true,
+      `jti=${claims.jti} fam=${claims.fam} family=${Boolean(body.include_family)}`)
+  } else if (fam) {
+    await env.DB.prepare('INSERT OR REPLACE INTO revoked_families (fam,expires_at,at) VALUES (?,?,?)')
+      .bind(fam, Date.now() + 30 * 86400000, new Date().toISOString()).run()
+    await audit(env, 'service', 'oauth.revoke', '', true, `fam=${fam}`)
+  }
+  await env.DB.prepare('DELETE FROM revoked_tokens WHERE expires_at < ?').bind(Date.now()).run()
+  return json({ revoked: Boolean(claims || fam) })
 }
 
 export default {
@@ -284,15 +392,18 @@ export default {
         await audit(env, claims.clientId, 'verify', scope || '', true, 'ok')
         return json({ ok: true, client: { id: row.id, kind: row.kind, scopes, platforms: JSON.parse(row.platforms) }, exp: claims.exp })
       }
-      if ((path === '/v1/oauth/register' || path === '/v1/oauth/issue') && method === 'POST') {
+      if (path.startsWith('/v1/oauth/') && method === 'POST' &&
+          ['/v1/oauth/register', '/v1/oauth/grant', '/v1/oauth/issue', '/v1/oauth/refresh', '/v1/oauth/revoke'].includes(path)) {
         if (!(await serviceKeyOk(env, request))) {
           await audit(env, 'service', path, '', false, 'service_authentication_failed')
           return json({ error: 'service_authentication_required' }, 401)
         }
         const payload = await bodyOf(request)
-        return path === '/v1/oauth/register'
-          ? oauthRegister(env, payload)
-          : oauthIssue(env, payload)
+        if (path === '/v1/oauth/register') return oauthRegister(env, payload)
+        if (path === '/v1/oauth/grant') return oauthGrant(env, payload)
+        if (path === '/v1/oauth/issue') return oauthIssue(env, payload)
+        if (path === '/v1/oauth/refresh') return oauthRefresh(env, payload)
+        return oauthRevoke(env, payload)
       }
       if (path === '/v1/authorize' && method === 'POST') {
         if (!(await serviceKeyOk(env, request))) {

@@ -18,6 +18,22 @@ CREATE TABLE IF NOT EXISTS authorizations (
   at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS authorizations_at ON authorizations (at);
+-- Token-level and family-level revocation (OAuth 3.x / RFC 7009). Rows are bounded by the
+-- token's own expiry and are deleted once expired.
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+  jti TEXT PRIMARY KEY, client_id TEXT NOT NULL, fam TEXT, expires_at REAL NOT NULL, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS revoked_tokens_expiry ON revoked_tokens (expires_at);
+CREATE TABLE IF NOT EXISTS revoked_families (
+  fam TEXT PRIMARY KEY, expires_at REAL NOT NULL, at TEXT NOT NULL
+);
+-- One row per completed authorization transaction; issuance is bound to it and it can be
+-- spent once.
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id TEXT PRIMARY KEY, client_id TEXT NOT NULL, scopes TEXT NOT NULL, audience TEXT NOT NULL,
+  expires_at REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0, minted INTEGER NOT NULL DEFAULT 0,
+  last_mint REAL NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, client TEXT, action TEXT NOT NULL,
   scope TEXT, ok INTEGER NOT NULL, detail TEXT

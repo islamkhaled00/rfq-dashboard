@@ -1042,7 +1042,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             form = json.loads(raw or b'{}')
         else:
             form = {key: values[-1] for key, values in parse_qs(raw.decode()).items()}
-        return JSONResponse(oauth.revoke(form.get('token', '')))
+        try:
+            # OAuth 2.1 revocation: access tokens revoke themselves, refresh tokens revoke
+            # their family. In authoritative mode the Worker performs and confirms it.
+            return JSONResponse(oauth.revoke(form.get('token', ''),
+                                             include_family=form.get('token_type_hint') == 'refresh_token'))
+        except BridgeError as failure:
+            return JSONResponse({'error': str(failure)}, status_code=failure.status)
 
     async def api(request):
         try:
