@@ -10,21 +10,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-COMMIT="${1:?usage: build-beta-release.sh <commit> [out.zip]}"
+COMMIT="${1:?usage: build-beta-release.sh <commit> [out.zip] [prefix]}"
 OUT="${2:-dist/RFQ-Desk-v19-beta.1-neumorphic.zip}"
+PREFIX="${3:-RFQ-Desk-v19-beta.1}"
+export RELEASE_PREFIX="$PREFIX"
 # native git cannot write into the MSYS /tmp path; keep the temp dir inside the repo
 TMP_WIN="$(pwd -W)/.release-tmp.$(date +%s)"
 mkdir -p "$TMP_WIN"
 TMP="$TMP_WIN"
 trap 'rm -rf "$TMP"' EXIT
 
-git archive --format=zip --prefix=RFQ-Desk-v19-beta.1/ -o "$TMP/raw.zip" "$COMMIT"
+git archive --format=zip --prefix="$PREFIX/" -o "$TMP/raw.zip" "$COMMIT"
 
 python - "$TMP/raw.zip" "$OUT" <<'PY'
 import hashlib, os, sys, zipfile
 
 raw, out = sys.argv[1], sys.argv[2]
-FORBIDDEN_PREFIXES = ('qa/', 'RFQ-Desk-v19-beta.1/qa/')
+FORBIDDEN_PREFIXES = ('qa/', os.environ.get('RELEASE_PREFIX', 'RFQ-Desk-v19-beta.1') + '/qa/')
 FORBIDDEN_NAMES = {'.env', '.dev.vars'}
 SECRET_MARKERS = (b'BEGIN RSA PRIVATE KEY', b'BEGIN OPENSSH PRIVATE KEY', b'signing_key=',
                   b'owner_token=', b'BOOTSTRAP_CODE=')
@@ -51,18 +53,17 @@ with zipfile.ZipFile(out) as archive:
     if bad:
         raise SystemExit(f'CRC failure at {bad}')
     names = archive.namelist()
-    required = [
-        'RFQ-Desk-v19-beta.1/package.json',
-        'RFQ-Desk-v19-beta.1/src/features/rfq/index.tsx',
-        'RFQ-Desk-v19-beta.1/src/styles/neumorphic.css',
-        'RFQ-Desk-v19-beta.1/public/rfq-module/editor.html',
-        'RFQ-Desk-v19-beta.1/tools/run-acceptance.sh',
-    ]
+    prefix = os.environ.get('RELEASE_PREFIX', 'RFQ-Desk-v19-beta.1') + '/'
+    required = [prefix + name for name in (
+        'package.json', 'src/features/rfq/index.tsx', 'src/styles/neumorphic.css',
+        'public/rfq-module/editor.html', 'tools/run-acceptance.sh',
+    )]
     missing = [item for item in required if item not in names]
     if missing:
         raise SystemExit(f'missing entries: {missing}')
-    for prefix in ('RFQ-Desk-v19-beta.1/node_modules/', 'RFQ-Desk-v19-beta.1/dist/',
-                   'RFQ-Desk-v19-beta.1/qa/'):
+    for prefix in (os.environ.get('RELEASE_PREFIX', 'RFQ-Desk-v19-beta.1') + '/node_modules/',
+                   os.environ.get('RELEASE_PREFIX', 'RFQ-Desk-v19-beta.1') + '/dist/',
+                   os.environ.get('RELEASE_PREFIX', 'RFQ-Desk-v19-beta.1') + '/qa/'):
         if any(name.startswith(prefix) for name in names):
             raise SystemExit(f'forbidden prefix present: {prefix}')
     digest = hashlib.sha256(open(out, 'rb').read()).hexdigest()
