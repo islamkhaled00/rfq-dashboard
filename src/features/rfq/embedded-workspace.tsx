@@ -144,7 +144,9 @@ export function EmbeddedWorkspace({
             data.record.attachments ?? []
           ).entries()) {
             if (!file) continue
-            if (!(file instanceof File) || slot > 2 || file.size > 10485760)
+            // Size is the server's decision (ticket ceiling + daily quota); the editor uploads
+            // the bytes through the secured transfer routes, so there is no client-side cap here.
+            if (!(file instanceof File) || slot > 2)
               throw Error('Unverified attachment')
             const bytes = await crypto.subtle.digest(
               'SHA-256',

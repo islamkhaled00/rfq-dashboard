@@ -852,7 +852,7 @@
             </div>
             
             <div class="pad files">
-              <p class="hint">حتى ٣ ملفات: PDF أو JPG أو PNG أو ZIP، بحد ١٠ م.ب. للملف.</p>
+              <p class="hint" id="files-hint">حتى ٣ ملفات: PDF أو JPG أو PNG أو ZIP. الحد الأقصى يحدده الخادم (٢٦ م.ب. افتراضيًا) ويظهر عند الرفع.</p>
               
               <div class="file">
                 <label for="attachment-1">المرفق الأول</label>
@@ -961,5 +961,149 @@
     </div>
     <iframe id="request-frame" title="معاينة الطلب" src="about:blank"></iframe>
   </dialog>
+
+  <!-- Beta.2: secure attachment transfer (ticket + streamed upload, progress, cancel, retry) -->
+  <style>
+    .file .xfer { margin-top: 6px; font-size: 12px; }
+    .file .xfer progress { width: 100%; height: 8px; }
+    .file .xfer .actions { display: flex; gap: 8px; margin-top: 4px; }
+    .file .xfer .err { color: #b3261e; }
+    .file .xfer .ok { color: #1b5e20; }
+  </style>
+  <script>
+  (function () {
+    'use strict';
+    var params = new URLSearchParams(location.search);
+    var rfqId = params.get('record') || '';
+    var language = params.get('lang') === 'en' ? 'en' : 'ar';
+    var text = language === 'ar'
+      ? { queued: 'بانتظار الرفع', sending: 'جارٍ الرفع', done: 'تم الحفظ في الخادم', cancel: 'إلغاء',
+          retry: 'إعادة المحاولة', tooBig: 'حجم الملف يتجاوز حد الخادم', quota: 'تجاوزت حصة النقل اليومية',
+          expired: 'انتهت صلاحية التذكرة؛ أعد المحاولة', integrity: 'فشل التحقق من البصمة',
+          denied: 'غير مصرّح بهذا المرفق', failed: 'فشل الرفع', hash: 'بصمة' }
+      : { queued: 'Queued', sending: 'Uploading', done: 'Stored on the server', cancel: 'Cancel',
+          retry: 'Retry', tooBig: 'File exceeds the server limit', quota: 'Daily transfer quota exceeded',
+          expired: 'Ticket expired; retry', integrity: 'Integrity check failed',
+          denied: 'Not authorized for this attachment', failed: 'Upload failed', hash: 'SHA-256' };
+    if (!rfqId) return;
+    var serverState = (window.__rfqServerAttachments = {});
+
+    function kind(status, message) {
+      if (status === 429) return 'quota';
+      if (status === 413) return 'tooBig';
+      if (status === 401) return 'denied';
+      if (status === 403) return /expired/.test(message) ? 'expired' : 'denied';
+      if (status === 422) return /sha256/.test(message) ? 'integrity' : 'failed';
+      return 'failed';
+    }
+
+    function ticket(file) {
+      return fetch('/api/ai/attachments/tickets', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-RFQ-Review': '1' },
+        body: JSON.stringify({ rfq_id: rfqId, language: language, slot: file.slot,
+                               name: file.name, size: file.size,
+                               content_type: file.type || 'application/octet-stream' })
+      }).then(function (r) {
+        return r.json().then(function (b) {
+          if (!r.ok) throw { kind: kind(r.status, b.error || ''), message: b.error || r.statusText };
+          return b;
+        });
+      });
+    }
+
+    function upload(file, ui) {
+      ui.status.className = 'xfer';
+      ui.status.textContent = text.sending;
+      var xhr = new XMLHttpRequest();
+      ui.cancel.onclick = function () { xhr.abort(); };
+      ticket(file).then(function (grant) {
+        if (file.size > grant.max_bytes) throw { kind: 'tooBig', message: text.tooBig };
+        xhr.open('POST', grant.upload_url, true);
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('X-RFQ-Review', '1');
+        xhr.setRequestHeader('X-RFQ-Ticket', grant.ticket);
+        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        xhr.upload.onprogress = function (event) {
+          if (!event.lengthComputable) return;
+          ui.bar.max = event.total; ui.bar.value = event.loaded;
+          ui.status.textContent = text.sending + ' — ' +
+            Math.round((event.loaded / event.total) * 100) + '%';
+        };
+        xhr.onabort = function () { ui.status.className = 'xfer err'; ui.status.textContent = text.cancel; ui.retry.hidden = false; };
+        xhr.onerror = function () { ui.status.className = 'xfer err'; ui.status.textContent = text.failed; ui.retry.hidden = false; };
+        xhr.onload = function () {
+          var body = {};
+          try { body = JSON.parse(xhr.responseText || '{}'); } catch (e) { body = {}; }
+          if (xhr.status !== 201) {
+            var k = kind(xhr.status, body.error || '');
+            ui.status.className = 'xfer err';
+            ui.status.textContent = (text[k] || text.failed) + (body.error ? ' — ' + body.error : '');
+            ui.retry.hidden = false;
+            return;
+          }
+          serverState[file.slot] = { sha256: body.sha256, size: body.size, name: file.name };
+          ui.status.className = 'xfer ok';
+          ui.status.textContent = text.done + ' — ' + text.hash + ' ' + body.sha256.slice(0, 12);
+          ui.bar.value = ui.bar.max;
+          ui.retry.hidden = true;
+          if (ui.remove) ui.remove.hidden = false;
+          document.dispatchEvent(new CustomEvent('rfq-attachment-stored', {
+            detail: { slot: file.slot, sha256: body.sha256, size: body.size }
+          }));
+        };
+        xhr.send(file.blob);
+      }).catch(function (error) {
+        ui.status.className = 'xfer err';
+        ui.status.textContent = (text[error.kind] || text.failed) + (error.message ? ' — ' + error.message : '');
+        ui.retry.hidden = false;
+      });
+    }
+
+    for (var slot = 0; slot < 3; slot += 1) {
+      (function (slot) {
+        var input = document.getElementById('attachment-' + (slot + 1));
+        if (!input) return;
+        var wrap = document.createElement('div');
+        wrap.className = 'xfer';
+        var bar = document.createElement('progress');
+        bar.max = 1; bar.value = 0; bar.hidden = true;
+        var status = document.createElement('div');
+        var actions = document.createElement('div');
+        actions.className = 'actions';
+        var cancel = document.createElement('button');
+        cancel.type = 'button'; cancel.className = 'quiet'; cancel.textContent = text.cancel; cancel.hidden = true;
+        var retry = document.createElement('button');
+        retry.type = 'button'; retry.className = 'quiet'; retry.textContent = text.retry; retry.hidden = true;
+        actions.appendChild(cancel); actions.appendChild(retry);
+        wrap.appendChild(bar); wrap.appendChild(status); wrap.appendChild(actions);
+        input.parentNode.appendChild(wrap);
+        var remove = input.parentNode.querySelector('[data-remove="' + slot + '"]');
+        var current = null;
+        var ui = { status: status, bar: bar, cancel: cancel, retry: retry, remove: remove };
+
+        input.addEventListener('change', function () {
+          var file = input.files && input.files[0];
+          if (!file) return;
+          current = { slot: slot, blob: file, name: file.name, type: file.type };
+          bar.hidden = false; cancel.hidden = false; retry.hidden = true;
+          upload(current, ui);
+        });
+        cancel.addEventListener('click', function () {
+          cancel.hidden = true; bar.hidden = true;
+        });
+        retry.addEventListener('click', function () {
+          if (!current) return;
+          retry.hidden = true; cancel.hidden = false;
+          upload(current, ui);
+        });
+        if (remove) {
+          remove.addEventListener('click', function () { delete serverState[slot]; });
+        }
+      })(slot);
+    }
+    window.addEventListener('error', function () { /* keep the editor usable */ });
+  })();
+  </script>
 </body>
 </html>
