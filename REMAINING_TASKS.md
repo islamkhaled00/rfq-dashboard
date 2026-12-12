@@ -26,6 +26,17 @@
 - Evidence: `python -m unittest discover -s ai_bridge -p "test_*.py" -t .` -> **51 tests OK**
   (40 pre-existing + 11 in `ai_bridge/test_authz.py`), all over a real HTTP+MCP bridge.
 
+- `ai_bridge/netguard.py` (P0-3, SSRF/outbound policy): one approved destination model.
+  Scheme/authority/port validation, reserved names, every IPv4+IPv6 answer checked against
+  the non-public ranges (mixed answers refused), single resolution pinned into the socket
+  with the real SNI, redirect re-validation with `Authorization`/`Cookie` dropped on host
+  change, hop/byte/timeout caps, and `RFQ_ENV=production` force-disabling the loopback-only
+  development switch. `Connectors.fetch` is the only sanctioned outbound entry point and
+  logs every attempt (including refusals) to `connector_ops`.
+  Residual risk and the egress controls the deployment still needs are written down in
+  `docs/security/SSRF_RESIDUAL_RISK.md`. Evidence: `test_netguard.py` 16/16; full backend
+  suite **67 tests OK** (40 pre-existing + 11 authz + 16 netguard).
+
 **Next unfinished task (exact):** P0-2 — make the Cloudflare owner gateway an authoritative
 dependency for protected operations. Today `gateway.py` verifies credentials from the local
 SQLite `clients` table and never calls `owner-gateway/worker.js`; there is no `/v1/authorize`

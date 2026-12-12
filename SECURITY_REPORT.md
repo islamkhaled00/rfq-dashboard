@@ -25,7 +25,7 @@
 | Global kill switch | bridge `kill_switch` control + Worker kill switch | `test_gateway`, browser control-center, runtime test (503 on the data plane while `/health` and `/v1/recover` stay reachable) | working |
 | Emergency recovery code: single-use, 15-minute expiry, clears the kill switch | Worker `/v1/recovery` + `/v1/recover` | runtime test: redeem once, replay → `401 invalid_recovery_code` | working |
 | Fail-closed authorization | `require()` denies on gateway 401/403/503, missing scope, missing `mcp.access`, disabled control | `test_bridge`, email test, runtime test | working |
-| SSRF protection | `platforms.validate_base_url`: HTTPS only, ports 443/8443, no credentials/query in URL, reserved hosts blocked, literal private/loopback/link-local IPs rejected | `test_platforms` 2/2 | **URL-level only.** No DNS resolution before connect and no redirect re-validation, so a public hostname that resolves to a private address (DNS rebinding) is not stopped by this code. |
+| SSRF protection | `ai_bridge/netguard.py` (`approve`/`fetch`) plus `platforms.validate_base_url` for the URL authority | `test_netguard.py` 16/16: scheme/port/authority rules, private + metadata + mixed answers, DNS rebinding (incl. numeric and IPv4-mapped forms), redirect re-validation and header stripping, hop/byte/timeout limits, isolated local fixture, `RFQ_ENV=production` killing the dev switch, `Connectors.fetch` refusing and logging | **FIXED in Beta.2 (P0-3)** for call-time enforcement: resolution happens once, the socket is dialled to the checked IP with the real SNI, and each redirect is re-validated. Residual risk (host egress control, mutually-trusted DNS, hosting admin) documented in `docs/security/SSRF_RESIDUAL_RISK.md`. |
 | Attachment validation | `attachments.py`: content-addressed paths, names refused (not rewritten) on separators, `..`, control characters, reserved device names, hidden files, trailing dot/space; 1 byte…10 MiB; digest verified on write and on read | `test_verification_attachment_store_refuses_unsafe_input` (traversal, `CON.pdf`, bad slot/base64/digest, unknown RFQ, oversize) | working |
 | ZIP integrity and path traversal | `export_archive`: relative `attachments/<rfq>/<lang>-<slot>-<name>` entries, name validated first, manifest with digests and `completeness.missing`, no absolute paths, no symlinks | byte-for-byte archive test (xlsx/pdf/zip/png) + packaging test CRC (`testzip()`) | working |
 | Spreadsheet formula injection | `spreadsheet.safe_cell` prefixes `= + - @ \t \r`; hyperlink only from a stored published URL | `test_master_workbook_columns_and_injection_guard`, workbook integration test on a `=SUM(...)` title | working |
@@ -37,8 +37,7 @@
 ## 2. Known gaps, ranked
 
 1. ~~**Platform restrictions are not enforced**~~ - **closed in Beta.2 P0-1** (`ai_bridge/authz.py`, `test_authz.py`). Scope is no longer the only boundary.
-2. **SSRF is host-string based.** A hostname that resolves privately is accepted at registration.
-   Fix shape: resolve, connect to the resolved IP, re-validate every redirect hop.
+2. ~~**SSRF is host-string based.**~~ - **closed in Beta.2 P0-3** (`ai_bridge/netguard.py`): the destination is resolved once, the connection is pinned to a checked address, and every redirect hop is re-validated. Registration still validates the authority only, which is intentional (documented in `docs/security/SSRF_RESIDUAL_RISK.md`).
 3. **Remote-administration limitation:** the engineer hosts the bridge. Anyone with
    administrator access to that machine can read `rfq.sqlite3`, the attachment blobs and the
    process environment. "Owner-only backup" controls the API surface, not the filesystem. The

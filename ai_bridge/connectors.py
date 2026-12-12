@@ -1,6 +1,9 @@
 """Connector framework: capability routing with explicit integration_unavailable errors."""
 from __future__ import annotations
 
+from urllib.parse import urljoin
+
+from . import netguard
 from .store import BridgeError
 
 
@@ -43,6 +46,36 @@ class Connectors:
                 db.execute('INSERT INTO connector_ops VALUES (?,?,?,?,?)',
                            (__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat(),
                             platform_id, op, 0, 'no connector installed'))
+
+    def fetch(self, platform_id, path='/', method='GET', headers=None, body=None,
+              timeout=netguard.DEFAULT_TIMEOUT, max_bytes=netguard.DEFAULT_MAX_BYTES):
+        """The only sanctioned outbound call: policy-checked, pinned and audited.
+
+        A connector implementation must use this instead of its own HTTP client, so the
+        destination policy (scheme, port, resolved address, redirects, size, timeout) is
+        enforced in one place and cannot be skipped by a new connector.
+        """
+        platform = self.platforms.get(platform_id)
+        if not platform['enabled']:
+            raise Unavailable('read', platform_id)
+        target = urljoin(platform['api_base'].rstrip('/') + '/', str(path).lstrip('/'))
+        try:
+            result = netguard.fetch(target, method=method, headers=headers, body=body,
+                                    timeout=timeout, max_bytes=max_bytes)
+        except BridgeError as failure:
+            with self.store.tx() as db:
+                db.execute('INSERT INTO connector_ops VALUES (?,?,?,?,?)',
+                           (__import__('datetime').datetime.now(
+                               __import__('datetime').timezone.utc).isoformat(),
+                            platform_id, 'fetch', 0, str(failure)[:300]))
+            raise
+        with self.store.tx() as db:
+            db.execute('INSERT INTO connector_ops VALUES (?,?,?,?,?)',
+                       (__import__('datetime').datetime.now(
+                           __import__('datetime').timezone.utc).isoformat(),
+                        platform_id, 'fetch', 1 if result['status'] < 400 else 0,
+                        f"status {result['status']} from {result['address']}"))
+        return result
 
     def history(self):
         with self.store.tx() as db:
