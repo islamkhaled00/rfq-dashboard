@@ -25,3 +25,6 @@ src/**/__screenshots__/
 
 # beta.1 QA artifacts (screenshots, probes, reports)
 qa/beta1/
+
+# beta.1 screenshot baselines (kept locally, not in git)
+qa/baseline-beta1/
