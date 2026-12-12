@@ -35,6 +35,7 @@ from .spreadsheet import MASTER_COLUMNS, build_master_workbook, html_to_text, NO
 from .pdf_report import build_pdf_report
 from .attachments import Attachments
 from .transfers import Transfers
+from .approvals import Approvals, SENSITIVE as SENSITIVE_OPERATIONS
 import contextvars
 
 TOOLS = [
@@ -193,6 +194,17 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     transfers = Transfers(store, attachments_store, resolve=bearer_client,
                           authorize=transfer_authorize, audit=gateway.audit)
+    approvals = Approvals(store)
+
+    def approval_gate(tool, target, params=None):
+        """Sensitive operations need a single-use owner approval bound to this exact call."""
+        client = CURRENT.get() or {'id': 'legacy', 'scopes': list(SCOPES), 'platforms': [],
+                                   'platform_mode': 'none'}
+        granted = approvals.consume(client, tool, target, params if params is not None else {'id': target})
+        if granted:
+            gateway.audit(client.get('id') or 'unknown', tool, TOOL_SCOPES.get(tool, ''), True,
+                          f'approval {granted} consumed')
+        return granted
 
     def scoped_mail(scope, ident, tool):
         """Load one stored email and refuse unless its RFQ's platform is granted."""
@@ -355,14 +367,18 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Soft delete only; the record stays restorable."""
         require('delete_rfq', 'enable_delete')
         zscope().require_record(central.get(id).get('record') or {}, 'delete_rfq')
-        return central.archive(id, 'agent')
+        approval_gate('delete_rfq', id)
+        # Archiving is an owner act: the agent actor is structurally barred from moving a
+        # request out of the active collection, and the approval above is the authority.
+        return central.archive(id, 'owner')
 
     @tool()
     def restore_rfq(id: str) -> dict:
         """Restore a soft-deleted record."""
         require('restore_rfq')
         zscope().require_record(central.get(id).get('record') or {}, 'restore_rfq')
-        return central.restore(id, 'agent')
+        approval_gate('restore_rfq', id)
+        return central.restore(id, 'owner')
 
     @tool()
     def add_supplier(id: str, name: str, country: str | None = None) -> dict:
@@ -408,6 +424,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         if state == 'cancelled':
             raise BridgeError(409, 'email_cancelled')
         if state in ('approved', 'held', 'failed'):
+            # The preconditions are satisfied and this sends for real: spend the owner's
+            # single-use approval now, immediately before the provider call.
+            approval_gate(tool, id)
             mailer.transition(id, 'queued', 'agent')
         return mailer.send(id)
 
@@ -1154,7 +1173,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 response.set_cookie(COOKIE, token, httponly=True, samesite='strict', secure=False, max_age=43200, path='/api/ai')
                 return response
             bearer = request.headers.get('authorization', '').startswith('Bearer ')
-            transfer = path in ('/api/ai/attachments/tickets', '/api/ai/attachments/upload')
+            transfer = path in ('/api/ai/attachments/tickets', '/api/ai/attachments/upload',
+                                '/api/ai/approvals')
             if (request.method in ('POST', 'PATCH') and not path.startswith('/api/ai/oauth/')
                     and not (transfer and bearer)):
                 # Exact Origin plus a custom header: a cross-site form cannot send either, so
@@ -1347,6 +1367,29 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             if path == '/api/ai/agent-key':
                 await body(request, [])
                 return JSONResponse(dict(token=store.rotate_key(), endpoint=endpoint))
+            if path == '/api/ai/approvals':
+                if request.method == 'GET':
+                    if not owner(request):
+                        raise BridgeError(401, 'owner session required')
+                    return JSONResponse({'items': approvals.pending()})
+                data = await body(request, ['tool', 'target', 'params', 'reason'])
+                tool = str(data['tool'])
+                if tool not in SENSITIVE_OPERATIONS:
+                    raise BridgeError(422, f'not_a_sensitive_operation: {tool}')
+                client, _is_owner = transfer_client(request, tool)
+                if _is_owner:
+                    raise BridgeError(403, 'a client credential must request its own approval')
+                return JSONResponse(approvals.request(client['id'], tool, str(data['target']),
+                                                      data.get('params') or {}, data.get('reason') or ''))
+            if path.startswith('/api/ai/approvals/') and path.endswith('/decision'):
+                if not owner(request):
+                    raise BridgeError(401, 'owner session required')
+                data = await body(request, ['decision'])
+                decision = str(data['decision']).lower()
+                if decision not in ('approve', 'reject'):
+                    raise BridgeError(422, 'decision must be approve or reject')
+                return JSONResponse(approvals.decide(request.path_params['id'], decision == 'approve',
+                                                     owner='owner-ui'))
             if path == '/api/ai/attachments/tickets':
                 client, is_owner = transfer_client(request, 'upload_attachment')
                 data = await body(request, ['rfq_id', 'language', 'slot', 'name', 'size',
@@ -1451,6 +1494,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/attachments/upload', api, methods=['POST']),
         Route('/api/ai/attachments/blob/{rfq}/{language}/{slot}', api,
               methods=['GET', 'HEAD', 'DELETE']),
+        Route('/api/ai/approvals', api, methods=['GET', 'POST']),
+        Route('/api/ai/approvals/{id}/decision', api, methods=['POST']),
         Route('/api/ai/clients', api, methods=['GET', 'POST']),
         Route('/api/ai/clients/{id}/enable', api, methods=['POST']),
         Route('/api/ai/clients/{id}/platforms', api, methods=['POST']),

@@ -12,6 +12,11 @@ class ContentCheck(HTMLParser):
    if k.lower() in {'src','href','xlink:href'} and (compact.startswith(('javascript:','vbscript:','file:')) or (compact.startswith('data:') and not compact.startswith(('data:image/png;','data:image/jpeg;','data:image/webp;')))):raise ValueError('Unsafe URL')
    if k.lower()=='style' and any(x in compact for x in ('expression','url(','@import','behavior','\\')):raise ValueError('Unsupported CSS')
 def text_length(value):return len(value.encode('utf-16-le'))//2
+# Large attachments are approved (>= 25 MiB); the manifest bound must not keep the old
+# 10 MiB limit, which would have rejected any attachment above it.
+MAX_ATTACHMENT_BYTES = 26 * 1024 * 1024
+
+
 def validate_record(value):
  try:
   if not isinstance(value,dict) or not re.fullmatch(r'[A-Za-z0-9-]{1,64}',value.get('id','')):raise ValueError('ID')
@@ -51,7 +56,7 @@ def validate_record(value):
    if not isinstance(manifest,list) or len(manifest)>3:raise ValueError('Attachment manifest')
    seen=set()
    for f in manifest:
-    if not isinstance(f,dict) or set(f)!={'slot','name','size','type','sha256'} or type(f['slot']) is not int or f['slot'] not in (0,1,2) or f['slot'] in seen or type(f['size']) is not int or not 0<=f['size']<=10485760 or not isinstance(f['name'],str) or text_length(f['name'])>256 or not isinstance(f['type'],str) or text_length(f['type'])>256 or not re.fullmatch('[a-f0-9]{64}',f['sha256']):raise ValueError('Attachment manifest item')
+    if not isinstance(f,dict) or set(f)!={'slot','name','size','type','sha256'} or type(f['slot']) is not int or f['slot'] not in (0,1,2) or f['slot'] in seen or type(f['size']) is not int or not 0<=f['size']<=MAX_ATTACHMENT_BYTES or not isinstance(f['name'],str) or text_length(f['name'])>256 or not isinstance(f['type'],str) or text_length(f['type'])>256 or not re.fullmatch('[a-f0-9]{64}',f['sha256']):raise ValueError('Attachment manifest item')
     seen.add(f['slot'])
    strings.append(doc.get('html',''))
   for markup in strings:
@@ -84,13 +89,13 @@ class Central:
  def archive(self, ident, actor='owner'):
      doc = self.get(ident)
      record = dict(doc.get('record') or {})
-     record['deleted'] = True
+     record['collection'] = 'archived'
      return self.save(record, doc.get('revision'), actor)
 
  def restore(self, ident, actor='owner'):
      doc = self.get(ident)
      record = dict(doc.get('record') or {})
-     record['deleted'] = False
+     record['collection'] = 'active'
      return self.save(record, doc.get('revision'), actor)
 
  def save(self,record,revision,actor='owner'):

@@ -441,6 +441,16 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(owner(ident, 'approve')['state'], 'approved')
             return ident
 
+        def grant(tool, ident):
+            """Sensitive operations need a single-use owner approval bound to this exact id."""
+            requested = c.post('/api/ai/approvals', json={'tool': tool, 'target': ident,
+                                                          'params': {'id': ident}, 'reason': 'qa'},
+                               headers={'Authorization': 'Bearer ' + token})
+            self.assertEqual(requested.status_code, 200, requested.text[:300])
+            decided = c.post(f"/api/ai/approvals/{requested.json()['id']}/decision",
+                             json={'decision': 'approve'}, headers=self.headers)
+            self.assertEqual(decided.status_code, 200, decided.text[:300])
+
         async def protocol():
             async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
@@ -482,6 +492,7 @@ class HTTPTests(unittest.TestCase):
 
                         # permitted: approved email is dispatched by the engine
                         first = approved_email('QA send through engine')
+                        grant('send_rfq_email', first)
                         sent = payload(await session.call_tool('send_rfq_email', {'id': first}))
                         self.assertEqual(sent['state'], 'sent')
                         self.assertEqual(sent['provider'], 'test')
@@ -497,10 +508,12 @@ class HTTPTests(unittest.TestCase):
                         held = draft('QA resume from held')
                         owner(held, 'submit')
                         self.assertEqual(owner(held, 'hold')['state'], 'held')
+                        grant('resume_email_sending', held)
                         self.assertEqual(payload(await session.call_tool('resume_email_sending', {'id': held}))['state'], 'sent')
 
                         # resume: approved -> queued -> sent
                         third = approved_email('QA resume from approved')
+                        grant('resume_email_sending', third)
                         self.assertEqual(payload(await session.call_tool('resume_email_sending', {'id': third}))['state'], 'sent')
 
                         # cancel: terminal, and a cancelled email cannot be resumed
