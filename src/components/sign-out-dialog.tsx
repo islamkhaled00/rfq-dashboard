@@ -13,6 +13,13 @@ export function SignOutDialog({ open, onOpenChange }: SignOutDialogProps) {
   const { auth } = useAuthStore()
 
   const handleSignOut = () => {
+    // Revoke the server session first; the local reset is only the UI state.
+    void fetch('/api/ai/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-RFQ-Review': '1' },
+      body: '{}',
+    }).catch(() => undefined)
     auth.reset()
     // Preserve current location for redirect after sign-in
     const currentPath = location.href

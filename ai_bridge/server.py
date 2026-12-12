@@ -25,6 +25,7 @@ from .central import Central, PLATFORMS
 from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES
 from .authz import PlatformScope, canonical_target, record_target
 from .owngateway import OwnerGateway
+from .authn import Authn, SESSION_COOKIE, digest as session_digest
 from .platforms import Platforms
 from .oauth import OAuth
 from .connectors import Connectors, Unavailable
@@ -92,6 +93,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     store = Store(data_dir)
     central = Central(store)
     gateway = Gateway(store)
+    authn = Authn(store)
     platforms = Platforms(store)
     issuer = f'http://127.0.0.1:{port}'
     oauth = OAuth(store, issuer=issuer, gateway=gateway)
@@ -960,8 +962,21 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     scopes=list(SCOPES), controls=gateway.controls(),
                     private_owner_file=str(private_file))
 
+    def session_account(request):
+        """The authenticated account behind this request, or a 401."""
+        return authn.session(request.cookies.get(SESSION_COOKIE, ''))
+
     def owner(request):
-        return store.owner_valid(request.cookies.get(COOKIE, ''))
+        """Owner authority: the bootstrap cookie, or an active owner-role session.
+
+        Both are server-verified. No role string supplied by a client is accepted here.
+        """
+        if store.owner_valid(request.cookies.get(COOKIE, '')):
+            return True
+        try:
+            return session_account(request)['account']['role'] == 'owner'
+        except BridgeError:
+            return False
 
     async def body(request, keys, optional=()):
         if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'application/json':
@@ -1056,10 +1071,57 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 response.set_cookie(COOKIE, token, httponly=True, samesite='strict', secure=False, max_age=43200, path='/api/ai')
                 return response
             if request.method in ('POST', 'PATCH'):
+                # Exact Origin plus a custom header: a cross-site form cannot send either, so
+                # login and session mutations are CSRF-resistant at the transport level.
                 if request.headers.get('origin') != ui_origin or request.headers.get('x-rfq-review') != '1':
                     raise BridgeError(403, 'Owner Origin and review header required')
+            if path == '/api/ai/auth/login':
+                data = await body(request, ['email', 'password'])
+                address = request.client.host if request.client else ''
+                result = authn.login(data['email'], data['password'], address,
+                                     request.headers.get('user-agent', ''))
+                response = JSONResponse({'account': result['account'], 'csrf': result['csrf'],
+                                         'expires_at': result['expires_at']})
+                response.set_cookie(SESSION_COOKIE, result['token'], httponly=True,
+                                    samesite='strict', secure=authn.cookie_secure,
+                                    max_age=int(result['expires_at'] - time.time()), path='/api/ai')
+                return response
+            if path == '/api/ai/auth/activate':
+                data = await body(request, ['code', 'password'])
+                return JSONResponse(authn.activate(data['code'], data['password']))
+            if path == '/api/ai/auth/session':
+                session = session_account(request)
+                token = request.cookies.get(SESSION_COOKIE, '')
+                return JSONResponse({'account': session['account'], 'csrf': authn.csrf_for(token)})
+            if path == '/api/ai/auth/logout':
+                await body(request, [])
+                token = request.cookies.get(SESSION_COOKIE, '')
+                revoked = authn.logout(token)
+                response = JSONResponse(revoked)
+                response.delete_cookie(SESSION_COOKIE, path='/api/ai')
+                return response
+            if path == '/api/ai/auth/password':
+                data = await body(request, ['current', 'password'])
+                session = session_account(request)
+                authn.change_password(session['account']['id'], data['current'], data['password'],
+                                      keep_token_hash=session_digest(request.cookies.get(SESSION_COOKIE, '')))
+                return JSONResponse({'changed': True})
             if not owner(request):
                 raise BridgeError(401, 'Owner session required')
+            if path == '/api/ai/accounts':
+                if request.method == 'POST':
+                    data = await body(request, ['email', 'name', 'role'])
+                    return JSONResponse(authn.create_account(data['email'], data['name'], data['role']))
+                return JSONResponse({'items': authn.accounts(), 'roles': list(('owner', 'admin', 'member'))})
+            if path.startswith('/api/ai/accounts/'):
+                ident = request.path_params['id']
+                action = path.rsplit('/', 1)[-1]
+                await body(request, [])
+                if action == 'activate':
+                    return JSONResponse(authn.reissue_activation(ident))
+                if action in ('disable', 'enable'):
+                    return JSONResponse(authn.set_status(ident, 'disabled' if action == 'disable' else 'active'))
+                raise BridgeError(404, 'Unknown account action')
             if path.startswith('/api/ai/central/'):
                 if path.endswith('/requests'):return JSONResponse({'items':central.list()})
                 if path.endswith('/events'):return JSONResponse({'items':central.events()})
@@ -1214,6 +1276,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/central/review',api,methods=['POST']),
         Route('/api/ai/central/dispatch',api,methods=['POST']),
         Route('/api/ai/bootstrap', api, methods=['GET']),
+        Route('/api/ai/auth/login', api, methods=['POST']),
+        Route('/api/ai/auth/logout', api, methods=['POST']),
+        Route('/api/ai/auth/session', api, methods=['GET']),
+        Route('/api/ai/auth/activate', api, methods=['POST']),
+        Route('/api/ai/auth/password', api, methods=['POST']),
+        Route('/api/ai/accounts', api, methods=['GET', 'POST']),
+        Route('/api/ai/accounts/{id}/{action}', api, methods=['POST']),
         Route('/api/ai/config', api, methods=['GET', 'POST']),
         Route('/api/ai/agent-key', api, methods=['POST']),
         Route('/api/ai/clients', api, methods=['GET', 'POST']),

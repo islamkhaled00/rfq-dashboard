@@ -6,8 +6,18 @@ import { UserAuthForm } from './user-auth-form'
 const FORM_MESSAGES = {
   emailEmpty: 'Please enter your email.',
   passwordEmpty: 'Please enter your password.',
-  passwordShort: 'Password must be at least 7 characters long.',
 } as const
+
+const ACCOUNT = { id: 'acc_1', email: 'a@b.com', name: 'Synthetic User', role: 'member' }
+
+function loginResponse(status: number, body: unknown) {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  )
+}
 
 const navigate = vi.fn()
 const setUserMock = vi.fn()
@@ -84,32 +94,54 @@ describe('UserAuthForm', () => {
         .toBeInTheDocument()
     })
 
-    it('authenticates and navigates to default route on success', async () => {
+    it('posts real credentials and navigates only on a server-confirmed session', async () => {
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(() => loginResponse(200, { account: ACCOUNT, csrf: 'c', expires_at: 1 }))
       await userEvent.fill(emailInput, 'a@b.com')
       await userEvent.fill(passwordInput, '1234567')
 
       await userEvent.click(signInButton)
 
       await vi.waitFor(() => expect(setUserMock).toHaveBeenCalledOnce())
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+      expect(url).toBe('/api/ai/auth/login')
+      expect(init.method).toBe('POST')
+      expect(init.credentials).toBe('include')
+      expect(JSON.parse(String(init.body))).toEqual({ email: 'a@b.com', password: '1234567' })
       expect(setUserMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          email: 'a@b.com',
-          accountNo: expect.any(String),
-          role: expect.any(Array),
-          exp: expect.any(Number),
-        })
+        expect.objectContaining({ email: 'a@b.com', accountNo: 'acc_1', role: ['member'] })
       )
-      expect(setAccessTokenMock).toHaveBeenCalledOnce()
-      expect(setAccessTokenMock).toHaveBeenCalledWith('mock-access-token')
+      // No client-side token is minted any more.
+      expect(setAccessTokenMock).not.toHaveBeenCalled()
 
       await vi.waitFor(() =>
         expect(navigate).toHaveBeenCalledWith({ to: '/', replace: true })
       )
+      fetchMock.mockRestore()
+    })
+
+    it('does not authenticate or navigate when the server refuses', async () => {
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(() => loginResponse(401, { error: 'invalid_credentials' }))
+      await userEvent.fill(emailInput, 'a@b.com')
+      await userEvent.fill(passwordInput, 'wrong password')
+
+      await userEvent.click(signInButton)
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
+      expect(setUserMock).not.toHaveBeenCalled()
+      expect(navigate).not.toHaveBeenCalled()
+      fetchMock.mockRestore()
     })
   })
 
   it('navigates to redirectTo when provided', async () => {
     vi.clearAllMocks()
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() => loginResponse(200, { account: ACCOUNT, csrf: 'c', expires_at: 1 }))
 
     const { getByRole, getByLabelText } = await render(
       <UserAuthForm redirectTo='/settings' />
@@ -121,7 +153,8 @@ describe('UserAuthForm', () => {
     await userEvent.click(getByRole('button', { name: /Sign in/i }))
 
     await vi.waitFor(() => expect(setUserMock).toHaveBeenCalledOnce())
-    expect(setAccessTokenMock).toHaveBeenCalledOnce()
+    expect(setAccessTokenMock).not.toHaveBeenCalled()
+    fetchMock.mockRestore()
 
     await vi.waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({

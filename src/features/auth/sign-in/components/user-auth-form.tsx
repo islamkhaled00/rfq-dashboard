@@ -6,7 +6,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Loader2, LogIn } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
-import { sleep, cn } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -23,11 +23,12 @@ const formSchema = z.object({
   email: z.email({
     error: (iss) => (iss.input === '' ? 'Please enter your email.' : undefined),
   }),
-  password: z
-    .string()
-    .min(1, 'Please enter your password.')
-    .min(7, 'Password must be at least 7 characters long.'),
+  // Length is a server rule (12 characters, server-side). The form only requires a value,
+  // so an existing password can never be rejected for looking "too short" here.
+  password: z.string().min(1, 'Please enter your password.'),
 })
+
+const API_HEADERS = { 'Content-Type': 'application/json', 'X-RFQ-Review': '1' }
 
 interface UserAuthFormProps extends React.HTMLAttributes<HTMLFormElement> {
   redirectTo?: string
@@ -50,34 +51,43 @@ export function UserAuthForm({
     },
   })
 
-  function onSubmit(data: z.infer<typeof formSchema>) {
+  async function onSubmit(data: z.infer<typeof formSchema>) {
+    if (isLoading) return
     setIsLoading(true)
-
-    toast.promise(sleep(2000), {
-      loading: 'Signing in...',
-      success: () => {
-        setIsLoading(false)
-
-        // Mock successful authentication with expiry computed at success time
-        const mockUser = {
-          accountNo: 'ACC001',
-          email: data.email,
-          role: ['user'],
-          exp: Date.now() + 24 * 60 * 60 * 1000, // 24 hours from now
-        }
-
-        // Set user and access token
-        auth.setUser(mockUser)
-        auth.setAccessToken('mock-access-token')
-
-        // Redirect to the stored location or default to dashboard
-        const targetPath = redirectTo || '/'
-        navigate({ to: targetPath, replace: true })
-
-        return `Welcome back, ${data.email}!`
-      },
-      error: 'Error',
-    })
+    try {
+      // Real authentication: the server sets an HttpOnly session cookie. Nothing about the
+      // identity is decided in the browser.
+      const response = await fetch('/api/ai/auth/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: API_HEADERS,
+        body: JSON.stringify({ email: data.email, password: data.password }),
+      })
+      const payload = (await response.json().catch(() => ({}))) as {
+        account?: { id: string; email: string; name: string; role: string }
+        error?: string
+      }
+      if (!response.ok || !payload.account) {
+        const message =
+          response.status === 429
+            ? 'Too many attempts. Wait a moment and try again.'
+            : 'Email or password is incorrect.'
+        toast.error(message)
+        return
+      }
+      auth.setUser({
+        accountNo: payload.account.id,
+        email: payload.account.email,
+        role: [payload.account.role],
+        exp: Date.now() + 12 * 60 * 60 * 1000,
+      })
+      toast.success(`Welcome back, ${payload.account.name || payload.account.email}`)
+      navigate({ to: redirectTo || '/', replace: true })
+    } catch {
+      toast.error('The server could not be reached. Try again.')
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
