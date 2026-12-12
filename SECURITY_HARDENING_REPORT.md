@@ -174,6 +174,25 @@ One screen, two explicit modes (no second administrative screen):
 There is no silent fallback: the mode comes from `/api/ai/status.authorization.mode`, and a
 local owner session means nothing to the Worker (asserted in the runtime suite).
 
+## 2f. OPEN FINDING — grant approval is asserted by the backend
+
+The brief for this round requires that a compromised backend verification credential cannot
+create or approve an OAuth grant, and that a backend's assertion that "an owner approved this"
+is not trusted unless the approval is independently authenticated.
+
+**It is not satisfied yet, and it is recorded as open.** Today `POST /v1/oauth/grant` accepts a
+call from the bridge (service credential) after the *bridge* checked its own owner cookie, so
+the Worker does trust a backend assertion about consent. A compromised bridge could therefore
+create a grant, spend it, and obtain a token for a client the owner enabled - within that
+client's grants, but without a fresh owner interaction.
+
+The fix is the consent step moving to the Worker origin: `/owner/consent` (admin-session
+authenticated, exact-return-URI allow-list, state + single-use code, scopes shown verbatim)
+creates the grant itself, and the bridge only *redeems* a grant id it received from that
+redirect. Until that lands, delegated issuance is bounded (owner-enabled client, owner-set
+scopes and platform grant, one-shot grant, family budget, revocable) but not independently
+approved. This is the next module, before any Beta.2 release.
+
 ## 3. P0-3 — Outbound/SSRF policy (done)
 
 `ai_bridge/netguard.py`; 16 tests; residual risk documented separately. Unchanged by the

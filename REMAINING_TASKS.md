@@ -121,7 +121,11 @@ instead of implying the local list is effective.
 - Evidence: `test_owner_gateway.py` 20/20 (18 on real workerd + D1), full backend suite
   108 OK, vitest 78/78, tsc clean, all seven admin Playwright checks **62/62**.
 
-**Next unfinished task (exact):** protected-path review (§7 of the current brief): walk every
+**Next unfinished task (exact):** move OAuth consent to the Worker origin (open finding 2f in
+`SECURITY_HARDENING_REPORT.md`): `/owner/consent` authenticated by the admin session, exact
+return-URI allow-list, state + single-use code, scopes shown verbatim, grant created by the
+Worker itself, so no backend assertion of owner approval is trusted. Then the protected-path
+review: walk every
 REST, MCP and background path and prove authoritative authorization covers it, then the P1
 modules (attachments >= 25 MiB, data protection/backups, approvals, rate limits, production
 build safety). — one screen
