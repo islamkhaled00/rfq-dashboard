@@ -411,5 +411,64 @@ class AttachmentTransferTests(unittest.TestCase):
         self.assertIn('attachment_not_found', again.json()['error'])
 
 
+    # ---------- ZIP binary integrity and shared-blob safety ----------
+    def _mcp(self, token, tool, args):
+        import asyncio
+        import httpx2
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamable_http_client
+
+        async def run():
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}, timeout=120) as http:
+                async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+                        return await session.call_tool(tool, args)
+        return asyncio.run(run())
+
+    def test_25_zip_export_carries_the_actual_attachment_bytes(self):
+        import hashlib
+        import io
+        import json
+        import zipfile
+        writer = self._fixtures['writer']
+        blob = os.urandom(2 * 1024 * 1024)
+        digest = hashlib.sha256(blob).hexdigest()
+        issued = self.ticket(writer, 'P1-EG-1', len(blob), name='invoice.pdf', slot=0)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        stored = self.upload(writer, issued.json()['ticket'], blob, digest)
+        self.assertEqual(stored.status_code, 201, stored.text)
+
+        result = self._mcp(writer['token'], 'export_archive', {})
+        self.assertFalse(result.is_error, text(result))
+        payload_out = json.loads(text(result)) if result.content else {}
+        self.assertEqual(payload_out['format'], 'zip')
+        self.assertTrue(payload_out['completeness']['complete'], payload_out['completeness'])
+
+        with zipfile.ZipFile(payload_out['path']) as archive:
+            names = [n for n in archive.namelist() if n.startswith('attachments/')]
+            self.assertTrue(names, names)
+            match = [n for n in names if n.endswith('invoice.pdf')]
+            self.assertEqual(len(match), 1, names)
+            inside = archive.read(match[0])
+            self.assertEqual(len(inside), len(blob))
+            self.assertEqual(hashlib.sha256(inside).hexdigest(), digest)
+
+    def test_26_shared_bytes_survive_deleting_one_reference(self):
+        import hashlib
+        writer = self._fixtures['writer']
+        blob = os.urandom(64 * 1024)
+        digest = hashlib.sha256(blob).hexdigest()
+        for slot in (1, 2):
+            issued = self.ticket(writer, 'P1-EG-1', len(blob), name='shared.pdf', slot=slot)
+            self.assertEqual(issued.status_code, 200, issued.text)
+            self.assertEqual(self.upload(writer, issued.json()['ticket'], blob, digest).status_code, 201)
+        first = self.http.delete('/api/ai/attachments/blob/P1-EG-1/ar/1', headers=self.headers)
+        self.assertEqual(first.status_code, 200, first.text)
+        survivor = self.download(writer, 'P1-EG-1', slot=2)
+        self.assertEqual(survivor.status_code, 200, survivor.text[:120])
+        self.assertEqual(hashlib.sha256(survivor.content).hexdigest(), digest)
+
+
 if __name__ == '__main__':
     unittest.main()
