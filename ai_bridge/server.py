@@ -1036,6 +1036,21 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         except BridgeError as failure:
             return JSONResponse({'error': str(failure)}, status_code=failure.status)
 
+    async def oauth_consent(request):
+        """Return hop of the independent consent flow (browser, not the API).
+
+        The Worker only sends a transaction it authenticated itself; this consumes that
+        transaction exactly once and finishes the standard callback to the client.
+        """
+        query = request.query_params
+        try:
+            location = oauth.consent_callback(query.get('tx', ''), query.get('grant'),
+                                              query.get('state'), query.get('error'),
+                                              query.get('client'))
+        except BridgeError as failure:
+            return JSONResponse({'error': str(failure)}, status_code=failure.status)
+        return RedirectResponse(location, status_code=303)
+
     async def oauth_revoke(request):
         raw = await request.body()
         if request.headers.get('content-type', '').startswith('application/json'):
@@ -1306,6 +1321,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/oauth/authorize', oauth_authorize, methods=['GET']),
         Route('/api/ai/oauth/token', oauth_token, methods=['POST']),
         Route('/api/ai/oauth/revoke', oauth_revoke, methods=['POST']),
+        Route('/api/ai/oauth/consent-callback', oauth_consent, methods=['GET']),
         Route('/api/ai/clients/{id}/rotate', api, methods=['POST']),
         Route('/api/ai/clients/{id}/revoke', api, methods=['POST']),
         Route('/api/ai/controls', api, methods=['GET', 'POST']),

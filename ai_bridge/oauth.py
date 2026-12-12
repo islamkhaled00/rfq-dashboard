@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import secrets
 import time
 from urllib.parse import urlencode, urlsplit
@@ -15,6 +16,7 @@ from urllib.parse import urlencode, urlsplit
 from .gateway import SCOPES
 from .store import BridgeError
 
+TX_TTL = 300
 CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 60 * 60 * 24 * 30
@@ -30,6 +32,7 @@ def digest(value: str) -> str:
 
 class OAuth:
     def __init__(self, store, issuer: str, gateway, owner_gateway=None):
+        self.tx_ttl = TX_TTL
         self.owner_gateway = owner_gateway
         self.store = store
         self.issuer = issuer.rstrip('/')
@@ -38,6 +41,9 @@ class OAuth:
             db.execute('CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, name TEXT, redirect_uris TEXT, scopes TEXT, created_at TEXT, token_endpoint_auth_method TEXT)')
             db.execute('CREATE TABLE IF NOT EXISTS oauth_codes (code_hash TEXT PRIMARY KEY, client_id TEXT, redirect_uri TEXT, scopes TEXT, audience TEXT, challenge TEXT, expires_at REAL, used INTEGER DEFAULT 0)')
             db.execute('CREATE TABLE IF NOT EXISTS oauth_tokens (token_hash TEXT PRIMARY KEY, client_id TEXT, kind TEXT, scopes TEXT, audience TEXT, expires_at REAL, revoked INTEGER DEFAULT 0, created_at TEXT, rotated_from TEXT)')
+            db.execute('CREATE TABLE IF NOT EXISTS oauth_tx (tx TEXT PRIMARY KEY, client_id TEXT, '
+                       'redirect_uri TEXT, scopes TEXT, audience TEXT, challenge TEXT, state TEXT, '
+                       'created_at REAL, expires_at REAL, status TEXT, grant_id TEXT)')
         self._ensure_columns()
 
     # ---- metadata -------------------------------------------------------
@@ -91,10 +97,8 @@ class OAuth:
         if self.owner_gateway is not None and self.owner_gateway.authoritative:
             # The Worker holds the authoritative row; it starts inactive so the owner must
             # enable it before a single token can be issued.
-            self.owner_gateway.register_oauth_client(client_id, result['client_name']
-                                                     if 'client_name' in result else
-                                                     (payload.get('client_name') or 'MCP client'),
-                                                     scopes)
+            self.owner_gateway.register_oauth_client(
+                client_id, (payload.get('client_name') or 'MCP client')[:60], scopes, uris)
             result['owner_activation_required'] = True
         return result
 
@@ -131,23 +135,77 @@ class OAuth:
         if not granted:
             raise BridgeError(400, 'No scope granted to this client')
         audience = audience or f'{self.issuer}/mcp'
-        grant_id = None
         if self.owner_gateway is not None and self.owner_gateway.authoritative:
-            # One grant per completed authorization transaction. The Worker signs a token only
-            # when a grant is spent, so the backend service credential cannot mint tokens on
-            # its own and a compromised bridge cannot widen a client's grants.
-            grant_id = self.owner_gateway.create_oauth_grant(client_id, granted, audience)['grant_id']
+            # The backend cannot approve: it records the transaction and sends the owner to the
+            # independent Worker origin, which authenticates them, re-validates every field
+            # against its own registry, and only then creates the grant.
+            if not self.owner_gateway.url:
+                raise BridgeError(503, 'owner gateway URL is not configured')
+            transaction = secrets.token_urlsafe(24)
+            with self.store.tx() as db:
+                db.execute('INSERT INTO oauth_tx (tx,client_id,redirect_uri,scopes,audience,'
+                           'challenge,state,created_at,expires_at,status,grant_id) '
+                           'VALUES (?,?,?,?,?,?,?,?,?,?,NULL)',
+                           (transaction, client_id, redirect_uri, json.dumps(granted), audience,
+                            challenge, state, time.time(), time.time() + TX_TTL, 'pending'))
+            params = {'tx': transaction, 'client_id': client_id, 'redirect_uri': redirect_uri,
+                      'scopes': ' '.join(granted), 'challenge': challenge, 'audience': audience}
+            if state:
+                params['state'] = state
+            return f'{self.owner_gateway.url}/owner/consent?{urlencode(params)}'
         code = secrets.token_urlsafe(32)
         with self.store.tx() as db:
             db.execute(
                 'INSERT INTO oauth_codes (code_hash,client_id,redirect_uri,scopes,audience,'
                 'challenge,expires_at,grant_id) VALUES (?,?,?,?,?,?,?,?)',
                 (digest(code), client_id, redirect_uri, json.dumps(granted), audience,
-                 challenge, time.time() + CODE_TTL, grant_id))
+                 challenge, time.time() + CODE_TTL, None))
         params = {'code': code}
         if state:
             params['state'] = state
         return f'{redirect_uri}{"&" if "?" in redirect_uri else "?"}{urlencode(params)}'
+
+    def consent_callback(self, tx, grant=None, state=None, error=None, client=None):
+        """Finish a transaction after the owner decided on the Worker origin.
+
+        Everything that matters is read from the stored transaction, not from the query: the
+        Worker only creates a grant for an approval it authenticated itself, and this method
+        spends the transaction exactly once.
+        """
+        with self.store.tx() as db:
+            row = db.execute('SELECT tx,client_id,redirect_uri,scopes,audience,challenge,state,'
+                             'created_at,expires_at,status,grant_id FROM oauth_tx WHERE tx=?',
+                             (tx or '',)).fetchone()
+            if not row:
+                raise BridgeError(400, 'unknown_transaction')
+            (stored_tx, client_id, redirect_uri, scopes_json, audience, challenge,
+             stored_state, _created, expires, status, _grant) = row
+            if status != 'pending':
+                raise BridgeError(409, 'transaction_already_used')
+            if float(expires) < time.time():
+                raise BridgeError(400, 'transaction_expired')
+            if error:
+                db.execute("UPDATE oauth_tx SET status='denied' WHERE tx=?", (stored_tx,))
+                return self._redirect(redirect_uri, {'error': str(error)[:64], 'state': stored_state})
+            if not grant or not re.fullmatch(r'g_[A-Za-z0-9_-]{8,64}', str(grant)):
+                raise BridgeError(400, 'invalid_grant')
+            if client and client != client_id:
+                # The Worker approved for a different client than this transaction records.
+                raise BridgeError(400, 'client_binding_mismatch')
+            code = secrets.token_urlsafe(32)
+            db.execute('INSERT INTO oauth_codes (code_hash,client_id,redirect_uri,scopes,audience,'
+                       'challenge,expires_at,grant_id) VALUES (?,?,?,?,?,?,?,?)',
+                       (digest(code), client_id, redirect_uri, scopes_json, audience,
+                        challenge, time.time() + CODE_TTL, grant))
+            db.execute("UPDATE oauth_tx SET status='issued', grant_id=? WHERE tx=?",
+                       (grant, stored_tx))
+        return self._redirect(redirect_uri, {'code': code, 'state': stored_state})
+
+    @staticmethod
+    def _redirect(uri, params):
+        clean = {key: value for key, value in params.items() if value}
+        separator = '&' if '?' in uri else '?'
+        return f'{uri}{separator}{urlencode(clean)}'
 
     # ---- token ----------------------------------------------------------
     def _issue(self, client_id, scopes, audience, kind, parent=None, fam=None):

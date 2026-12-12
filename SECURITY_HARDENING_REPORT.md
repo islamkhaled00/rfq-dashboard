@@ -174,24 +174,54 @@ One screen, two explicit modes (no second administrative screen):
 There is no silent fallback: the mode comes from `/api/ai/status.authorization.mode`, and a
 local owner session means nothing to the Worker (asserted in the runtime suite).
 
-## 2f. OPEN FINDING — grant approval is asserted by the backend
+## 2f. Independent OAuth consent (FIXED - finding closed)
 
-The brief for this round requires that a compromised backend verification credential cannot
-create or approve an OAuth grant, and that a backend's assertion that "an owner approved this"
-is not trusted unless the approval is independently authenticated.
+The previous design let the bridge create a grant after checking its own owner cookie, so the
+Worker trusted a backend assertion that an owner had approved. That path is removed.
 
-**It is not satisfied yet, and it is recorded as open.** Today `POST /v1/oauth/grant` accepts a
-call from the bridge (service credential) after the *bridge* checked its own owner cookie, so
-the Worker does trust a backend assertion about consent. A compromised bridge could therefore
-create a grant, spend it, and obtain a token for a client the owner enabled - within that
-client's grants, but without a fresh owner interaction.
+How it works now:
 
-The fix is the consent step moving to the Worker origin: `/owner/consent` (admin-session
-authenticated, exact-return-URI allow-list, state + single-use code, scopes shown verbatim)
-creates the grant itself, and the bridge only *redeems* a grant id it received from that
-redirect. Until that lands, delegated issuance is bounded (owner-enabled client, owner-set
-scopes and platform grant, one-shot grant, family budget, revocable) but not independently
-approved. This is the next module, before any Beta.2 release.
+1. `GET /api/ai/oauth/authorize` on the bridge validates the client, the exact redirect URI,
+   the PKCE S256 challenge and the requested scopes, records a **pending transaction** locally
+   (`oauth_tx`, 5 minutes) and redirects the browser to
+   `<OWNER_GATEWAY_URL>/owner/consent?...`.
+2. The consent page is served by the **Worker origin**. It re-validates every field against its
+   own registry (`clients`, `oauth_redirects`, scopes, activation) and shows: client name /
+   id / type, activation, exact registered redirect, audience, platform mode and grants,
+   requested scopes, offline access, and which scopes are sensitive. Nothing is approved by
+   the page load.
+3. Approval requires an owner session **on that origin** plus the session-derived CSRF token,
+   as a `POST /v1/owner/consent`. The Worker re-validates the form fields it just rendered
+   (they are not trusted), then creates the grant itself, bound to client, redirect, challenge,
+   transaction and scope set. `tx` is UNIQUE, so one transaction yields at most one grant.
+4. The Worker redirects to `<BRIDGE_ORIGIN>/api/ai/oauth/consent-callback?tx&grant&client&state`.
+   The bridge spends the transaction atomically, refuses a `client` that does not match the
+   transaction it recorded (`client_binding_mismatch`), and only then issues its own single-use,
+   PKCE-bound authorization code to the registered redirect URI.
+5. `POST /v1/oauth/grant` no longer exists: the service credential cannot reach it (it falls
+   through to the owner gate), and issuance refuses anything without a grant created by step 3.
+
+| Requirement | State | Evidence |
+|---|---|---|
+| Independent owner authentication for consent | done | `test_07`: anonymous consent page has no approve button, POST → 401 |
+| Backend cannot fabricate consent | done | `test_07`: service key POST → 401; `/v1/oauth/grant` not routable |
+| Local owner session cannot approve | done | Worker requires its own origin session; a bridge cookie is meaningless there (`test_02`, `test_21`) |
+| Explicit reject path | done | `test_08`: `error=access_denied`, no code |
+| Scope / client / challenge tampering | done | `test_09`: `scope_escalation`, `client_binding_mismatch`, invalid challenge, `csrf_required` |
+| Transaction replay | done | `test_09`: second decision → 409 `transaction_already_decided`; callback replay → 409 |
+| Code replay / PKCE | done | `test_09`: second exchange 400, wrong verifier 400 |
+| Expired transaction | done | `test_10` |
+| Concurrent redemption is exactly-once | done | `test_14`: two exchanges → `[200, 400]`; two approvals → `[303, 409]` |
+| Issuance bound to a real approval | done | `test_13`: `grant_required`, `unknown_grant`, cross-client refused, `grant_already_used` |
+| Refresh rotation / family revocation | done | `test_11`: reuse → family dead at the Worker |
+| Inactive / revoked client | done | `test_07` (activation), `test_13` (revoked) |
+| Kill switch / outage | done | `test_04`, `test_98` |
+
+Residual notes: the bridge still *relays* consent (it holds the transaction and issues its own
+code), so a compromised bridge can refuse to complete a flow, but it cannot create, widen or
+replay an approval - the grant's existence, client, redirect, challenge and scopes are the
+Worker's. The Worker trusts `BRIDGE_ORIGIN` from its own configuration for the return hop, so
+the return destination is operator-controlled, not attacker-controlled.
 
 ## 3. P0-3 — Outbound/SSRF policy (done)
 
@@ -225,9 +255,9 @@ Evidence: `test_authn.py` 13/13 over a real bridge, plus a source-scan test that
 ## 5. Test evidence (this working tree)
 
 ```
-python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # 108 OK
+python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # 109 OK
   ai_bridge/test_authz.py            17   platform authorization + modes + migration
-  ai_bridge/test_owner_gateway.py    20   18 against real workerd+D1 (authz, OAuth, revocation, owner console), 2 binding
+  ai_bridge/test_owner_gateway.py    21   19 against real workerd+D1 (authz, consent, OAuth, revocation, console), 2 binding
   ai_bridge/test_authn.py            15   accounts, sessions, CSRF, lockout, forwarded headers, admin routes
   ai_bridge/test_netguard.py         16   outbound policy
   pre-existing                       40

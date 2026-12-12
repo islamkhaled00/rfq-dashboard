@@ -3,7 +3,7 @@
  * Control plane only: credentials, scopes, activation, kill switch, audit.
  * Commercial records stay on the engineer's server; this Worker stores no RFQ data.
  */
-import { consoleHtml, consoleHeaders } from './owner-console.js'
+import { consoleHtml, consoleHeaders, consentHtml } from './owner-console.js'
 
 const enc = new TextEncoder()
 const ADMIN_TTL_MS = 15 * 60 * 1000
@@ -336,45 +336,140 @@ async function oauthRegister(env, body) {
   const clientId = String(body.client_id || '')
   const name = String(body.name || 'MCP client').slice(0, 60)
   const scopes = Array.isArray(body.scopes) ? body.scopes.filter((item) => typeof item === 'string') : []
+  const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris : []
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(clientId)) return json({ error: 'invalid_client_id' }, 422)
   if (!scopes.length) return json({ error: 'scopes_required' }, 422)
+  if (!uris.length || uris.length > 5) return json({ error: 'redirect_uris_required' }, 422)
+  for (const uri of uris) {
+    let parsed
+    try { parsed = new URL(String(uri)) } catch { return json({ error: 'invalid_redirect_uri' }, 422) }
+    if (!['https:', 'http:'].includes(parsed.protocol)) return json({ error: 'invalid_redirect_uri' }, 422)
+    if (parsed.username || parsed.password || parsed.hash) return json({ error: 'invalid_redirect_uri' }, 422)
+    if (parsed.protocol === 'http:' && !['127.0.0.1', 'localhost'].includes(parsed.hostname)) {
+      return json({ error: 'invalid_redirect_uri' }, 422)
+    }
+  }
   const existing = await env.DB.prepare('SELECT id FROM clients WHERE id=?').bind(clientId).first()
   if (existing) return json({ error: 'client_exists' }, 409)
   await env.DB.prepare(
     'INSERT INTO clients (id,name,kind,scopes,platforms,created_at,expires_at,revoked,enabled,last_used,request_count,error_count,platform_mode) ' +
     'VALUES (?,?,?,?,?,?,NULL,0,0,NULL,0,0,?)')
     .bind(clientId, name, 'oauth', JSON.stringify(scopes), '[]', new Date().toISOString(), 'none').run()
+  for (const uri of uris) {
+    await env.DB.prepare('INSERT INTO oauth_redirects (client_id,uri) VALUES (?,?)').bind(clientId, String(uri)).run()
+  }
   await audit(env, clientId, 'oauth.register', '', true, 'inactive until the owner enables it')
   return json({ client_id: clientId, enabled: false, platform_mode: 'none',
     note: 'owner activation required' }, 201)
 }
 
 /**
- * A grant records one completed authorization transaction (owner consent + PKCE code).
- * Issuance is bound to it: the service credential alone can never mint a token, and a grant
- * can be spent exactly once.
+ * Independent consent. The backend cannot create a grant: only this Worker can, and only
+ * after an owner authenticated here approved a transaction whose every field it re-validated
+ * against its own registry.
  */
-async function oauthGrant(env, body) {
-  const clientId = String(body.client_id || '')
-  const audience = String(body.audience || '')
-  const scopes = Array.isArray(body.scopes) ? body.scopes : []
+async function consentTransaction(env, params) {
+  const clientId = String(params.get('client_id') || '')
+  const redirect = String(params.get('redirect_uri') || '')
+  const audience = String(params.get('audience') || '')
+  const challenge = String(params.get('challenge') || '')
+  const tx = String(params.get('tx') || '')
+  const state = String(params.get('state') || '')
+  const requested = String(params.get('scopes') || '').split(/\s+/).filter(Boolean)
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(clientId)) return { error: 'invalid_client' }
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(tx)) return { error: 'invalid_transaction' }
+  if (!/^[A-Za-z0-9_-]{43,128}$/.test(challenge)) return { error: 'invalid_challenge' }
+  if (!audience) return { error: 'audience_required' }
+  if (state && !/^[A-Za-z0-9_.~-]{0,128}$/.test(state)) return { error: 'invalid_state' }
   const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0').bind(clientId).first()
-  if (!row) return json({ error: 'unknown_client' }, 401)
-  // A grant is not a credential: it is recorded even for a client the owner has not enabled
-  // yet, so the refusal happens at issuance (where it is unambiguous) rather than at consent.
-  if (!audience) return json({ error: 'audience_required' }, 422)
+  if (!row) return { error: 'unknown_client' }
+  if (!row.enabled) return { error: 'oauth_client_not_activated' }
+  const known = await env.DB.prepare('SELECT 1 AS hit FROM oauth_redirects WHERE client_id=? AND uri=?')
+    .bind(clientId, redirect).first()
+  if (!known) return { error: 'redirect_uri_mismatch' }
   const allowed = JSON.parse(row.scopes)
-  if (!scopes.length || scopes.some((scope) => !allowed.includes(scope))) {
-    await audit(env, clientId, 'oauth.grant', '', false, 'scope_escalation')
-    return json({ error: 'scope_escalation' }, 403)
+  if (!requested.length) return { error: 'scopes_required' }
+  if (requested.some((scope) => !allowed.includes(scope))) return { error: 'scope_escalation' }
+  const sensitive = requested.filter((scope) => SENSITIVE_SCOPES.includes(scope))
+  return {
+    transaction: {
+      client_id: clientId, client_name: row.name, kind: row.kind,
+      platform_mode: modeOf(row), platforms: JSON.parse(row.platforms || '[]'),
+      enabled: Boolean(row.enabled), redirect_uri: redirect, audience,
+      challenge, tx, state, scopes: requested, sensitive,
+      offline: true,
+    },
   }
-  const id = 'g_' + b64url(crypto.getRandomValues(new Uint8Array(12)))
-  const ttl = Math.max(30, Math.min(Number(body.ttl || 120) || 120, 600))
-  await env.DB.prepare('INSERT INTO oauth_grants (id,client_id,scopes,audience,expires_at,used,minted,last_mint) ' +
-    'VALUES (?,?,?,?,?,0,0,0)')
-    .bind(id, clientId, JSON.stringify(scopes), audience, Date.now() + ttl * 1000).run()
-  await audit(env, clientId, 'oauth.grant', '', true, `scopes=${scopes.join(' ')} ttl=${ttl}`)
-  return json({ grant_id: id, fam: id, expires_in: ttl })
+}
+
+const SENSITIVE_SCOPES = ['backup.download', 'mail.send', 'data.export', 'rfq.delete',
+  'rfq.publish', 'platforms.sync', 'audit.read']
+
+function pageResponse(html, nonce, request) {
+  const https = new URL(request.url).protocol === 'https:'
+  return new Response(html, { status: 200, headers: consoleHeaders(nonce, https) })
+}
+
+async function consentPage(env, request) {
+  const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)))
+  const result = await consentTransaction(env, new URL(request.url).searchParams)
+  const session = await adminSession(env, request)
+  return pageResponse(consentHtml(nonce, {
+    authenticated: Boolean(session), csrf: session ? session.csrf : '',
+    transaction: result.transaction || null, error: result.error || '',
+  }), nonce, request)
+}
+
+async function formOf(request) {
+  const raw = await request.text()
+  return new URLSearchParams(raw || '')
+}
+
+async function ownerConsent(env, request) {
+  const session = await adminSession(env, request)
+  if (!session) return json({ error: 'owner_authentication_required' }, 401)
+  const form = await formOf(request)
+  if (!sameSecret(session.csrf, String(form.get('csrf') || ''))) {
+    await audit(env, 'owner', 'oauth.consent', String(form.get('client_id') || ''), false, 'csrf_required')
+    return json({ error: 'csrf_required' }, 403)
+  }
+  const bridge = String(env.BRIDGE_ORIGIN || '').replace(/\/$/, '')
+  if (!bridge) return json({ error: 'bridge_not_configured' }, 503)
+  const result = await consentTransaction(env, form)
+  if (result.error) {
+    await audit(env, 'owner', 'oauth.consent', String(form.get('client_id') || ''), false, result.error)
+    return json({ error: result.error }, 400)
+  }
+  const t = result.transaction
+  const decision = String(form.get('action') || '')
+  if (!['approve', 'reject'].includes(decision)) return json({ error: 'invalid_decision' }, 422)
+  const back = new URL(bridge + '/api/ai/oauth/consent-callback')
+  back.searchParams.set('tx', t.tx)
+  // The bridge checks this against the transaction it recorded, so a tampered client_id
+  // cannot turn a consent for one client into a code for another.
+  back.searchParams.set('client', t.client_id)
+  if (t.state) back.searchParams.set('state', t.state)
+  if (decision === 'reject') {
+    back.searchParams.set('error', 'access_denied')
+    await audit(env, 'owner', 'oauth.consent', t.client_id, true, `rejected tx=${t.tx}`)
+    return Response.redirect(back.toString(), 303)
+  }
+  const grantId = 'g_' + b64url(crypto.getRandomValues(new Uint8Array(12)))
+  const ttl = Math.max(60, Math.min(Number(env.GRANT_TTL_SECONDS || 120) || 120, 600))
+  try {
+    await env.DB.prepare(
+      'INSERT INTO oauth_grants (id,client_id,scopes,audience,redirect_uri,challenge,tx,expires_at,used,minted,last_mint) ' +
+      'VALUES (?,?,?,?,?,?,?,?,0,0,0)')
+      .bind(grantId, t.client_id, JSON.stringify(t.scopes), t.audience, t.redirect_uri,
+        t.challenge, t.tx, Date.now() + ttl * 1000).run()
+  } catch {
+    await audit(env, 'owner', 'oauth.consent', t.client_id, false, `transaction_already_decided tx=${t.tx}`)
+    return json({ error: 'transaction_already_decided' }, 409)
+  }
+  await audit(env, 'owner', 'oauth.consent', t.client_id, true,
+    `approved tx=${t.tx} scopes=${t.scopes.join(' ')} grant=${grantId}`)
+  back.searchParams.set('grant', grantId)
+  return Response.redirect(back.toString(), 303)
 }
 
 async function oauthIssue(env, body) {
@@ -463,7 +558,7 @@ export default {
     const path = url.pathname
     const method = request.method
     try {
-      if (env.OWNER_TOKEN && (await setting(env, 'kill_switch')) === '1' && path !== '/owner' && !path.startsWith('/v1/owner') && !path.startsWith('/v1/recover') && !path.startsWith('/v1/recovery') && path !== '/health') {
+      if (env.OWNER_TOKEN && (await setting(env, 'kill_switch')) === '1' && path !== '/owner' && !path.startsWith('/owner/consent') && !path.startsWith('/v1/owner') && !path.startsWith('/v1/recover') && !path.startsWith('/v1/recovery') && path !== '/health') {
         return json({ error: 'kill_switch_active' }, 503)
       }
       if (path === '/owner' && method === 'GET') {
@@ -471,6 +566,8 @@ export default {
         const https = new URL(request.url).protocol === 'https:'
         return new Response(consoleHtml(nonce), { status: 200, headers: consoleHeaders(nonce, https) })
       }
+      if (path === '/owner/consent' && method === 'GET') return consentPage(env, request)
+      if (path === '/v1/owner/consent' && method === 'POST') return ownerConsent(env, request)
       if (path === '/v1/owner/login' && method === 'POST') return ownerLogin(env, request)
       if (path === '/v1/owner/session' && method === 'GET') {
         const session = await adminSession(env, request)
@@ -509,14 +606,13 @@ export default {
         return json({ ok: true, client: { id: row.id, kind: row.kind, scopes, platforms: JSON.parse(row.platforms) }, exp: claims.exp })
       }
       if (path.startsWith('/v1/oauth/') && method === 'POST' &&
-          ['/v1/oauth/register', '/v1/oauth/grant', '/v1/oauth/issue', '/v1/oauth/refresh', '/v1/oauth/revoke'].includes(path)) {
+          ['/v1/oauth/register', '/v1/oauth/issue', '/v1/oauth/refresh', '/v1/oauth/revoke'].includes(path)) {
         if (!(await serviceKeyOk(env, request))) {
           await audit(env, 'service', path, '', false, 'service_authentication_failed')
           return json({ error: 'service_authentication_required' }, 401)
         }
         const payload = await bodyOf(request)
         if (path === '/v1/oauth/register') return oauthRegister(env, payload)
-        if (path === '/v1/oauth/grant') return oauthGrant(env, payload)
         if (path === '/v1/oauth/issue') return oauthIssue(env, payload)
         if (path === '/v1/oauth/refresh') return oauthRefresh(env, payload)
         return oauthRevoke(env, payload)

@@ -121,17 +121,16 @@ class OwnerGateway:
             raise BridgeError(403, f"gateway_denied: {data.get('error', 'denied')}")
         raise BridgeError(503, f"gateway_invalid_response: {what} status {response['status']}")
 
-    def register_oauth_client(self, client_id, name, scopes):
-        return self._post('/v1/oauth/register',
-                          {'client_id': client_id, 'name': name, 'scopes': list(scopes)},
-                          'oauth register')
+    def register_oauth_client(self, client_id, name, scopes, redirect_uris):
+        """Mirror the client's exact redirect URIs into the authoritative registry.
 
-    def create_oauth_grant(self, client_id, scopes, audience, ttl=120):
-        """Record one completed authorization transaction; issuance is bound to it."""
-        return self._post('/v1/oauth/grant',
-                          {'client_id': client_id, 'scopes': list(scopes),
-                           'audience': audience, 'ttl': int(ttl)},
-                          'oauth grant')
+        The Worker verifies a consent request against them itself, so a tampered authorization
+        request cannot point the code at an unregistered destination.
+        """
+        return self._post('/v1/oauth/register',
+                          {'client_id': client_id, 'name': name, 'scopes': list(scopes),
+                           'redirect_uris': list(redirect_uris)},
+                          'oauth register')
 
     def issue_oauth_token(self, client_id, grant_id, scopes, ttl):
         return self._post('/v1/oauth/issue',

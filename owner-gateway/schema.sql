@@ -32,7 +32,14 @@ CREATE TABLE IF NOT EXISTS revoked_families (
 CREATE TABLE IF NOT EXISTS oauth_grants (
   id TEXT PRIMARY KEY, client_id TEXT NOT NULL, scopes TEXT NOT NULL, audience TEXT NOT NULL,
   expires_at REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0, minted INTEGER NOT NULL DEFAULT 0,
-  last_mint REAL NOT NULL DEFAULT 0
+  last_mint REAL NOT NULL DEFAULT 0,
+  -- Bound to the exact transaction the owner approved on this origin.
+  redirect_uri TEXT, challenge TEXT, tx TEXT UNIQUE
+);
+-- Exact redirect destinations registered for an OAuth client, verified by the Worker itself
+-- before it shows a consent screen.
+CREATE TABLE IF NOT EXISTS oauth_redirects (
+  client_id TEXT NOT NULL, uri TEXT NOT NULL, PRIMARY KEY (client_id, uri)
 );
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, client TEXT, action TEXT NOT NULL,

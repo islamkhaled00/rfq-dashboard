@@ -285,3 +285,71 @@ export function consoleHtml(nonce) {
   ];
   return shell.join('');
 }
+
+/**
+ * Consent screen. Every value shown here was re-read from the Worker's own registry by the
+ * caller (`consentTransaction`); the hidden fields are re-validated again on submit, so a
+ * tampered form cannot widen what the owner is approving.
+ */
+export function consentHtml(nonce, view) {
+  const esc = (value) => String(value === undefined || value === null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  const tx = view.transaction || {};
+  const hidden = ['client_id', 'redirect_uri', 'scopes', 'challenge', 'tx', 'state', 'audience']
+    .map((key) => '<input type="hidden" name="' + key + '" value="' + esc(
+      key === 'scopes' ? (tx.scopes || []).join(' ') : tx[key]) + '">').join('');
+  const rows = [
+    ['Client', esc(tx.client_name) + ' (' + esc(tx.client_id) + ')'],
+    ['Client type', esc(tx.kind)],
+    ['Activation', tx.enabled ? 'active' : 'NOT ACTIVE'],
+    ['Redirect destination', '<code>' + esc(tx.redirect_uri) + '</code>'],
+    ['Resource / audience', '<code>' + esc(tx.audience) + '</code>'],
+    ['Platform access', esc(tx.platform_mode) + (tx.platforms && tx.platforms.length
+      ? ' (' + esc(tx.platforms.join(', ')) + ')' : '')],
+    ['Requested scopes', (tx.scopes || []).map((scope) => '<code>' + esc(scope) + '</code>').join(' ')],
+    ['Offline access (refresh token)', tx.offline ? 'yes' : 'no'],
+  ].map((pair) => '<tr><th>' + pair[0] + '</th><td>' + pair[1] + '</td></tr>').join('');
+  const sensitive = (tx.sensitive && tx.sensitive.length)
+    ? '<p class="bad">Includes sensitive permissions: ' + esc(tx.sensitive.join(', ')) + '</p>' : '';
+  const body = view.error
+    ? '<section><h2>This authorization request cannot be approved</h2>' +
+      '<p class="bad">' + esc(view.error) + '</p>' +
+      '<p class="muted">Nothing was granted. Return to the client and try again, or contact the owner.</p></section>'
+    : !view.authenticated
+      ? '<section><h2>Independent owner sign-in</h2>' +
+        '<p class="muted">Sign in on this origin to review the authorization request. ' +
+        'The Owner Master credential is never entered anywhere else.</p>' +
+        '<form id="consent-login" class="row">' +
+        '<input id="owner-token" type="password" autocomplete="current-password" ' +
+        'placeholder="Owner Master credential" size="40" required>' +
+        '<button class="primary" type="submit">sign in</button></form>' +
+        '<p id="login-error" class="bad"></p></section>'
+      : '<section><h2>Authorize this client?</h2>' +
+        '<table><tbody>' + rows + '</tbody></table>' + sensitive +
+        '<form method="post" action="/v1/owner/consent" class="row" style="margin-top:14px">' +
+        '<input type="hidden" name="csrf" value="' + esc(view.csrf) + '">' + hidden +
+        '<button class="primary" name="action" value="approve" type="submit">approve</button>' +
+        '<button class="ghost bad" name="action" value="reject" type="submit">reject</button>' +
+        '</form>' +
+        '<p class="muted">Approving records exactly the values above on this origin. ' +
+        'The RFQ Desk backend cannot create or widen them.</p></section>';
+  const loginScript = view.authenticated || view.error ? '' :
+    '<script nonce="' + nonce + '">document.getElementById("consent-login")' +
+    '.addEventListener("submit",async function(event){event.preventDefault();' +
+    'const box=document.getElementById("login-error");box.textContent="";' +
+    'try{const response=await fetch("/v1/owner/login",{method:"POST",headers:{"content-type":"application/json"},' +
+    'body:JSON.stringify({token:document.getElementById("owner-token").value})});' +
+    'if(!response.ok){const data=await response.json().catch(function(){return{}});' +
+    'throw new Error(data.error||("HTTP "+response.status))}location.reload();}' +
+    'catch(error){box.textContent="Refused: "+String(error.message||error)}});</script>';
+  return [
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<meta name="robots" content="noindex,nofollow">',
+    '<title>RFQ Desk — owner consent</title>',
+    '<style nonce="' + nonce + '">' + STYLE + '</style></head><body>',
+    '<header><h1>Owner consent</h1></header><main>' + body + '</main>',
+    loginScript, '</body></html>',
+  ].join('');
+}

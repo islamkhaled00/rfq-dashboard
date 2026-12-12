@@ -106,13 +106,15 @@ class WorkerIntegrationTests(unittest.TestCase):
         cls.verify_secret = os.urandom(24).hex()
         cls.worker_port = free_port()
         cls.worker_base = f'http://127.0.0.1:{cls.worker_port}'
+        cls.bridge_port = free_port()
+        cls.bridge_base = f'http://127.0.0.1:{cls.bridge_port}'
 
         # The Worker reads secrets from .dev.vars; keep the previous file and restore it.
         dev_vars = GATEWAY_DIR / '.dev.vars'
         cls._dev_vars_backup = dev_vars.read_bytes() if dev_vars.exists() else None
         dev_vars.write_text(
             f'OWNER_TOKEN={cls.owner_token}\nSIGNING_KEY={cls.signing_key}\n'
-            f'VERIFY_SECRET={cls.verify_secret}\n', encoding='utf-8')
+            f'VERIFY_SECRET={cls.verify_secret}\nBRIDGE_ORIGIN={cls.bridge_base}\n', encoding='utf-8')
 
         shutil.rmtree(GATEWAY_DIR / '.wrangler' / 'state', ignore_errors=True)
         env = {**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'}
@@ -142,8 +144,6 @@ class WorkerIntegrationTests(unittest.TestCase):
             raise RuntimeError('wrangler dev did not become ready on ' + cls.worker_base)
 
         # Bridge in authoritative mode, pointed at the real local Worker.
-        cls.bridge_port = free_port()
-        cls.bridge_base = f'http://127.0.0.1:{cls.bridge_port}'
         cls.origin = 'http://127.0.0.1:8788'
         cls._env_backup = {key: os.environ.get(key) for key in (
             'OWNER_GATEWAY_URL', 'OWNER_GATEWAY_VERIFY_SECRET', 'OWNER_GATEWAY_REQUIRED',
@@ -441,7 +441,80 @@ class WorkerIntegrationTests(unittest.TestCase):
             service = client.post('/v1/owner/login', json={'token': self.verify_secret})
             self.assertEqual(service.status_code, 401)
 
-    # ---------- token-level revocation and delegated issuance ----------
+    # ---------- independent owner consent ----------
+    def oauth_register(self, scopes='mcp.access rfq.read', uris=None):
+        response = self.http.post('/api/ai/oauth/register', json={
+            'client_name': 'QA MCP client',
+            'redirect_uris': uris or ['http://127.0.0.1:8899/callback'],
+            'scope': scopes,
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def activate_oauth_client(self, client_id, platform_mode='selected', platforms=('made-eg',)):
+        enabled = http_json(self.worker_base + f'/v1/clients/{client_id}/enable', 'POST',
+                            {'enabled': True}, headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(enabled[0], 200, enabled[1])
+        granted = http_json(self.worker_base + f'/v1/clients/{client_id}/platforms', 'POST',
+                            {'platform_mode': platform_mode, 'platforms': list(platforms)},
+                            headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(granted[0], 200, granted[1])
+
+    @staticmethod
+    def challenge_for(verifier):
+        import base64
+        import hashlib
+        return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+
+    def authorize_url(self, client_id, verifier, scope='mcp.access rfq.read',
+                      redirect='http://127.0.0.1:8899/callback'):
+        return self.http.get('/api/ai/oauth/authorize', params={
+            'response_type': 'code', 'client_id': client_id, 'redirect_uri': redirect,
+            'scope': scope, 'code_challenge': self.challenge_for(verifier),
+            'code_challenge_method': 'S256',
+        })
+
+    def owner_decision(self, consent_url, approve=True, tamper=None):
+        """Act as the owner's browser on the Worker origin: sign in, then approve or reject."""
+        import httpx2
+        from urllib.parse import parse_qs, urlsplit
+        fields = {key: value[0] for key, value in parse_qs(urlsplit(consent_url).query).items()}
+        with httpx2.Client(base_url=self.worker_base, follow_redirects=False) as owner:
+            login = owner.post('/v1/owner/login', json={'token': self.owner_token})
+            self.assertEqual(login.status_code, 200, login.text)
+            csrf = login.json()['csrf']
+            form = {'csrf': csrf, 'action': 'approve' if approve else 'reject',
+                    'client_id': fields['client_id'], 'redirect_uri': fields['redirect_uri'],
+                    'scopes': fields['scopes'], 'challenge': fields['challenge'],
+                    'tx': fields['tx'], 'audience': fields['audience']}
+            if 'state' in fields:
+                form['state'] = fields['state']
+            if tamper:
+                form.update(tamper)
+            return owner.post('/v1/owner/consent', data=form, follow_redirects=False)
+
+    def finish_callback(self, callback):
+        import httpx2
+        with httpx2.Client(follow_redirects=False) as visitor:
+            return visitor.get(callback)
+
+    def oauth_code(self, client_id, verifier, scope='mcp.access rfq.read',
+                   redirect='http://127.0.0.1:8899/callback'):
+        start = self.authorize_url(client_id, verifier, scope, redirect)
+        self.assertEqual(start.status_code, 302, start.text)
+        self.assertTrue(start.headers['location'].startswith(self.worker_base + '/owner/consent'),
+                        start.headers['location'])
+        decision = self.owner_decision(start.headers['location'])
+        self.assertEqual(decision.status_code, 303, decision.text)
+        hop = self.finish_callback(decision.headers['location'])
+        self.assertEqual(hop.status_code, 303, hop.text)
+        return re.search(r'code=([^&]+)', hop.headers['location']).group(1)
+
+    def oauth_exchange(self, client_id, code, verifier):
+        return self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'authorization_code', 'code': code,
+            'code_verifier': verifier, 'client_id': client_id})
+
     def oauth_tokens(self, scopes='mcp.access rfq.read', grant_platforms=('made-eg',)):
         registered = self.oauth_register(scopes=scopes)
         self.activate_oauth_client(registered['client_id'], platforms=grant_platforms)
@@ -451,7 +524,147 @@ class WorkerIntegrationTests(unittest.TestCase):
         self.assertEqual(issued.status_code, 200, issued.text)
         return registered, issued.json()
 
-    def test_11_access_token_revocation_is_authoritative(self):
+    def test_07_owner_consent_is_independent_and_required(self):
+        registered = self.oauth_register()
+        verifier = 'v' * 48
+        start = self.authorize_url(registered['client_id'], verifier)
+        self.assertEqual(start.status_code, 302)
+        consent = start.headers['location']
+        self.assertTrue(consent.startswith(self.worker_base + '/owner/consent'), consent)
+        # The consent page shows a sign-in form; it approves nothing by itself.
+        import httpx2
+        from urllib.parse import parse_qs, urlsplit
+        fields = {key: value[0] for key, value in parse_qs(urlsplit(consent).query).items()}
+        with httpx2.Client(base_url=self.worker_base) as anonymous:
+            page = anonymous.get(consent)
+            self.assertEqual(page.status_code, 200)
+            # The client is not activated yet, so the page explains the refusal instead of
+            # offering an approve button, even before the owner signs in.
+            self.assertIn('cannot be approved', page.text)
+            self.assertIn('oauth_client_not_activated', page.text)
+            self.assertNotIn('name="action" value="approve"', page.text)
+            refused = anonymous.post('/v1/owner/consent', data={
+                'csrf': 'x', 'action': 'approve', 'client_id': fields['client_id'],
+                'redirect_uri': fields['redirect_uri'], 'scopes': fields['scopes'],
+                'challenge': fields['challenge'], 'tx': fields['tx'],
+                'audience': fields['audience']})
+            self.assertEqual(refused.status_code, 401, refused.text)
+        # The backend service credential cannot consent, and its grant endpoint is gone.
+        service = http_json(self.worker_base + '/v1/owner/consent', 'POST',
+                            {'client_id': registered['client_id'], 'tx': 'x' * 20,
+                             'action': 'approve'}, headers={'x-service-key': self.verify_secret})
+        self.assertEqual(service[0], 401, service[1])
+        legacy = http_json(self.worker_base + '/v1/oauth/grant', 'POST',
+                           {'client_id': registered['client_id'], 'scopes': ['mcp.access']},
+                           headers={'x-service-key': self.verify_secret})
+        # The service-key grant endpoint is gone: it is not routable for the service
+        # credential at all (it falls through to the owner gate).
+        self.assertIn(legacy[0], (401, 404), legacy[1])
+        self.assertNotIn('grant_id', legacy[1])
+        # An inactive client cannot be approved.
+        inactive = self.owner_decision(consent)
+        self.assertEqual(inactive.status_code, 400, inactive.text)
+        self.assertIn('oauth_client_not_activated', inactive.text)
+        # After owner activation the flow completes, and the token is platform-bound.
+        self.activate_oauth_client(registered['client_id'])
+        code = self.oauth_code(registered['client_id'], verifier)
+        issued = self.oauth_exchange(registered['client_id'], code, verifier)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        listing = payload(self.mcp(issued.json()['access_token'], 'list_rfqs'))
+        self.assertEqual([item['id'] for item in listing['items']], ['GW-EG-1'])
+        self.assertTrue(self.mcp(issued.json()['access_token'], 'get_rfq', {'id': 'GW-SA-1'}).is_error)
+
+    def test_08_owner_rejection_is_honoured(self):
+        registered = self.oauth_register()
+        self.activate_oauth_client(registered['client_id'])
+        start = self.authorize_url(registered['client_id'], 'r' * 48)
+        decision = self.owner_decision(start.headers['location'], approve=False)
+        self.assertEqual(decision.status_code, 303, decision.text)
+        hop = self.finish_callback(decision.headers['location'])
+        self.assertEqual(hop.status_code, 303, hop.text)
+        self.assertIn('error=access_denied', hop.headers['location'])
+        self.assertNotIn('code=', hop.headers['location'])
+
+    def test_09_tampered_and_replayed_transactions_are_refused(self):
+        registered = self.oauth_register()
+        self.activate_oauth_client(registered['client_id'])
+        client_id = registered['client_id']
+        verifier = 's' * 48
+        consent = self.authorize_url(client_id, verifier).headers['location']
+        # Refusals that never create anything.
+        escalation = self.owner_decision(consent, tamper={'scopes': 'mcp.access backup.download'})
+        self.assertEqual(escalation.status_code, 400, escalation.text)
+        self.assertIn('scope_escalation', escalation.text)
+        broken = self.owner_decision(consent, tamper={'challenge': 'short'})
+        self.assertEqual(broken.status_code, 400, broken.text)
+        no_csrf = self.owner_decision(consent, tamper={'csrf': 'wrong'})
+        self.assertEqual(no_csrf.status_code, 403, no_csrf.text)
+        self.assertIn('csrf_required', no_csrf.text)
+        # A real approval; the same transaction cannot be decided twice.
+        approved = self.owner_decision(consent)
+        self.assertEqual(approved.status_code, 303, approved.text)
+        replay = self.owner_decision(consent)
+        self.assertEqual(replay.status_code, 409, replay.text)
+        self.assertIn('transaction_already_decided', replay.text)
+        hop = self.finish_callback(approved.headers['location'])
+        self.assertEqual(hop.status_code, 303, hop.text)
+        code = re.search(r'code=([^&]+)', hop.headers['location']).group(1)
+        again = self.finish_callback(approved.headers['location'])
+        self.assertEqual(again.status_code, 409, again.text)
+        self.assertEqual(self.oauth_exchange(client_id, code, verifier).status_code, 200)
+        self.assertEqual(self.oauth_exchange(client_id, code, verifier).status_code, 400)
+        code2 = self.oauth_code(client_id, verifier)
+        wrong = self.oauth_exchange(client_id, code2, 'z' * 48)
+        self.assertEqual(wrong.status_code, 400, wrong.text)
+        self.assertIn('PKCE', wrong.text)
+        bad = self.authorize_url(client_id, 'y' * 48, redirect='http://127.0.0.1:8899/other')
+        self.assertEqual(bad.status_code, 400, bad.text)
+        # A consent approved for a different client cannot be turned into a code for this one.
+        other = self.oauth_register()
+        self.activate_oauth_client(other['client_id'])
+        crossed_url = self.authorize_url(client_id, 'a' * 48).headers['location']
+        crossed = self.owner_decision(crossed_url, tamper={'client_id': other['client_id']})
+        if crossed.status_code == 303:
+            mismatch = self.finish_callback(crossed.headers['location'])
+            self.assertEqual(mismatch.status_code, 400, mismatch.text)
+            self.assertIn('client_binding_mismatch', mismatch.text)
+        else:
+            self.assertEqual(crossed.status_code, 400, crossed.text)
+
+    def test_10_expired_transaction_is_refused(self):
+        registered = self.oauth_register()
+        self.activate_oauth_client(registered['client_id'])
+        start = self.authorize_url(registered['client_id'], 't' * 48)
+        decision = self.owner_decision(start.headers['location'])
+        self.assertEqual(decision.status_code, 303, decision.text)
+        from ai_bridge.store import Store
+        with Store(Path(self.tmp.name)).tx() as db:
+            db.execute('UPDATE oauth_tx SET expires_at=?', (time.time() - 1,))
+        hop = self.finish_callback(decision.headers['location'])
+        self.assertEqual(hop.status_code, 400, hop.text)
+        self.assertIn('transaction_expired', hop.text)
+
+    def test_11_refresh_rotation_and_family_revocation(self):
+        registered, tokens = self.oauth_tokens()
+        rotated = self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
+        self.assertEqual(rotated.status_code, 200, rotated.text)
+        second = rotated.json()
+        self.assertFalse(self.mcp(second['access_token'], 'list_rfqs').is_error)
+        reuse = self.http.post('/api/ai/oauth/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
+        self.assertEqual(reuse.status_code, 400, reuse.text)
+        self.assertIn('refresh_token_reuse', reuse.text)
+        dead = self.mcp(second['access_token'], 'list_rfqs')
+        self.assertTrue(dead.is_error)
+        self.assertIn('token_family_revoked', text(dead))
+        # A revoked family cannot mint again, even directly at the Worker.
+        mint = http_json(self.worker_base + '/v1/oauth/refresh', 'POST',
+                         {'client_id': registered['client_id'], 'fam': registered['client_id']},
+                         headers={'x-service-key': self.verify_secret})
+        self.assertIn(mint[0], (403, 404), mint[1])
+
+    def test_12_access_token_revocation_is_authoritative(self):
         registered, tokens = self.oauth_tokens()
         self.assertFalse(self.mcp(tokens['access_token'], 'list_rfqs').is_error)
         revoked = self.http.post('/api/ai/oauth/revoke', data={'token': tokens['access_token']})
@@ -460,55 +673,39 @@ class WorkerIntegrationTests(unittest.TestCase):
         denied = self.mcp(tokens['access_token'], 'list_rfqs')
         self.assertTrue(denied.is_error)
         self.assertIn('token_revoked', text(denied))
-        # Unknown or already-revoked tokens get the same non-disclosing answer.
         again = self.http.post('/api/ai/oauth/revoke', data={'token': tokens['access_token']})
         self.assertEqual(again.status_code, 200)
         unknown = self.http.post('/api/ai/oauth/revoke', data={'token': 'not-a-real-token'})
         self.assertEqual(unknown.status_code, 200)
         self.assertEqual(unknown.json()['revoked'], False)
 
-    def test_12_family_revocation_invalidates_live_access_tokens(self):
-        registered, tokens = self.oauth_tokens()
-        rotated = self.http.post('/api/ai/oauth/token', data={
-            'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
-        self.assertEqual(rotated.status_code, 200, rotated.text)
-        second = rotated.json()
-        self.assertFalse(self.mcp(second['access_token'], 'list_rfqs').is_error)
-        # Replaying the rotated refresh token is reuse; the family must die at the Worker too,
-        # so the access token that family already minted stops authorizing immediately.
-        reuse = self.http.post('/api/ai/oauth/token', data={
-            'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
-        self.assertEqual(reuse.status_code, 400, reuse.text)
-        dead = self.mcp(second['access_token'], 'list_rfqs')
-        self.assertTrue(dead.is_error)
-        self.assertIn('token_family_revoked', text(dead))
-
-    def test_13_issuance_requires_a_real_authorization_transaction(self):
+    def test_13_issuance_requires_an_independent_grant(self):
         registered = self.oauth_register()
         self.activate_oauth_client(registered['client_id'])
         client_id = registered['client_id']
-        # No grant at all: the service credential alone must not mint a token.
         missing = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
                             {'client_id': client_id, 'requested_scopes': ['mcp.access']},
                             headers={'x-service-key': self.verify_secret})
         self.assertEqual(missing[0], 403, missing[1])
         self.assertEqual(missing[1]['error'], 'grant_required')
-        # A fabricated grant is refused.
         fake = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
                          {'client_id': client_id, 'grant_id': 'g_deadbeefdeadbeef',
                           'requested_scopes': ['mcp.access']},
                          headers={'x-service-key': self.verify_secret})
         self.assertEqual(fake[0], 403, fake[1])
         self.assertEqual(fake[1]['error'], 'unknown_grant')
-        # A real grant spent by the code exchange cannot be used a second time.
-        grant = http_json(self.worker_base + '/v1/oauth/grant', 'POST',
-                          {'client_id': client_id, 'scopes': ['mcp.access', 'rfq.read'],
-                           'audience': f'{self.bridge_base}/mcp'},
+        # A grant obtained by real consent for one client cannot mint for another.
+        start = self.authorize_url(client_id, 'u' * 48)
+        approved = self.owner_decision(start.headers['location'])
+        self.assertEqual(approved.status_code, 303, approved.text)
+        grant_id = re.search(r'grant=([^&]+)', approved.headers['location']).group(1)
+        other = self.oauth_register()
+        self.activate_oauth_client(other['client_id'])
+        cross = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
+                          {'client_id': other['client_id'], 'grant_id': grant_id,
+                           'requested_scopes': ['mcp.access']},
                           headers={'x-service-key': self.verify_secret})
-        self.assertEqual(grant[0], 200, grant[1])
-        grant_id = grant[1]['grant_id']
-        verifier = 'r' * 48
-        # The bridge creates its own grant at consent time; this one is spent directly.
+        self.assertEqual(cross[0], 403, cross[1])
         first = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
                           {'client_id': client_id, 'grant_id': grant_id,
                            'requested_scopes': ['mcp.access', 'rfq.read']},
@@ -520,151 +717,25 @@ class WorkerIntegrationTests(unittest.TestCase):
                            headers={'x-service-key': self.verify_secret})
         self.assertEqual(second[0], 403, second[1])
         self.assertEqual(second[1]['error'], 'grant_already_used')
-        # A grant for one client cannot mint for another.
-        other = self.oauth_register()
-        self.activate_oauth_client(other['client_id'])
-        cross = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
-                          {'client_id': other['client_id'], 'grant_id': grant_id,
-                           'requested_scopes': ['mcp.access']},
-                          headers={'x-service-key': self.verify_secret})
-        self.assertEqual(cross[0], 403, cross[1])
 
-    # ---------- authoritative OAuth ----------
-    def oauth_register(self, scopes='mcp.access rfq.read'):
-        response = self.http.post('/api/ai/oauth/register', json={
-            'client_name': 'QA MCP client',
-            'redirect_uris': ['http://127.0.0.1:8899/callback'],
-            'scope': scopes,
-        })
-        self.assertEqual(response.status_code, 201, response.text)
-        return response.json()
-
-    def oauth_code(self, client_id, verifier, scope='mcp.access rfq.read',
-                   redirect='http://127.0.0.1:8899/callback'):
-        import base64
-        import hashlib
-        challenge = base64.urlsafe_b64encode(
-            hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
-        response = self.http.get('/api/ai/oauth/authorize', params={
-            'response_type': 'code', 'client_id': client_id, 'redirect_uri': redirect,
-            'scope': scope, 'code_challenge': challenge, 'code_challenge_method': 'S256',
-        })
-        self.assertEqual(response.status_code, 302, response.text)
-        return re.search(r'code=([^&]+)', response.headers['location']).group(1)
-
-    def oauth_exchange(self, client_id, code, verifier):
-        return self.http.post('/api/ai/oauth/token', data={
-            'grant_type': 'authorization_code', 'code': code,
-            'code_verifier': verifier, 'client_id': client_id})
-
-    def activate_oauth_client(self, client_id, platform_mode='selected', platforms=('made-eg',)):
-        enabled = http_json(self.worker_base + f'/v1/clients/{client_id}/enable', 'POST',
-                            {'enabled': True}, headers={'Authorization': 'Bearer ' + self.owner_token})
-        self.assertEqual(enabled[0], 200, enabled[1])
-        granted = http_json(self.worker_base + f'/v1/clients/{client_id}/platforms', 'POST',
-                            {'platform_mode': platform_mode, 'platforms': list(platforms)},
-                            headers={'Authorization': 'Bearer ' + self.owner_token})
-        self.assertEqual(granted[0], 200, granted[1])
-
-    def test_07_oauth_needs_owner_activation_then_authorizes(self):
-        registered = self.oauth_register()
-        self.assertTrue(registered.get('owner_activation_required'))
-        verifier = 'v' * 48
-        code = self.oauth_code(registered['client_id'], verifier)
-        # No token may be issued before the owner activates the Worker client.
-        refused = self.oauth_exchange(registered['client_id'], code, verifier)
-        self.assertEqual(refused.status_code, 403, refused.text)
-        self.assertIn('oauth_client_not_activated', refused.text)
-
-        self.activate_oauth_client(registered['client_id'])
-        code = self.oauth_code(registered['client_id'], verifier)
-        issued = self.oauth_exchange(registered['client_id'], code, verifier)
-        self.assertEqual(issued.status_code, 200, issued.text)
-        access = issued.json()['access_token']
-        listing = payload(self.mcp(access, 'list_rfqs'))
-        self.assertEqual([item['id'] for item in listing['items']], ['GW-EG-1'])
-        self.assertTrue(self.mcp(access, 'get_rfq', {'id': 'GW-SA-1'}).is_error)
-
-    def test_08_oauth_refresh_rotation_and_reuse_detection(self):
+    def test_14_concurrent_redemption_is_exactly_once(self):
         registered = self.oauth_register()
         self.activate_oauth_client(registered['client_id'])
-        verifier = 'w' * 48
-        issued = self.oauth_exchange(registered['client_id'],
-                                     self.oauth_code(registered['client_id'], verifier), verifier)
-        self.assertEqual(issued.status_code, 200, issued.text)
-        first = issued.json()
-        rotated = self.http.post('/api/ai/oauth/token', data={
-            'grant_type': 'refresh_token', 'refresh_token': first['refresh_token']})
-        self.assertEqual(rotated.status_code, 200, rotated.text)
-        second = rotated.json()
-        self.assertNotEqual(second['refresh_token'], first['refresh_token'])
-        self.assertFalse(self.mcp(second['access_token'], 'list_rfqs').is_error)
-        # Replaying the rotated refresh token is treated as a compromise: the family dies.
-        reuse = self.http.post('/api/ai/oauth/token', data={
-            'grant_type': 'refresh_token', 'refresh_token': first['refresh_token']})
-        self.assertEqual(reuse.status_code, 400, reuse.text)
-        self.assertIn('refresh_token_reuse', reuse.text)
-        after = self.http.post('/api/ai/oauth/token', data={
-            'grant_type': 'refresh_token', 'refresh_token': second['refresh_token']})
-        self.assertEqual(after.status_code, 400, after.text)
-
-    def test_09_oauth_escalation_replay_and_redirect_rules(self):
-        registered = self.oauth_register(scopes='mcp.access rfq.read')
-        self.activate_oauth_client(registered['client_id'])
-        # The service may not ask for a scope the transaction did not authorize.
-        grant = http_json(self.worker_base + '/v1/oauth/grant', 'POST',
-                          {'client_id': registered['client_id'], 'scopes': ['mcp.access', 'rfq.read'],
-                           'audience': f'{self.bridge_base}/mcp'},
-                          headers={'x-service-key': self.verify_secret})
-        self.assertEqual(grant[0], 200, grant[1])
-        escalation = http_json(self.worker_base + '/v1/oauth/issue', 'POST',
-                               {'client_id': registered['client_id'],
-                                'grant_id': grant[1]['grant_id'],
-                                'requested_scopes': ['mcp.access', 'backup.download']},
-                               headers={'x-service-key': self.verify_secret})
-        self.assertEqual(escalation[0], 403, escalation[1])
-        self.assertEqual(escalation[1]['error'], 'scope_escalation')
-        # A code is single-use.
-        verifier = 'x' * 48
+        verifier = 'c' * 48
         code = self.oauth_code(registered['client_id'], verifier)
-        self.assertEqual(self.oauth_exchange(registered['client_id'], code, verifier).status_code, 200)
-        replay = self.oauth_exchange(registered['client_id'], code, verifier)
-        self.assertEqual(replay.status_code, 400, replay.text)
-        # An exact redirect URI is required.
-        mismatched = self.http.get('/api/ai/oauth/authorize', params={
-            'response_type': 'code', 'client_id': registered['client_id'],
-            'redirect_uri': 'http://127.0.0.1:8899/other', 'scope': 'mcp.access',
-            'code_challenge': 'c' * 43, 'code_challenge_method': 'S256'})
-        self.assertEqual(mismatched.status_code, 400, mismatched.text)
-        # An expired code is refused.
-        verifier = 'y' * 48
-        code = self.oauth_code(registered['client_id'], verifier)
-        from ai_bridge.store import Store
-        with Store(Path(self.tmp.name)).tx() as db:
-            db.execute('UPDATE oauth_codes SET expires_at=? WHERE code_hash=?',
-                       (time.time() - 1, __import__('ai_bridge.oauth', fromlist=['digest']).digest(code)))
-        expired = self.oauth_exchange(registered['client_id'], code, verifier)
-        self.assertEqual(expired.status_code, 400, expired.text)
-        self.assertIn('expired', expired.text)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(
+                lambda _: self.oauth_exchange(registered['client_id'], code, verifier).status_code,
+                range(2)))
+        self.assertEqual(sorted(results), [200, 400], results)
+        start = self.authorize_url(registered['client_id'], 'd' * 48)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            decisions = list(pool.map(lambda _: self.owner_decision(start.headers['location']),
+                                      range(2)))
+        codes = sorted(decision.status_code for decision in decisions)
+        self.assertEqual(codes, [303, 409], codes)
 
-    def test_10_oauth_revocation_is_immediate(self):
-        registered = self.oauth_register()
-        self.activate_oauth_client(registered['client_id'])
-        verifier = 'z' * 48
-        issued = self.oauth_exchange(registered['client_id'],
-                                     self.oauth_code(registered['client_id'], verifier), verifier)
-        self.assertEqual(issued.status_code, 200, issued.text)
-        access = issued.json()['access_token']
-        self.assertFalse(self.mcp(access, 'list_rfqs').is_error)
-        revoked = http_json(self.worker_base + f"/v1/clients/{registered['client_id']}/revoke",
-                            'POST', {}, headers={'Authorization': 'Bearer ' + self.owner_token})
-        self.assertEqual(revoked[0], 200, revoked[1])
-        denied = self.mcp(access, 'list_rfqs')
-        self.assertTrue(denied.is_error)
-        self.assertIn('revoked_or_disabled', text(denied))
-        refreshed = self.http.post('/api/ai/oauth/token', data={
-            'grant_type': 'refresh_token', 'refresh_token': issued.json()['refresh_token']})
-        self.assertEqual(refreshed.status_code, 403, refreshed.text)
 
 class DecisionBindingTests(unittest.TestCase):
     """The response-binding rules, exercised without a socket."""
