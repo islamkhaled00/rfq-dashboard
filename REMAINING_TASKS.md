@@ -91,6 +91,19 @@ instead of implying the local list is effective.
   MCP clients, not this UI); a client registered without scopes can no longer inherit any
   scope it asks for; refresh-token family revocation commits before the refusal is raised.
 
+## BETA.2 CHECKPOINT — token revocation + grant-bound issuance (8ba84a7)
+
+- OAuth tokens carry `jti` + `fam`; the Worker refuses a revoked token or family on every
+  authorization decision, and revocation rows are pruned by token expiry.
+- Individual, family, and client-wide revocation work end to end; refresh reuse kills the
+  family at the Worker so access tokens already minted stop authorizing immediately.
+- Delegated issuance requires a one-shot grant created after owner consent + PKCE; no grant,
+  a fabricated grant, a cross-client grant or a spent grant are all refused.
+- Login throttling no longer keys on the client address (uvicorn trusts X-Forwarded-For from
+  loopback); production refuses insecure session cookies.
+- Evidence: 16/16 gateway tests (14 on real workerd + D1), 15/15 auth tests, 104 backend
+  tests OK.
+
 **Next unfinished task (exact):** unified Worker-backed credential management — one screen
 that reads/writes the authoritative Worker (`/v1/clients`, `/enable`, `/platforms`, `/revoke`)
 when `authorization.mode == authoritative`, and clearly labels local development credentials

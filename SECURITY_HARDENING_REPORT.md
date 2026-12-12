@@ -95,6 +95,43 @@ revocation is at the client level in the Worker, which is immediate and applies 
 token that client holds. `/api/ai/oauth/revoke` in authoritative mode therefore reports
 `revoked: 0` and the owner revokes the client instead. Documented, not hidden.
 
+## 2b. OAuth revocation and delegated issuance (done)
+
+Tokens now carry a token id (`jti`) and a family id (`fam`): `clientId.exp.jti.fam.sig`.
+
+| Requirement | State | Evidence |
+|---|---|---|
+| Individual access-token revocation | done | `/api/ai/oauth/revoke` → Worker; next call `token_revoked` |
+| Refresh-token revocation (family) | done | `token_type_hint=refresh_token` revokes the family |
+| Token-family revocation after reuse | done | reuse → family revoked at the Worker, live access tokens die (`token_family_revoked`) |
+| Client-wide revocation / deactivation | done | existing `/v1/clients/{id}/revoke|enable`, checked on every decision |
+| Worker rejects revoked tokens on every protected request | done | `tokenDead()` lookup in `/v1/authorize` before any decision |
+| Bounded revocation storage | done | rows carry the token's expiry and are deleted when expired |
+| Non-disclosing revoke responses | done | unknown/already-revoked → 200 `{revoked:false}`, never an oracle |
+| No false success when the gateway is down | done | bridge returns 503 instead of `revoked:true` |
+| Issuance bound to an authorization transaction | done | one-shot grant created at consent; issue requires it |
+| Service credential alone cannot mint | done | no grant → `grant_required`; fabricated → `unknown_grant`; cross-client → 403; spent → `grant_already_used` |
+| Scope escalation from the backend | done | grant scopes ⊆ owner row; requested ⊆ grant |
+| Refresh rotation still works | done | spent family + hard mint budget (500), no time-based 429 |
+
+Trust boundaries, stated exactly: the service credential can *ask* for a decision and can
+redeem a grant that the bridge created after owner consent + PKCE verification. It cannot
+create a grant without an owner-driven authorization, cannot widen scopes, cannot sign a
+token, cannot revive a revoked family, and cannot reach owner administration. A compromised
+bridge can therefore issue tokens only for clients the owner enabled, inside the family that
+the bridge itself created for a real consent step, and every one of them can be revoked at
+the Worker.
+
+## 2c. Authentication hardening found while testing
+
+* Login throttling was keyed on the client address, and uvicorn's proxy-header middleware
+  trusts `X-Forwarded-For` from loopback, so a caller could rotate buckets. Buckets are now
+  the account only, with a global failure ceiling; the address is recorded for audit only and
+  is never used for a security decision.
+* A production process refuses to start without `RFQ_COOKIE_SECURE=1` (session cookies must
+  be Secure). TLS may terminate at a proxy the app cannot detect; nothing here reads
+  forwarded headers to guess it.
+
 ## 3. P0-3 — Outbound/SSRF policy (done)
 
 `ai_bridge/netguard.py`; 16 tests; residual risk documented separately. Unchanged by the
@@ -127,10 +164,10 @@ Evidence: `test_authn.py` 13/13 over a real bridge, plus a source-scan test that
 ## 5. Test evidence (this working tree)
 
 ```
-python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # 99 OK
+python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # 104 OK
   ai_bridge/test_authz.py            17   platform authorization + modes + migration
-  ai_bridge/test_owner_gateway.py    13   11 against real workerd+D1 (authz + OAuth), 2 binding
-  ai_bridge/test_authn.py            13   accounts, sessions, CSRF, lockout, admin routes
+  ai_bridge/test_owner_gateway.py    16   14 against real workerd+D1 (authz + OAuth + revocation), 2 binding
+  ai_bridge/test_authn.py            15   accounts, sessions, CSRF, lockout, forwarded headers, admin routes
   ai_bridge/test_netguard.py         16   outbound policy
   pre-existing                       40
 ./node_modules/.bin/vitest run --config vitest.rfq.config.ts     # 78 passed
