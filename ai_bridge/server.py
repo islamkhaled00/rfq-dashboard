@@ -1235,6 +1235,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                      'paths': {route: {'summary': route} for route in ['/api/ai/status', '/api/ai/central/requests', '/api/ai/central/draft', '/api/ai/central/review', '/api/ai/central/dispatch', '/api/ai/clients', '/api/ai/controls', '/api/ai/audit']},
                                      'x-mcp-tools': TOOLS, 'x-scopes': list(SCOPES),
                                      'x-platform-targets': sorted(PLATFORMS),
+                                     # Where the owner administers authoritative credentials.
+                                     # The Owner Master is entered there, never in this UI.
+                                     'x-owner-console-url': owner_gateway.url if owner_gateway.authoritative else '',
                                      'x-platform-modes': list(PLATFORM_MODES)})
             if path == '/api/ai/config':
                 if request.method == 'POST':

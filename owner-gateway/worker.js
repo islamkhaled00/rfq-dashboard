@@ -3,7 +3,11 @@
  * Control plane only: credentials, scopes, activation, kill switch, audit.
  * Commercial records stay on the engineer's server; this Worker stores no RFQ data.
  */
+import { consoleHtml, consoleHeaders } from './owner-console.js'
+
 const enc = new TextEncoder()
+const ADMIN_TTL_MS = 15 * 60 * 1000
+const ADMIN_COOKIE = 'rfq_owner_admin'
 
 export function b64url(bytes) {
   let s = ''
@@ -208,6 +212,94 @@ async function authorize(env, body) {
   })
 }
 
+function cookieOf(request, name) {
+  const raw = request.headers.get('cookie') || ''
+  for (const part of raw.split(';')) {
+    const index = part.indexOf('=')
+    if (index < 0) continue
+    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim()
+  }
+  return ''
+}
+
+function sameSecret(a, b) {
+  if (!a || !b || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+/** Cookie-bound admin session for the independent owner console. */
+async function adminSession(env, request) {
+  const token = cookieOf(request, ADMIN_COOKIE)
+  if (!token) return null
+  const row = await env.DB.prepare(
+    'SELECT expires_at, revoked FROM admin_sessions WHERE token_hash=?').bind(await sha256(token)).first()
+  if (!row || row.revoked || Number(row.expires_at) < Date.now()) return null
+  return { token, csrf: await hmac(env.SIGNING_KEY, 'csrf:' + token), expires_at: Number(row.expires_at) }
+}
+
+/** Owner authority: Owner Master bearer, or an independently authenticated admin session. */
+async function adminAuth(env, request) {
+  if (owner(env, request)) return { ok: true, via: 'master' }
+  const session = await adminSession(env, request)
+  if (!session) return { ok: false, status: 401, error: 'owner_authentication_required' }
+  if (request.method !== 'GET' && !sameSecret(session.csrf, request.headers.get('x-csrf') || '')) {
+    return { ok: false, status: 403, error: 'csrf_required' }
+  }
+  return { ok: true, via: 'session', session }
+}
+
+async function loginThrottle(env, request, failed) {
+  const key = 'owner:' + (request.headers.get('cf-connecting-ip') || 'local')
+  const now = Date.now()
+  if (!failed) {
+    await env.DB.prepare('DELETE FROM owner_login WHERE key=?').bind(key).run()
+    return { key, locked: 0 }
+  }
+  const row = await env.DB.prepare('SELECT failed, first_at FROM owner_login WHERE key=?').bind(key).first()
+  const windowStart = row && now - Number(row.first_at) < ADMIN_TTL_MS ? Number(row.first_at) : now
+  const count = (row && windowStart === Number(row.first_at) ? Number(row.failed) : 0) + 1
+  const locked = count >= 5 ? now + ADMIN_TTL_MS : 0
+  await env.DB.prepare('INSERT INTO owner_login (key,failed,first_at,locked_until) VALUES (?,?,?,?) ' +
+    'ON CONFLICT(key) DO UPDATE SET failed=excluded.failed, first_at=excluded.first_at, locked_until=excluded.locked_until')
+    .bind(key, count, windowStart, locked).run()
+  return { key, locked }
+}
+
+async function ownerLogin(env, request) {
+  const body = await bodyOf(request)
+  const presented = String(body.token || '')
+  const key = 'owner:' + (request.headers.get('cf-connecting-ip') || 'local')
+  const now = Date.now()
+  const row = await env.DB.prepare('SELECT locked_until FROM owner_login WHERE key=?').bind(key).first()
+  if (row && Number(row.locked_until) > now) {
+    return json({ error: 'locked', retry_in: Math.ceil((Number(row.locked_until) - now) / 1000) }, 429)
+  }
+  if (!env.OWNER_TOKEN || !sameSecret(presented, env.OWNER_TOKEN)) {
+    await loginThrottle(env, request, true)
+    await audit(env, 'owner', 'owner.login', '', false, 'invalid credential')
+    return json({ error: 'invalid_credential' }, 401)
+  }
+  await loginThrottle(env, request, false)
+  const raw = b64url(crypto.getRandomValues(new Uint8Array(32)))
+  const csrf = await hmac(env.SIGNING_KEY, 'csrf:' + raw)
+  const expires = now + ADMIN_TTL_MS
+  await env.DB.prepare('INSERT INTO admin_sessions (token_hash,csrf_hash,ip,created_at,expires_at,revoked) ' +
+    'VALUES (?,?,?,?,?,0)')
+    .bind(await sha256(raw), await sha256(csrf), key, now, expires).run()
+  await env.DB.prepare('DELETE FROM admin_sessions WHERE expires_at < ?').bind(now).run()
+  await audit(env, 'owner', 'owner.login', '', true, 'admin session issued')
+  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : ''
+  return new Response(JSON.stringify({ authenticated: true, csrf, expires_at: Math.floor(expires / 1000) }), {
+    status: 200,
+    headers: {
+      'content-type': 'application/json', 'cache-control': 'no-store',
+      'set-cookie': ADMIN_COOKIE + '=' + raw + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=900' + secure,
+    },
+  })
+}
+
 async function issue(env, payload) {
   const { name, kind = 'chatgpt', scopes = [], platforms = [], expires_in_hours = null, rate_limit = 120,
     platform_mode = null } = payload
@@ -371,8 +463,32 @@ export default {
     const path = url.pathname
     const method = request.method
     try {
-      if (env.OWNER_TOKEN && (await setting(env, 'kill_switch')) === '1' && !path.startsWith('/v1/owner') && !path.startsWith('/v1/recover') && !path.startsWith('/v1/recovery') && path !== '/health') {
+      if (env.OWNER_TOKEN && (await setting(env, 'kill_switch')) === '1' && path !== '/owner' && !path.startsWith('/v1/owner') && !path.startsWith('/v1/recover') && !path.startsWith('/v1/recovery') && path !== '/health') {
         return json({ error: 'kill_switch_active' }, 503)
+      }
+      if (path === '/owner' && method === 'GET') {
+        const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)))
+        const https = new URL(request.url).protocol === 'https:'
+        return new Response(consoleHtml(nonce), { status: 200, headers: consoleHeaders(nonce, https) })
+      }
+      if (path === '/v1/owner/login' && method === 'POST') return ownerLogin(env, request)
+      if (path === '/v1/owner/session' && method === 'GET') {
+        const session = await adminSession(env, request)
+        if (!session) return json({ authenticated: false }, 200)
+        return json({ authenticated: true, csrf: session.csrf,
+          expires_at: Math.floor(session.expires_at / 1000) })
+      }
+      if (path === '/v1/owner/logout' && method === 'POST') {
+        const token = cookieOf(request, ADMIN_COOKIE)
+        if (token) {
+          await env.DB.prepare('UPDATE admin_sessions SET revoked=1 WHERE token_hash=?')
+            .bind(await sha256(token)).run()
+        }
+        return new Response(JSON.stringify({ signed_out: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store',
+            'set-cookie': ADMIN_COOKIE + '=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' },
+        })
       }
       if (path === '/health') {
         return json({ ok: true, service: 'rfq-owner-gateway', controls: await controlRow(env) })
@@ -412,7 +528,10 @@ export default {
         }
         return authorize(env, await bodyOf(request))
       }
-      if (!owner(env, request) && path !== '/v1/recover') return json({ error: 'owner_authentication_required' }, 401)
+      if (path !== '/v1/recover') {
+        const auth = await adminAuth(env, request)
+        if (!auth.ok) return json({ error: auth.error }, auth.status)
+      }
 
       if (path === '/v1/controls' && method === 'GET') return json({ controls: await controlRow(env) })
       if (path === '/v1/controls' && method === 'POST') {
@@ -460,6 +579,14 @@ export default {
         await audit(env, 'owner', 'client.platforms', '', true,
           `${id} before=${modeOf(row)}:${row.platforms} after=${platform_mode}:${JSON.stringify(grants)}`)
         return json({ id, platform_mode, platforms: grants })
+      }
+      if (path.startsWith('/v1/clients/') && path.endsWith('/rotate') && method === 'POST') {
+        const id = path.split('/')[3]
+        const row = await env.DB.prepare('SELECT id FROM clients WHERE id=? AND revoked=0').bind(id).first()
+        if (!row) return json({ error: 'not_found' }, 404)
+        const token = await signToken(env.SIGNING_KEY, id, Number(env.TOKEN_TTL_SECONDS || 3600))
+        await audit(env, 'owner', 'client.rotate', '', true, id)
+        return json({ id, token, token_type: 'Bearer' })
       }
       if (path === '/v1/audit' && method === 'GET') {
         const rows = await env.DB.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT 200').all()

@@ -362,6 +362,85 @@ class WorkerIntegrationTests(unittest.TestCase):
         self.assertTrue(denied.is_error)
         self.assertIn('gateway_unavailable', text(denied))
 
+    # ---------- independent owner console (served by the Worker origin) ----------
+    def test_20_owner_console_page_is_hardened(self):
+        import httpx2
+        with httpx2.Client(base_url=self.worker_base) as client:
+            page = client.get('/owner')
+        self.assertEqual(page.status_code, 200, page.text[:200])
+        csp = page.headers.get('content-security-policy', '')
+        self.assertIn("default-src 'none'", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("script-src 'nonce-", csp)
+        self.assertEqual(page.headers.get('x-frame-options'), 'DENY')
+        self.assertEqual(page.headers.get('cache-control'), 'no-store')
+        self.assertIn('Independent owner sign-in', page.text)
+        # No third-party scripts, no external form target, no secret in the markup.
+        self.assertNotIn('src="http', page.text)
+        self.assertNotIn(self.owner_token, page.text)
+        import re as _re
+        self.assertTrue(_re.search(r'<script nonce="[A-Za-z0-9_-]+">', page.text))
+
+    def test_21_owner_login_session_csrf_and_logout(self):
+        import httpx2
+        with httpx2.Client(base_url=self.worker_base, follow_redirects=False) as client:
+            # No credential: nothing to see.
+            self.assertEqual(client.get('/v1/clients').status_code, 401)
+            self.assertFalse(client.get('/v1/owner/session').json()['authenticated'])
+            # A bridge-owner cookie means nothing here: the Worker has its own origin.
+            client.cookies.set('rfq_owner', 'whatever')
+            self.assertEqual(client.get('/v1/clients').status_code, 401)
+            self.assertFalse(client.get('/v1/owner/session').json()['authenticated'])
+            client.cookies.clear()
+            # Wrong Owner Master is refused.
+            self.assertEqual(client.post('/v1/owner/login', json={'token': 'own_wrong'}).status_code, 401)
+            signed = client.post('/v1/owner/login', json={'token': self.owner_token})
+            self.assertEqual(signed.status_code, 200, signed.text)
+            cookie = signed.headers.get('set-cookie', '').lower()
+            self.assertIn('rfq_owner_admin=', cookie)
+            self.assertIn('httponly', cookie)
+            self.assertIn('samesite=strict', cookie)
+            self.assertIn('path=/', cookie)
+            csrf = signed.json()['csrf']
+            self.assertTrue(csrf)
+            # The session works for reads and is bound to the cookie, not to a bearer.
+            session = client.get('/v1/owner/session').json()
+            self.assertTrue(session['authenticated'])
+            self.assertLessEqual(session['expires_at'] - int(time.time()), 15 * 60 + 5)
+            self.assertEqual(client.get('/v1/clients').status_code, 200)
+            # A mutation without the CSRF token is refused; with it, accepted.
+            no_csrf = client.post('/v1/controls', json={'key': 'kill_switch', 'value': False})
+            self.assertEqual(no_csrf.status_code, 403, no_csrf.text)
+            self.assertEqual(no_csrf.json()['error'], 'csrf_required')
+            with_csrf = client.post('/v1/controls', json={'key': 'kill_switch', 'value': False},
+                                    headers={'x-csrf': csrf})
+            self.assertEqual(with_csrf.status_code, 200, with_csrf.text)
+            # Signing out revokes the session immediately.
+            self.assertEqual(client.post('/v1/owner/logout', headers={'x-csrf': csrf}).status_code, 200)
+            self.assertEqual(client.get('/v1/owner/session').json()['authenticated'], False)
+
+    def test_22_owner_login_is_rate_limited(self):
+        import httpx2
+        headers = {'cf-connecting-ip': '203.0.113.77'}
+        with httpx2.Client(base_url=self.worker_base) as client:
+            for _ in range(5):
+                self.assertEqual(client.post('/v1/owner/login', json={'token': 'own_nope'},
+                                             headers=headers).status_code, 401)
+            locked = client.post('/v1/owner/login', json={'token': self.owner_token}, headers=headers)
+            self.assertEqual(locked.status_code, 429, locked.text)
+            self.assertIn('retry_in', locked.json())
+
+    def test_23_admin_session_cookie_is_required_and_not_transferable(self):
+        import httpx2
+        with httpx2.Client(base_url=self.worker_base) as client:
+            # A forged cookie is rejected.
+            client.cookies.set('rfq_owner_admin', 'forged-session-token')
+            self.assertEqual(client.get('/v1/clients').status_code, 401)
+            # A real session token would work, but it lives only in that HttpOnly cookie:
+            # the service credential cannot mint admin sessions.
+            service = client.post('/v1/owner/login', json={'token': self.verify_secret})
+            self.assertEqual(service.status_code, 401)
+
     # ---------- token-level revocation and delegated issuance ----------
     def oauth_tokens(self, scopes='mcp.access rfq.read', grant_platforms=('made-eg',)):
         registered = self.oauth_register(scopes=scopes)

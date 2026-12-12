@@ -132,6 +132,48 @@ the Worker.
   be Secure). TLS may terminate at a proxy the app cannot detect; nothing here reads
   forwarded headers to guess it.
 
+## 2d. Independent owner console (done)
+
+The Owner Master credential is now entered **only** on the Worker's own origin, in a page the
+Worker serves. The engineer-hosted application cannot read the field, the response or the
+session cookie.
+
+| Requirement | State | Evidence |
+|---|---|---|
+| Owner authentication on the independent origin | done | `GET /owner`; `POST /v1/owner/login` |
+| Short-lived admin session (15 min) | done | `admin_sessions.expires_at`, cookie `Max-Age=900` |
+| Session revocation / logout | done | `POST /v1/owner/logout` revokes the row; test asserts 401 after |
+| CSRF protection | done | token derived from the session (`hmac(SIGNING_KEY,'csrf:'+token)`), required on every mutation as `x-csrf`; missing → 403 `csrf_required` |
+| Strict origin / framing / CSP | done | `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `default-src 'none'` with per-response nonce, `referrer-policy: no-referrer`, `cache-control: no-store`, HSTS on https |
+| No third-party scripts | done | test asserts no `src="http`, nonce-scoped inline script only |
+| Rate limiting | done | 5 failures per `CF-Connecting-IP` → 15 min lock (429 `retry_in`) |
+| No credential logging | done | audit records the outcome and the fact of a session, never the credential or the cookie |
+| No Owner Master on the bridge / in the frontend | done | bridge has no route that accepts it; the RFQ screen links to the console instead of collecting it |
+| Works when the engineer backend is down | done | the console only talks to the Worker; no bridge request |
+| Sensitive operations (all-platform grants, controls, recovery, rotation) | done | performed in the console, each audited |
+| Secrets disclosed only at issuance | done | list responses carry no token; `rotate`/`create` return the new secret once, in the console |
+
+Trust boundaries stated plainly: the console is only as trustworthy as the Worker origin. It
+cannot protect the owner from someone who controls the Cloudflare account or DNS for that
+origin, and it cannot protect the engineer-hosted data from the hosting administrator. It does
+prevent the *engineer-hosted frontend* from ever seeing the Owner Master, which is the
+previous design's fatal flaw. `CF-Connecting-IP` is trusted because Cloudflare sets it and
+strips client-supplied values; if this Worker were ever served off Cloudflare, that assumption
+must be re-checked before relying on the login lock.
+
+## 2e. Unified RFQ Desk credential screen
+
+One screen, two explicit modes (no second administrative screen):
+
+* **authoritative** - shows the authoritative-source panel and a link to the owner console at
+  the configured gateway origin. It deliberately does **not** render local SQLite clients as
+  usable credentials, and it offers no local create/rotate path in this mode.
+* **local_development** - the existing screen, now behind a persistent
+  `LOCAL DEVELOPMENT — NOT PRODUCTION CREDENTIALS` banner, with the full local table.
+
+There is no silent fallback: the mode comes from `/api/ai/status.authorization.mode`, and a
+local owner session means nothing to the Worker (asserted in the runtime suite).
+
 ## 3. P0-3 — Outbound/SSRF policy (done)
 
 `ai_bridge/netguard.py`; 16 tests; residual risk documented separately. Unchanged by the
@@ -164,9 +206,9 @@ Evidence: `test_authn.py` 13/13 over a real bridge, plus a source-scan test that
 ## 5. Test evidence (this working tree)
 
 ```
-python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # 104 OK
+python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # 108 OK
   ai_bridge/test_authz.py            17   platform authorization + modes + migration
-  ai_bridge/test_owner_gateway.py    16   14 against real workerd+D1 (authz + OAuth + revocation), 2 binding
+  ai_bridge/test_owner_gateway.py    20   18 against real workerd+D1 (authz, OAuth, revocation, owner console), 2 binding
   ai_bridge/test_authn.py            15   accounts, sessions, CSRF, lockout, forwarded headers, admin routes
   ai_bridge/test_netguard.py         16   outbound policy
   pre-existing                       40

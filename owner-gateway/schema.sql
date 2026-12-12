@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, client TEXT, action TEXT NOT NULL,
   scope TEXT, ok INTEGER NOT NULL, detail TEXT
 );
+-- Short-lived sessions for the independent owner console. Only a hash and a derived CSRF
+-- token are stored; the cookie itself is HttpOnly and expires after 15 minutes.
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash TEXT PRIMARY KEY, csrf_hash TEXT NOT NULL, ip TEXT,
+  created_at REAL NOT NULL, expires_at REAL NOT NULL, revoked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS owner_login (
+  key TEXT PRIMARY KEY, failed INTEGER NOT NULL DEFAULT 0,
+  first_at REAL NOT NULL, locked_until REAL NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS recovery (
   hash TEXT PRIMARY KEY, expires_at REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0
 );

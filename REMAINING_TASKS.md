@@ -104,7 +104,27 @@ instead of implying the local list is effective.
 - Evidence: 16/16 gateway tests (14 on real workerd + D1), 15/15 auth tests, 104 backend
   tests OK.
 
-**Next unfinished task (exact):** unified Worker-backed credential management — one screen
+## BETA.2 CHECKPOINT — independent owner console + unified screen
+
+- The Owner Master is now entered only on the Worker origin (`GET /owner`), in a page the
+  Worker serves: CSP with a per-response nonce, `frame-ancestors 'none'`, `X-Frame-Options:
+  DENY`, no third-party scripts, HttpOnly+SameSite=Strict admin cookie, 15-minute expiry,
+  derived CSRF on every mutation, login lock after five failures, and single-use recovery.
+- The console covers clients (list/create/rotate/enable/disable/revoke), scopes, platform
+  mode + targets, controls (kill switch), recovery, and audit. Secrets are shown once at
+  issuance and never in a listing.
+- The RFQ Desk API-key screen has one implementation and two explicit modes: authoritative
+  shows the console link and refuses to present local rows as usable credentials; local mode
+  keeps the full screen behind a `LOCAL DEVELOPMENT — NOT PRODUCTION CREDENTIALS` banner.
+- A bridge owner session cookie means nothing to the Worker (asserted), and the service
+  credential cannot mint an admin session (asserted).
+- Evidence: `test_owner_gateway.py` 20/20 (18 on real workerd + D1), full backend suite
+  108 OK, vitest 78/78, tsc clean, all seven admin Playwright checks **62/62**.
+
+**Next unfinished task (exact):** protected-path review (§7 of the current brief): walk every
+REST, MCP and background path and prove authoritative authorization covers it, then the P1
+modules (attachments >= 25 MiB, data protection/backups, approvals, rate limits, production
+build safety). — one screen
 that reads/writes the authoritative Worker (`/v1/clients`, `/enable`, `/platforms`, `/revoke`)
 when `authorization.mode == authoritative`, and clearly labels local development credentials
 otherwise (spec §2, decision: one screen, correct source per environment).

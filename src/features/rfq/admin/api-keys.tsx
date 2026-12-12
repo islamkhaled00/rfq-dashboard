@@ -77,6 +77,10 @@ export function ApiKeys({ lang }: { lang: Language }) {
   const [scopes, setScopes] = useState<string[]>([])
   const [usage, setUsage] = useState<UsageRow[]>([])
   const [targets, setTargets] = useState<string[]>([])
+  const [authority, setAuthority] = useState<{
+    mode: string
+    owner_console_url?: string
+  }>({ mode: '' })
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -99,11 +103,20 @@ export function ApiKeys({ lang }: { lang: Language }) {
   const [grantTargets, setGrantTargets] = useState<string[]>([])
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    const [clientList, usageList, openapi] = await Promise.all([
+    const [clientList, usageList, openapi, status] = await Promise.all([
       adminApi<{ items: ClientRow[]; scopes: string[] }>('/clients', undefined, signal),
       adminApi<{ items: UsageRow[] }>('/usage', undefined, signal),
-      adminApi<{ 'x-platform-targets'?: string[] }>('/openapi', undefined, signal),
+      adminApi<{ 'x-platform-targets'?: string[]; 'x-owner-console-url'?: string }>(
+        '/openapi',
+        undefined,
+        signal
+      ),
+      adminApi<{ authorization?: { mode?: string } }>('/status', undefined, signal),
     ])
+    setAuthority({
+      mode: status.authorization?.mode ?? 'local_development',
+      owner_console_url: openapi['x-owner-console-url'] as string | undefined,
+    })
     setClients(clientList.items)
     setScopes(clientList.scopes)
     setUsage(usageList.items)
@@ -274,6 +287,61 @@ export function ApiKeys({ lang }: { lang: Language }) {
     })
   }
 
+  if (authority.mode === 'authoritative') {
+    // In authoritative mode the Worker is the only source of clients and credentials. The
+    // Owner Master is entered on the independent gateway origin, never in this page, so this
+    // screen hands the owner over instead of inventing a second, local truth.
+    return (
+      <section data-testid='admin-api-keys' className='grid gap-4'>
+        <div className='grid gap-1'>
+          <h2 className='text-xl font-semibold'>{t('مفاتيح الوصول', 'API keys')}</h2>
+          <p className='text-muted-foreground text-sm'>
+            {t(
+              'المصدر المرجعي لهذا النشر هو بوابة المالك المستقلة، وليس قاعدة البيانات المحلية.',
+              'The authoritative source for this deployment is the independent owner gateway, not the local database.'
+            )}
+          </p>
+        </div>
+        <Card data-testid='keys-authoritative'>
+          <CardHeader>
+            <CardTitle className='text-base'>
+              {t('إدارة الاعتمادات في بوابة المالك', 'Manage credentials at the owner gateway')}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className='grid gap-3'>
+            <p className='text-sm'>
+              {t(
+                'إصدار المفاتيح وتدويرها وإلغاؤها وتغيير النطاقات ومنح المنصات كلها تتم عند أصل بوابة المالك، لأن بيانات المالك لا تُدخل في صفحة يقدّمها هذا التطبيق.',
+                'Issuing, rotating and revoking credentials, scopes and platform grants all happen at the owner gateway origin — the Owner Master credential is never entered on a page this application serves.'
+              )}
+            </p>
+            <p className='text-sm'>
+              {t(
+                'الاعتمادات المحفوظة محليًا لا تُقبل في هذا الوضع ولا تُعرض كمفاتيح صالحة.',
+                'Locally stored credentials are not accepted in this mode and are not shown as usable keys.'
+              )}
+            </p>
+            {authority.owner_console_url ? (
+              <a
+                href={`${authority.owner_console_url}/owner`}
+                target='_blank'
+                rel='noreferrer noopener'
+                className='text-primary text-sm font-medium underline underline-offset-4'
+                data-testid='keys-owner-console'
+              >
+                {t('فتح بوابة المالك', 'Open the owner gateway')}
+              </a>
+            ) : (
+              <span className='text-muted-foreground text-xs'>
+                {t('لم يُضبط عنوان البوابة في هذا التشغيل.', 'The gateway URL is not configured in this run.')}
+              </span>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+    )
+  }
+
   return (
     <section data-testid='admin-api-keys' className='grid gap-4'>
       <div className='flex flex-wrap items-start justify-between gap-3'>
@@ -304,6 +372,19 @@ export function ApiKeys({ lang }: { lang: Language }) {
         </Button>
       </div>
 
+      <div
+        role='status'
+        data-testid='keys-local-banner'
+        className='rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm'
+      >
+        <strong>LOCAL DEVELOPMENT — NOT PRODUCTION CREDENTIALS</strong>
+        <span className='block text-xs opacity-80'>
+          {t(
+            'هذه الاعتمادات محلية للتطوير فقط، ولا يقبلها الـWorker المرجعي.',
+            'These credentials are local development only and are not accepted by the authoritative Worker.'
+          )}
+        </span>
+      </div>
       {error && (
         <div
           role='alert'
