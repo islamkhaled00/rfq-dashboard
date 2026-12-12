@@ -118,3 +118,20 @@ beta.1 archive: `RFQ-Desk-v19-beta.1-neumorphic.zip`, built from the tagged comm
 secret markers). The size and SHA-256 are published next to the asset in
 `SHA256SUMS-release.txt`, because a hash written inside the archive would change the
 archive it describes.
+
+## 7. beta.1.1 run (premium refinement)
+
+`tools/run-acceptance.sh` on the beta.1.1 tree → **8/8 steps passed** (backend unittest,
+frontend vitest 78/78, `tsc -b`, production build, engineer package, connector contract 8/8,
+workerd + local D1 5/5, seven admin screens 60/60).
+
+Browser evidence for this phase (real sessions, production or dev bundle):
+`tools/check-table-controls.mjs` 8/8, `tools/check-row-actions.mjs` 11/11 (row menu),
+`tools/check-register-filters.mjs` 72/72, `tools/check-register-collections.mjs` 12/12,
+`tools/check-mobile-beta11.mjs` 5/5, `tools/capture-beta11.mjs` 185 captures / 0 findings,
+`tools/a11y-check.mjs` 0 axe violations on 13 pages, `tools/a11y-beta11.mjs` 0 on 12
+mobile/dark surfaces.
+
+55 MCP tools remain registered (live `/api/ai/openapi` with an owner session). No business
+logic, permission or export behaviour was changed; row actions and admin toggles still call the
+same authorized endpoints.

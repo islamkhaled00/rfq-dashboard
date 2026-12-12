@@ -179,7 +179,11 @@ export function ControlCenter({ lang }: { lang: Language }) {
                     <div
                       key={key}
                       data-testid={`control-row-${key}`}
-                      className='flex items-center justify-between gap-3 rounded-md px-1 py-2'
+                      className={`flex items-center justify-between gap-3 rounded-md px-2 py-2 ${
+                        key === 'kill_switch' || key === 'enable_gateway'
+                          ? 'rfq-control-critical'
+                          : ''
+                      }`}
                     >
                       <div className='grid gap-0.5'>
                         <span className='text-sm font-medium'>{label}</span>
@@ -190,7 +194,9 @@ export function ControlCenter({ lang }: { lang: Language }) {
                       <div className='flex items-center gap-2'>
                         <span
                           data-testid={`control-state-${key}`}
-                          className='text-muted-foreground w-14 text-end text-xs'
+                          className={`w-14 text-end text-xs rfq-control-state ${
+                            value ? 'is-on' : 'is-off'
+                          }`}
                         >
                           {pending === key
                             ? t('يحفظ…', 'saving…')

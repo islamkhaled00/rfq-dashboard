@@ -367,17 +367,39 @@ export function ApiKeys({ lang }: { lang: Language }) {
             <fieldset className='grid gap-1.5'>
               <legend className='text-sm font-medium'>{t('النطاقات', 'Scopes')}</legend>
               <div className='grid max-h-44 gap-1 overflow-y-auto rounded-md border p-2 sm:grid-cols-2'>
-                {scopes.map((scope) => (
-                  <label key={scope} className='flex items-center gap-2 text-xs' dir='ltr'>
-                    <Checkbox
-                      data-testid={`keys-scope-${scope}`}
-                      checked={picked.includes(scope)}
-                      onCheckedChange={(checked) =>
-                        setPicked((current) => toggle(current, scope, checked === true))
-                      }
-                    />
-                    <span>{scope}</span>
-                  </label>
+                {Object.entries(
+                  scopes.reduce<Record<string, string[]>>((groups, scope) => {
+                    const prefix = scope.split(/[._:]/)[0] || 'other'
+                    ;(groups[prefix] ??= []).push(scope)
+                    return groups
+                  }, {})
+                ).map(([prefix, group]) => (
+                  <div key={prefix} className='grid gap-1'>
+                    <p
+                      className='text-muted-foreground text-[11px] font-semibold tracking-wide uppercase'
+                      dir='ltr'
+                    >
+                      {prefix}
+                    </p>
+                    {group.map((scope) => (
+                      <label
+                        key={scope}
+                        className='flex items-center gap-2 text-xs'
+                        dir='ltr'
+                      >
+                        <Checkbox
+                          data-testid={`keys-scope-${scope}`}
+                          checked={picked.includes(scope)}
+                          onCheckedChange={(checked) =>
+                            setPicked((current) =>
+                              toggle(current, scope, checked === true)
+                            )
+                          }
+                        />
+                        <span>{scope}</span>
+                      </label>
+                    ))}
+                  </div>
                 ))}
                 {!scopes.length && (
                   <span className='text-muted-foreground text-xs'>

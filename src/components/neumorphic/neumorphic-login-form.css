@@ -131,6 +131,14 @@ the 1s rotateY flip, preserve-3d, backface-visibility and the focus/hover scale 
     inset 2px 2px 10px rgba(0, 0, 0, 1), inset -1px -1px 5px rgba(255, 255, 255, 0.6);
 }
 
+/* the shadcn input suppresses the outline and relies on a box-shadow ring, which is too faint
+   on the dark panel; give keyboard users an explicit ring */
+.nm-login input[name='email']:focus-visible,
+.nm-login input[name='password']:focus-visible {
+  outline: 2px solid #ffb4a8;
+  outline-offset: 3px;
+}
+
 /* validation messages sit on the dark panel, where the light theme's destructive ink is unreadable */
 .nm-login [data-slot='form-message'],
 .nm-login .text-destructive {

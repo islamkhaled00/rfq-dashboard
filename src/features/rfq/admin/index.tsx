@@ -143,7 +143,7 @@ export function AdminConsole({ lang }: { lang: Language }) {
   return (
     <section data-testid='admin-console' className='grid min-w-0 gap-4'>
       <div className='flex min-w-0 flex-wrap items-center justify-between gap-3'>
-        <div className='flex flex-wrap items-center gap-1'>
+        <div className='rfq-admin-tabs flex min-w-0 flex-wrap items-center gap-1'>
           {SCREENS.map((item) => (
             <Button
               key={item.id}

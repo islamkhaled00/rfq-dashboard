@@ -8,10 +8,15 @@ export async function rowAction(page, id, name) {
 
 export async function openRowMenu(page, id) {
   const trigger = page.getByTestId(`row-menu-${id}`)
-  // clicking an already-open trigger would close the menu and hide the item mid-action
+  const menu = page.getByRole('menu')
   if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
     await trigger.click()
   }
-  // Radix mounts the content in a portal; wait for it before clicking an item
-  await page.getByRole('menu').waitFor({ state: 'visible' })
+  try {
+    await menu.waitFor({ state: 'visible', timeout: 2500 })
+  } catch {
+    // a re-render can close the menu right after the click; retry once from scratch
+    await trigger.click()
+    await menu.waitFor({ state: 'visible', timeout: 5000 })
+  }
 }

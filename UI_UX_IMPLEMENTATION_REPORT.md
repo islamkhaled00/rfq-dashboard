@@ -152,3 +152,94 @@ every overflow/clipping finding.
 | §10 backend/vitest/tsc/build/Playwright/connector/workerd gate | **done** | `run-acceptance.sh` 8/8 |
 | §11 documentation set | **done** | this report, ACCESSIBILITY_REPORT, DESIGN_SYSTEM, IMPLEMENTATION_STATUS, REMAINING_TASKS, FUNCTIONAL_ACCEPTANCE_REPORT |
 | §11 visual regression baselines | **partial** | 170 beta.1 captures + alpha.3 `qa/redesign/`; measurements and clipping checks in `VISUAL_REGRESSION_REPORT.md`, no pixel diff |
+
+## 7. beta.1.1 — premium refinement (owner review of the beta.1 evidence)
+
+Beta.1.1 refines the existing system; it does not rebuild it. Branch `v19`, release commit is
+recorded on the tag `v19.0.0-beta.1.1`.
+
+### 7.1 Surface hierarchy and shadows (brief §2)
+
+| Tier | Light | Dark | Use |
+|---|---|---|---|
+| page | `#d7d7d7` | `#23282a` | body |
+| raised card | `#e4e4e4` | `#2f3533` | cards, panels, header |
+| well | `#cfcfcf` | `#1b201f` | table headers, hover bands, recessed blocks |
+
+Muted text moved to `#555555` (5.86:1 on a card) / `#a6afaa` (5.56:1), so the hierarchy does not
+cost readability. A shadow scale replaced one depth for everything: `--nm-raise-xs` for grouped
+blocks, `--nm-raise-sm` for standard cards, `--nm-raise` reserved for KPI cards, the sidebar
+pillar and dialogs. Table headers get an inset hairline and stronger label weight; form fields
+now carry a visible boundary (`--nm-field-line`, 3.4:1) in addition to the inset.
+
+### 7.2 Branding (brief §3)
+
+Removed the template identity from the product shell: “Shadcn Admin / Vite + ShadcnUI /
+satnaing / Acme” and the demo navigation (Tasks, Apps, Chats, Users, Auth and Errors galleries,
+Help Center, billing, team switching). The sidebar is now RFQ Desk → Overview + RFQ requests +
+Settings. Profile shows the signed-in email (or “جلسة محلية”). Document title/description and
+`package.json` version are RFQ Desk. The MIT attribution to shadcn-admin remains in NOTICE and
+the licence copy, as required.
+
+### 7.3 Login (brief §4)
+
+Card 448px desktop / 326px mobile; the Uiverse input recipe now actually reaches the shadcn
+inputs (`data-slot` is `form-control`, so the old `.nm-input` rules matched nothing): 45px tall,
+dark inset, 280px, visible keyboard ring (`#ffb4a8`, 2px/3px). Submit is full width, 44px. The
+GitHub/Facebook buttons were removed — they were never configured. The recovery face states
+that activation is owner-issued and no longer links to public registration. Validation text has
+a readable colour on the dark panel. Flip, `inert` hidden face, reduced motion and MIT credit
+are unchanged.
+
+### 7.4 Dashboard (brief §5)
+
+The template's fabricated revenue/subscription cards, tabs and demo charts are gone. The landing
+reads the same synthetic local RFQ records as the workspace, labels them as synthetic, shows
+four real counts through `NeumorphicKpiCard`, lists the five latest requests with real statuses
+and links into `/rfq`. No owner-only telemetry is fetched or shown.
+
+### 7.5 Table (brief §6)
+
+- Secondary row actions moved into one accessible menu (preview stays visible): fewer
+  competing buttons per row, same test ids on the menu items, same authorized calls.
+- Email column is always present: populated from `/api/ai/emails` when an owner session exists,
+  otherwise it says “غير متاح / Unavailable” with an explanation — never a fabricated status.
+- Archive view restored to navigation (it had become unreachable).
+- Cell padding tightened; ten columns still fit 1116/1116 at 1440, 0 overflow at 390.
+- Sorting, filters, column visibility, pagination, bulk selection and counts are unchanged.
+
+### 7.6 Owner screens and mobile (brief §7–§8)
+
+- Control centre: `kill_switch` and gateway rows are marked as critical (destructive inset
+  outline, bold label); on/off states are colour-coded text, not just a switch.
+- API keys: scopes grouped by prefix with a heading per group.
+- Admin tab bar becomes a horizontal scroller at ≤640 (height 46px instead of four stacked
+  lines); row actions and nav items meet 40px/44px touch targets.
+- “More filters” is a real `<details>` that now opens by default and can be collapsed, so the
+  status/platform filters are never hidden without a control.
+- Language choice persists in `rfq-language`; the English sweep found **0 Arabic strings** on
+  all seven admin screens at 1440.
+
+### 7.7 Evidence (beta.1.1)
+
+| Check | Result |
+|---|---|
+| `tools/capture-beta11.mjs` (5 viewports × light/dark × AR/EN, RFQ + 7 admin + dashboard) | **185 captures, 0 findings, 0 page errors** |
+| `tools/check-mobile-beta11.mjs` | **5/5** (drawer 10 links ≥44px, filters 8→2 rows, row menu 40×40, admin tabs 360px scroller, 768 no overflow) |
+| `tools/a11y-check.mjs` | **0 axe violations on 13 pages**; 12/13 focus stops with a ≥2px ring (the last is the dev-only devtools launcher) |
+| `tools/a11y-beta11.mjs` | **0 violations on 12 mobile/dark surfaces** |
+| `tools/check-table-controls.mjs` | 8/8 |
+| `tools/check-row-actions.mjs` | 11/11 |
+| `tools/check-register-filters.mjs` / `check-register-collections.mjs` | 72/72 · 12/12 |
+| `tools/run-acceptance.sh` | **8/8 steps** |
+
+### 7.8 Honest limits
+
+- Screenshots were not all inspected by eye: the image-analysis tool timed out repeatedly in
+  this environment. Geometry, axe and interaction checks are real; a human pass over the
+  `qa/beta1/beta11/` set remains worthwhile.
+- The original Section 11 text is not in the repository; see `SECTION11_COMPLIANCE_MATRIX.md`.
+  Nothing is reconstructed from memory.
+- The reports `.rp-delivery` block never renders with this dataset, so its styles are verified as
+  loaded rules only.
+- No manual screen-reader session.

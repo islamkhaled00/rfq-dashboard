@@ -641,7 +641,22 @@ function RequestTable({
 }
 
 export function RfqDashboard() {
-  const [lang, setLang] = useState<Language>('ar')
+  // the language choice survives reloads and admin navigation; a fresh browser stays Arabic
+  const [lang, setLangState] = useState<Language>(() => {
+    try {
+      return localStorage.getItem('rfq-language') === 'en' ? 'en' : 'ar'
+    } catch {
+      return 'ar'
+    }
+  })
+  const setLang = (next: Language) => {
+    setLangState(next)
+    try {
+      localStorage.setItem('rfq-language', next)
+    } catch {
+      /* storage can be unavailable; the session keeps the state anyway */
+    }
+  }
   const { setDir } = useDirection()
   const { resolvedTheme, setTheme } = useTheme()
   useEffect(() => {
@@ -1472,7 +1487,7 @@ export function RfqDashboard() {
           ))}
         </select>
       </label>
-      <details className='rfq-advanced-filters'>
+      <details className='rfq-advanced-filters' open>
         <summary data-testid='request-advanced'>
           {t('فلاتر إضافية', 'More filters')}
         </summary>

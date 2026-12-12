@@ -74,3 +74,23 @@ accessible name, and the RFQ table exposes **9 column headers**.
   form-boundary ratios documented in `DESIGN_SYSTEM.md` §4.
 - The seven admin screens were audited at 1440×900 only; their 390px behaviour is covered by
   geometry checks in `tools/capture-admin-screens.mjs` (0px overflow) but not by axe.
+
+## 6. beta.1.1 extension — mobile and dark owner screens
+
+`tools/a11y-beta11.mjs` runs the same axe build at 390×844 (the beta.1 pass was desktop-light
+only) and on the seven owner screens in **dark** mode:
+
+| Surface | Configuration | Violations |
+|---|---|---|
+| `/sign-in` | 390 light, 390 dark | 0 |
+| `/` dashboard (new RFQ landing) | 390 light | 0 |
+| `/rfq` register | 390 Arabic light, 390 English dark | 0 |
+| seven owner screens | 390 dark each | 0 |
+
+**12 surfaces, 0 axe violations.** The surface tiers introduced in beta.1.1 were chosen against
+measured ratios: muted `#555555` on a card is 5.86:1 and on a well 4.79:1 (dark `#a6afaa` is
+5.56:1 / 6.37:1), so the new page/card/well hierarchy does not trade readability for depth.
+
+Keyboard and reduced-motion behaviour were re-checked in the beta.1.1 browser pass (13 focus
+stops with ≥2px rings on the login card, Enter flips the card, transitions removed under
+`prefers-reduced-motion`); the manual screen-reader limitation from §5 still applies.

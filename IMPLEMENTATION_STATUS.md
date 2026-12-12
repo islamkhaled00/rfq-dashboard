@@ -88,3 +88,18 @@ Evidence: `UI_UX_IMPLEMENTATION_REPORT.md`, `ACCESSIBILITY_REPORT.md`, commit ra
 `tools/run-acceptance.sh` → **8/8 steps passed** after this phase (backend unittest,
 frontend vitest 78/78, `tsc -b`, production build, engineer package, connector contract vs
 mock, workerd + local D1 runtime, seven admin screens in a real browser).
+
+## beta.1.1 — premium refinement
+
+| Requirement | Status | Files | Evidence |
+|---|---|---|---|
+| Surface hierarchy + shadow scale | IT | `src/styles/neumorphic.css`, `neumorphic-primitives.css` | 185 captures, muted 5.86:1 / 4.79:1 |
+| RFQ Desk branding, template nav removed | IT | `sidebar-data.ts`, `profile-dropdown.tsx`, `auth-layout.tsx`, `index.html` | grep + dashboard captures |
+| Login refinement, no fake socials | IT | `neumorphic-login-form.*`, sign-in page | 448/326px measured, axe 0, flip + focus ring |
+| Dashboard without fabricated figures | IT | `src/features/dashboard/index.tsx` | real local counts, 0 owner data |
+| Table menu + honest email column | IT | `index.tsx`, `request-row-actions.tsx` | 11/11 row actions, 8/8 table controls |
+| Admin critical controls + scope groups | IT | `admin/control-center.tsx`, `admin/api-keys.tsx`, `rfq.css` | 60/60 admin browser checks |
+| Mobile usability | IT | `rfq.css`, admin tabs | 5/5 mobile checks (drawer, filters, touch, tabs) |
+| Language persistence + English sweep | IT | `index.tsx` (`rfq-language`) | 0 Arabic strings on 7 admin screens |
+| Original Section 11 preservation | **PI** | `SECTION11_COMPLIANCE_MATRIX.md`, `docs/design/REFERENCES.md` | original text unavailable; explicitly identified, not reconstructed |
+| Visual baselines | IT | `qa/baseline-beta1/`, `qa/beta1/beta11/` | 170 beta.1 + 185 beta.1.1 captures |

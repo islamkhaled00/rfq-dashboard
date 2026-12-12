@@ -9,15 +9,26 @@ component source or to lift the challenge.
 
 ## 1. Surfaces
 
-Neumorphism has **one** surface colour; depth comes from two opposing shadows, never from borders.
+Neumorphism uses one neutral hue; depth comes from two opposing shadows, never from borders.
+beta.1.1 added **three lightness tiers** on that hue (the owner review asked for hierarchy, not
+one flat gray) and a shadow scale so not every card carries the same depth.
 
-| Token | Light | Dark |
-|---|---|---|
-| `--nm-bg` / `--nm-surface` | `#e1e1e1` | `#2c3230` |
-| page behind the shell | same as surface | `#3a403e` |
-| `--nm-hi` (light edge) | `rgba(255,255,255,.76)` | `rgba(185,232,204,.06)` |
-| `--nm-lo` (dark edge) | `rgba(158,158,158,.44)` | `rgba(0,0,0,.4)` |
-| `--nm-line` (hairline, decorative) | `#bdbdbd` | `#4a504d` |
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--nm-bg` | `#d7d7d7` | `#23282a` | page |
+| `--nm-surface` | `#e4e4e4` | `#2f3533` | raised cards, panels, header |
+| `--nm-bg-2` | `#cfcfcf` | `#1b201f` | wells, table header, hover band |
+| `--nm-bg-3` | `#c4c4c4` | `#171b1a` | pressed / deepest inset |
+| `--nm-ink` | `#141414` | `#f4f5f5` | body text |
+| `--nm-muted` | `#555555` (5.86:1 on a card) | `#a6afaa` (5.56:1) | secondary text |
+| `--nm-field-line` | `#808080` (3.4:1) | `rgba(255,255,255,.34)` | form boundary |
+| `--nm-line` (hairline) | `#b6b6b6` | `#454c49` | decorative rules |
+| `--nm-hi` (light edge) | `rgba(255,255,255,.76)` | `rgba(185,232,204,.06)` | shadow edge |
+| `--nm-lo` (dark edge) | `rgba(158,158,158,.44)` | `rgba(0,0,0,.4)` | shadow edge |
+
+Shadow scale: `--nm-raise-xs` (grouped/secondary blocks), `--nm-raise-sm` (standard cards, the
+default), `--nm-raise` (hero surfaces only: KPI cards, sidebar pillar, dialogs), `--nm-flat`
+(header bar, chips), `--nm-inset-sm` / `--nm-inset` (fields, wells, pressed states).
 
 Shadow recipes (verbatim shape from the reference):
 
@@ -90,6 +101,7 @@ press/raise transitions.
 | Export centre + reports (`export-center.css`, `reports-neumorphic.css`) | **done**; all four real exports intact |
 | Visual matrix (5 viewports × light/dark × real languages) | **done**; 170 captures, 0 findings in `tools/visual-matrix.mjs` |
 | Manual screen-reader pass | **open** — automated AX-tree check 15/15, no NVDA/JAWS/VoiceOver session |
+| beta.1.1 surface tiers, shadow scale, branding, login, dashboard, table menu, mobile | **done** | see `UI_UX_IMPLEMENTATION_REPORT.md` §7 |
 
 ### Known seams
 

@@ -16,6 +16,7 @@ try{
   const p=await c.newPage();p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));await p.goto(base+'/rfq');await p.getByTestId('rfq-app').waitFor();if(lang==='en')await p.getByTestId('language-toggle').click()
   const nav=async view=>{if(width<900){await p.getByTestId('mobile-menu').click();await p.getByRole('dialog').getByTestId('nav-'+view).click();await p.getByRole('dialog').waitFor({state:'hidden'})}else await p.getByTestId('nav-'+view).click()}
   await nav('requests')
+  {const adv=await p.getByTestId('request-advanced').count();if(adv&&!(await p.getByTestId('request-advanced').evaluate(el=>el.parentElement.open)))await p.getByTestId('request-advanced').click()}
   const before=await p.evaluate(key=>localStorage.getItem(key),key)
   await p.evaluate(key=>{const set=Storage.prototype.setItem;window.__BLOCK_REQUEST_STORE=true;Storage.prototype.setItem=function(k,v){if(k===key&&window.__BLOCK_REQUEST_STORE)throw new DOMException('QA quota','QuotaExceededError');return set.call(this,k,v)}},key)
   await rowAction(p, 'H104', 'archive')

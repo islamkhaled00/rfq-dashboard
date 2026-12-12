@@ -361,3 +361,16 @@ production connectors/SMTP, Cloudflare account authorization.
 - Open after this phase: manual screen-reader pass, pixel-diff baselines, unifying the
   template dashboard KPIs, an email source for the register column, and the owner's
   production integrations.
+
+## 15. beta.1.1 — premium refinement (checkpoint 6)
+
+- Tag: `v19.0.0-beta.1.1` (commit recorded on the tag), archive
+  `RFQ-Desk-v19-beta.1.1-refined.zip` built by `tools/build-beta-release.sh`.
+- Beta.1 (`v19.0.0-beta.1`) and Alpha.3 are untouched.
+- Evidence: `tools/capture-beta11.mjs` 185 captures / 0 findings; `check-mobile-beta11.mjs`
+  5/5; `a11y-beta11.mjs` 0/12; `a11y-check.mjs` 0/13; row actions 11/11; table 8/8;
+  filters 72/72; collections 12/12; `run-acceptance.sh` 8/8.
+- Open: the original Section 11 text (owner must supply; see
+  `SECTION11_COMPLIANCE_MATRIX.md`), a manual screen-reader session, a human visual pass over
+  the 185 captures, pixel-diff baselines, and the `.rp-delivery` block that the current dataset
+  never renders.

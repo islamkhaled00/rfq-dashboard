@@ -1496,3 +1496,50 @@
 .rfq-footer small {
   font-size: 10px;
 }
+
+
+/* beta.1.1 admin: emergency controls must not look like ordinary settings */
+.rfq-control-critical {
+  background: var(--nm-bg-2);
+  box-shadow: inset 0 0 0 2px rgba(154, 31, 24, 0.55);
+}
+.rfq-control-critical span {
+  font-weight: 700;
+}
+.dark .rfq-control-critical {
+  box-shadow: inset 0 0 0 2px rgba(255, 138, 128, 0.45);
+}
+.rfq-control-state {
+  font-variant-numeric: tabular-nums;
+}
+.rfq-control-state.is-on {
+  color: #1a6349;
+  font-weight: 600;
+}
+.dark .rfq-control-state.is-on {
+  color: #6fc4ab;
+}
+.rfq-control-state.is-off {
+  color: var(--rfq-muted);
+}
+
+/* mobile: the admin tab row scrolls instead of stacking into four lines */
+@media (max-width: 640px) {
+  .rfq-admin-tabs {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+  }
+  .rfq-admin-tabs > button {
+    flex: 0 0 auto;
+    min-height: 40px;
+  }
+  .rfq-row-action {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .rfq-nav-item {
+    min-height: 44px;
+  }
+}
