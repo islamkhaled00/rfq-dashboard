@@ -149,6 +149,28 @@ security records, and an isolated restore test on synthetic data), then sensitiv
 approvals with adversarial untrusted-content tests, then distributed rate limiting, engineer
 package, documentation and the full acceptance gate.
 
+## BETA.2 CHECKPOINT — backup/restore + single-use approvals
+
+- `download_backup` now carries attachment blobs (blobs/<sha[:2]>/<sha>) and a completeness
+  block; `test_backup_restore.py` (5) proves owner-only access, the archive contents, a restore
+  into a fresh store (records, supplier, quotation, email, 1 MiB attachment byte for byte),
+  credential-free exports and tamper detection.
+- `ai_bridge/approvals.py` gates delete_rfq, restore_rfq and every email dispatch tool with a
+  single-use approval bound to client/tool/target/params, decided only by the owner session.
+  `test_approvals.py` (10) covers refusal, embedded-instruction attacks, owner exemption,
+  single use, target binding, rejection, session requirement, scope of requestable tools,
+  email gating and expiry.
+- Fixed while building it: `delete_rfq` could never succeed (undeclared `deleted` field that
+  validate_record rejects, and an agent actor barred from archiving); the record validator still
+  capped attachment manifests at 10 MiB, blocking approved larger attachments.
+- Backend suite **160 OK**.
+
+**Next unfinished task (exact):** supplier-directory isolation — add a nullable `platform` to
+`suppliers` (null = shared public directory), filter `suppliers()/supplier()` and contacts by the
+caller's platform grants, keep RFQ associations/quotations bound to the RFQ's platform, and add
+regression tests for cross-platform search/details/contacts/reporting. Then distributed rate
+limiting, P2 refinements, engineer package, docs and the release gate.
+
 ## BETA.2 CHECKPOINT — attachments accepted (Playwright + quota + revocation)
 
 - Real-browser IndexedDB migration through the shipped `migrate.ts`/`uploadAttachment`
