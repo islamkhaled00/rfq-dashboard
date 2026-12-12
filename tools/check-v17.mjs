@@ -2,6 +2,7 @@ import { chromium } from 'playwright'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import assert from 'node:assert/strict'
+import { openRowMenu, rowAction } from './row-action.mjs'
 
 const { cookies } = JSON.parse(await fs.readFile(process.env.RFQ_CENTRAL_STATE, 'utf8'))
 const base = 'http://127.0.0.1:8797'
@@ -86,14 +87,14 @@ try {
 
   await check('Two editor saves expose a field diff', async () => {
     const id = 'V17-1'
-    await page.getByTestId(`row-edit-${id}`).click()
+    await rowAction(page, id, 'edit')
     let frame = page.frameLocator('.rfq-document-frame')
     await frame.locator('#startup-message[hidden]').waitFor({ state: 'attached' })
     await frame.locator('#title').fill('عنوان أول')
     await frame.locator('#save-draft').click()
     await frame.locator('#message[data-tone=success]').waitFor()
     await page.getByTestId('editor-back').click()
-    await page.getByTestId(`row-edit-${id}`).click()
+    await rowAction(page, id, 'edit')
     frame = page.frameLocator('.rfq-document-frame')
     await frame.locator('#startup-message[hidden]').waitFor({ state: 'attached' })
     await frame.locator('#title').fill('عنوان ثانٍ')

@@ -21,25 +21,22 @@ export function SignIn() {
         back={
           <div className='flex flex-col items-center gap-4'>
             <p className='nm-login__note'>
-              RFQ Desk accounts are created by the owner. If you lost your
-              access code, open the owner bootstrap page or ask the owner to
-              issue a new one.
+              RFQ Desk accounts are issued by the owner. If you lost your access
+              code, open the owner bootstrap page on this machine, or ask the
+              owner to issue a new one.
             </p>
             <Link to='/forgot-password' className='nm-submit'>
               Reset password
             </Link>
-            <Link to='/sign-up' className='nm-login__switch'>
-              <b>First-time activation</b>
-            </Link>
+            <p className='nm-login__note'>
+              لا يوجد تسجيل عام: التفعيل يتم من المالك فقط.
+            </p>
           </div>
         }
       >
         <UserAuthForm redirectTo={redirect} />
         <span className='nm-login__note'>
-          No account yet?{' '}
-          <Link to='/sign-up' className='underline underline-offset-4'>
-            <b>Activate one</b>
-          </Link>
+          الوصول يُمنح من المالك — لا يوجد تسجيل عام.
         </span>
       </NeumorphicLoginForm>
     </AuthLayout>

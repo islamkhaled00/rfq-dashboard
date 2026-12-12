@@ -76,6 +76,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AiReview } from './ai-review'
 import { AdminConsole } from './admin'
 import {
+  BRIDGE,
   centralApi,
   controlledRecord,
   mergeAcknowledgedRecord,
@@ -236,6 +237,7 @@ function RequestTable({
   selection,
   publishedLinks,
   emailStates,
+  emailUnavailable = false,
 }: {
   records: RfqRecord[]
   lang: Language
@@ -251,6 +253,8 @@ function RequestTable({
   publishedLinks?: Record<string, string>
   /** Real email states from the central engine (draft/pending_approval/sent/...), keyed by id. */
   emailStates?: Record<string, string>
+  /** True when no owner session is available, so the email column must say so explicitly. */
+  emailUnavailable?: boolean
 }) {
   const t = (ar: string, en: string) => (lang === 'ar' ? ar : en)
   const [sort, setSort] = useState<{
@@ -461,7 +465,7 @@ function RequestTable({
             {shows('link') && (
               <TableHead>{t('رابط النشر', 'Published link')}</TableHead>
             )}
-            {emailStates && <TableHead>{t('البريد', 'Email')}</TableHead>}
+            <TableHead>{t('البريد', 'Email')}</TableHead>
             <TableHead>{t('الإجراءات', 'Actions')}</TableHead>
           </TableRow>
         </TableHeader>
@@ -567,13 +571,23 @@ function RequestTable({
                     )}
                   </TableCell>
                 )}
-                {emailStates && (
-                  <TableCell>
-                    <span className='rfq-small' dir='ltr'>
-                      {email ?? '—'}
+                <TableCell>
+                  {emailUnavailable ? (
+                    <span
+                      className='rfq-small rfq-email-unavailable'
+                      title={t(
+                        'حالة البريد متاحة فقط في جلسة المالك',
+                        'Email status is available only in an owner session'
+                      )}
+                    >
+                      {t('غير متاح', 'Unavailable')}
                     </span>
-                  </TableCell>
-                )}
+                  ) : (
+                    <span className='rfq-small' dir='ltr'>
+                      {email ?? t('بلا بريد', 'No email')}
+                    </span>
+                  )}
+                </TableCell>
                 <TableCell>
                   <RequestRowActions record={r} lang={lang} {...rowActions} />
                 </TableCell>
@@ -630,6 +644,28 @@ export function RfqDashboard() {
   const [lang, setLang] = useState<Language>('ar')
   const { setDir } = useDirection()
   const { resolvedTheme, setTheme } = useTheme()
+  useEffect(() => {
+    let active = true
+    fetch(BRIDGE + '/api/ai/emails', { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status))
+        const data = (await response.json()) as {
+          items?: { rfq_id?: string; state?: string }[]
+        }
+        const map: Record<string, string> = {}
+        for (const row of data.items ?? []) {
+          if (row.rfq_id && row.state) map[row.rfq_id] = row.state
+        }
+        if (active) setEmailStates(map)
+      })
+      .catch(() => {
+        if (active) setEmailStates(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const [view, setView] = useState<View>(() => {
     const requested = new URLSearchParams(window.location.search).get('view')
     return requested === 'ai' || requested === 'admin' ? requested : 'requests'
@@ -680,6 +716,9 @@ export function RfqDashboard() {
   const [notice, setNotice] = useState<{ ar: string; en: string } | null>(null)
   const [sendLog, setSendLog] = useState<string[]>([])
   const [centralItems, setCentralItems] = useState<CentralEntry[]>([])
+  // Email states come from the owner service; without a session the table must say "unavailable"
+  // instead of inventing a delivery status. null = not available, {} = session with no rows.
+  const [emailStates, setEmailStates] = useState<Record<string, string> | null>(null)
   const [centralEvents, setCentralEvents] = useState<CentralEvent[]>([])
   const [centralConnected, setCentralConnected] = useState(false)
   const recordsRef = useRef(records)
@@ -1226,6 +1265,7 @@ export function RfqDashboard() {
             [
               'overview',
               'requests',
+              'archive',
               'approvals',
               'deleted',
               'ai',
@@ -2152,6 +2192,8 @@ export function RfqDashboard() {
                   open={open}
                   rowActions={rowActions}
                   publishedLinks={publishedLinks}
+                  emailStates={emailStates ?? undefined}
+                  emailUnavailable={emailStates === null}
                   selection={{
                     ids: selectedIds,
                     toggle: (id) =>

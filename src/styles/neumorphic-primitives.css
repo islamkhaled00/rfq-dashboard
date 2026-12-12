@@ -49,7 +49,8 @@ input[type='search'],
 textarea:not([data-unstyled]),
 select {
   background: var(--nm-surface);
-  border-color: transparent;
+  /* a visible boundary in addition to the inset: form fields must not disappear into the card */
+  border: 1px solid var(--nm-field-line);
   border-radius: var(--nm-r-sm);
   box-shadow: var(--nm-inset-sm);
 }
@@ -112,6 +113,11 @@ select:focus-visible {
 }
 [data-slot='table'] thead tr {
   background: var(--nm-bg-2);
+  box-shadow: inset 0 -1px 0 var(--nm-line);
+}
+[data-slot='table'] thead th {
+  color: var(--nm-ink);
+  font-weight: 600;
 }
 [data-slot='table'] th,
 [data-slot='table'] td {

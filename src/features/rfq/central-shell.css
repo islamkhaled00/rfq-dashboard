@@ -11,9 +11,6 @@
   font-size: 13px;
   opacity: 0.85;
 }
-.rfq-action-archive {
-  display: none !important;
-}
 .rfq-central-notification {
   display: flex;
   gap: 14px;

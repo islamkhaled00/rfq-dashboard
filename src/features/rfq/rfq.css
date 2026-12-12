@@ -586,6 +586,11 @@
   gap: 5px;
   font-variant-numeric: tabular-nums;
 }
+.rfq-email-unavailable {
+  color: var(--rfq-muted);
+  font-style: italic;
+  white-space: nowrap;
+}
 .rfq-published-link {
   display: inline-flex;
   align-items: center;
@@ -606,15 +611,15 @@
 .rfq-table th {
   font-size: 10px;
   color: var(--rfq-muted);
-  font-weight: 500;
-  padding: 12px 15px;
+  font-weight: 600;
+  padding: 11px 10px;
   background: var(--rfq-canvas);
   height: 42px;
   white-space: nowrap;
   text-align: start;
 }
 .rfq-table td {
-  padding: 14px 15px;
+  padding: 13px 10px;
   vertical-align: middle;
   border-color: var(--rfq-line);
   color: var(--rfq-text);
@@ -635,9 +640,9 @@
 .rfq-request-link {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-align: start;
-  min-width: 220px;
+  min-width: 190px;
 }
 .rfq-request-link strong {
   display: block;

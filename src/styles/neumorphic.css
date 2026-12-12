@@ -18,15 +18,18 @@
 :root {
   color-scheme: light;
 
-  /* raw neumorphic palette */
-  --nm-bg: #e1e1e1;
-  --nm-bg-2: #d4d4d4;
-  --nm-bg-3: #c6c6c6;
-  --nm-surface: #e1e1e1;
+  /* Surface hierarchy (beta.1.1): the page is one step darker than a raised card, and a well
+     is one step darker again, so depth reads before any shadow is added. All three stay on the
+     same neutral hue — no new colours. */
+  --nm-bg: #d7d7d7;      /* page */
+  --nm-bg-2: #cfcfcf;    /* wells, table headers, recessed bands */
+  --nm-bg-3: #c4c4c4;    /* pressed / deepest inset */
+  --nm-surface: #e4e4e4; /* raised cards and panels */
   --nm-soft: var(--nm-bg-2); /* recessed wells, banners */
   --nm-ink: #141414;
-  --nm-muted: #5f5f5f; /* reference #8b8b8b = 2.9:1; 4.9:1 here clears WCAG AA on --nm-bg */
-  --nm-line: #bdbdbd;
+  --nm-muted: #555555; /* 5.86:1 on a card, 4.79:1 on a well — AA on both */
+  --nm-line: #b6b6b6;
+  --nm-field-line: #808080; /* 3.4:1 against the card: form boundaries stay visible */
   --nm-hi: rgba(255, 255, 255, 0.76);
   --nm-lo: rgba(158, 158, 158, 0.44);
   --nm-lo-1: rgba(158, 158, 158, 0.3);
@@ -40,6 +43,9 @@
   --nm-hot-ink: #a8281a;
   --nm-on-hot: #ffffff; /* white on #e0301a = 4.56:1 */
   --nm-gap: 22px;
+  /* shadow scale: xs for grouped/secondary blocks, sm for standard cards, raise for the few
+     hero surfaces (KPI, sidebar pillar, dialogs). Not every card gets the same depth. */
+  --nm-raise-xs: 2px 2px 5px var(--nm-lo-1), -2px -2px 5px var(--nm-hi);
 
   /* radii from the reference: xl 46 / lg 30 / md 20 */
   --nm-r-xl: 46px;
@@ -99,15 +105,16 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --nm-bg: #2c3230;
-  --nm-bg-2: #262b29;
-  --nm-bg-3: #202423;
-  --nm-surface: #2c3230;
-  --nm-soft: #23282a;
-  --nm-page: #3a403e;
+  --nm-bg: #23282a;      /* page */
+  --nm-bg-2: #1b201f;    /* wells */
+  --nm-bg-3: #171b1a;    /* pressed */
+  --nm-surface: #2f3533; /* raised cards */
+  --nm-soft: var(--nm-bg-2);
+  --nm-page: #23282a;
   --nm-ink: #f4f5f5;
-  --nm-muted: #9aa39e; /* reference #8e9490 = 4.3:1, this is 5.1:1 on --nm-bg */
-  --nm-line: #4a504d;
+  --nm-muted: #a6afaa; /* 5.56:1 on a card, 6.37:1 on a well */
+  --nm-line: #454c49;
+  --nm-field-line: rgba(255, 255, 255, 0.34); /* 3.2:1 over the dark card */
   --nm-hi: rgba(185, 232, 204, 0.06);
   --nm-lo: rgba(0, 0, 0, 0.4);
   --nm-lo-1: rgba(0, 0, 0, 0.32);
@@ -128,7 +135,7 @@
   --foreground: var(--nm-ink);
   --card: var(--nm-surface);
   --card-foreground: var(--nm-ink);
-  --popover: #23282a;
+  --popover: #2f3533;
   --popover-foreground: var(--nm-ink);
   --primary: var(--nm-hot-solid);
   --primary-foreground: #1a1210;

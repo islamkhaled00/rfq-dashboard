@@ -17,7 +17,7 @@ the 1s rotateY flip, preserve-3d, backface-visibility and the focus/hover scale 
 
 .nm-login__form {
   position: relative;
-  width: min(28rem, 100%);
+  width: min(30rem, 100%);
   min-height: 30rem;
   display: flex;
   align-items: center;
@@ -37,8 +37,8 @@ the 1s rotateY flip, preserve-3d, backface-visibility and the focus/hover scale 
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  padding: 65px 45px;
+  gap: 18px;
+  padding: clamp(28px, 6vw, 56px) clamp(20px, 6vw, 40px);
   border-radius: 15px;
   backface-visibility: hidden;
   /* the Uiverse inset ring, kept exactly */
@@ -67,8 +67,18 @@ the 1s rotateY flip, preserve-3d, backface-visibility and the focus/hover scale 
   max-width: 22rem;
 }
 
+.nm-login form {
+  width: 100%;
+  max-width: 280px;
+}
+
+/* the front face hosts the project's real form, whose inputs are shadcn `[data-slot=input]`
+   elements — the Uiverse input recipe has to reach them by that name too */
+.nm-login input[name='email'],
+.nm-login input[name='password'],
 .nm-login .nm-input {
-  width: 245px;
+  width: 100%;
+  max-width: 280px;
   min-height: 45px;
   color: #fff;
   outline: none;
@@ -80,15 +90,21 @@ the 1s rotateY flip, preserve-3d, backface-visibility and the focus/hover scale 
   box-shadow: 6px 6px 10px rgba(0, 0, 0, 1), 1px 1px 10px rgba(255, 255, 255, 0.6);
 }
 
+.nm-login input[name='email']::placeholder,
+.nm-login input[name='password']::placeholder,
 .nm-login .nm-input::placeholder {
   color: #999;
 }
 
+.nm-login input[name='email']:focus::placeholder,
+.nm-login input[name='password']:focus::placeholder,
 .nm-login .nm-input:focus::placeholder {
   transition: 0.3s;
   opacity: 0;
 }
 
+.nm-login input[name='email']:focus,
+.nm-login input[name='password']:focus,
 .nm-login .nm-input:focus {
   transform: scale(1.05);
   box-shadow: 6px 6px 10px rgba(0, 0, 0, 1), 1px 1px 10px rgba(255, 255, 255, 0.6),
@@ -113,6 +129,39 @@ the 1s rotateY flip, preserve-3d, backface-visibility and the focus/hover scale 
   transform: scale(1.05);
   box-shadow: 6px 6px 10px rgba(0, 0, 0, 1), 1px 1px 10px rgba(255, 255, 255, 0.6),
     inset 2px 2px 10px rgba(0, 0, 0, 1), inset -1px -1px 5px rgba(255, 255, 255, 0.6);
+}
+
+/* validation messages sit on the dark panel, where the light theme's destructive ink is unreadable */
+.nm-login [data-slot='form-message'],
+.nm-login .text-destructive {
+  color: #ffb4a8 !important;
+  font-size: 12px;
+}
+
+/* the real submit button: one accent, full width, matched to the input height */
+.nm-login form button[data-slot='button'] {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 6px;
+  font-weight: 700;
+  box-shadow: 6px 6px 12px rgba(0, 0, 0, 0.7);
+}
+
+@media (max-width: 420px) {
+  .nm-login {
+    min-height: 0;
+  }
+  .nm-login__form {
+    min-height: 32rem;
+  }
+  .nm-login__face {
+    padding: 26px 20px;
+  }
+  .nm-login input[name='email'],
+  .nm-login input[name='password'],
+  .nm-login .nm-input {
+    max-width: none;
+  }
 }
 
 /* keyboard users still get a visible ring: the original had none */
