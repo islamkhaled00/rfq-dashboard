@@ -120,7 +120,7 @@ class Transfers:
                        (client_id, today(), int(size)))
 
     # -- transfer --------------------------------------------------------------------------
-    async def receive(self, request, ticket, client_id, expected_sha=None):
+    async def receive(self, request, ticket, client_id, expected_sha=None, confirm=None):
         """Stream the request body to the blob store; abort cleanly on any failure."""
         ceiling = min(max_bytes(), int(ticket['size']))
         staging = self.blobs.root / 'incoming'
@@ -145,6 +145,11 @@ class Transfers:
             sha = digest.hexdigest()
             if expected_sha and sha != expected_sha:
                 raise BridgeError(422, 'sha256_mismatch')
+            # Authorization is re-checked *after* the bytes exist but before they are stored:
+            # a credential revoked, a client disabled or a platform narrowed while the body was
+            # streaming wins, and the temp file is removed below.
+            if confirm is not None:
+                await confirm()
             record = self.blobs.commit_stream(ticket['rfq_id'], ticket['language'], ticket['slot'],
                                               ticket['name'], temp, written, sha,
                                               ticket['content_type'], ceiling=ceiling)

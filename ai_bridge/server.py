@@ -1324,8 +1324,16 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 if not record:
                     raise BridgeError(404, 'unknown_rfq')
                 transfer_authorize(client, 'upload_attachment', record)
+                async def confirm():
+                    again = bearer_client(request, 'upload_attachment')
+                    current = (central.get(ticket['rfq_id']).get('record') or {})
+                    if not current:
+                        raise BridgeError(404, 'unknown_rfq')
+                    transfer_authorize(again, 'upload_attachment', current)
+
                 result = await transfers.receive(request, ticket, client['id'],
-                                                 request.headers.get('x-rfq-sha256') or None)
+                                                 request.headers.get('x-rfq-sha256') or None,
+                                                 confirm=confirm)
                 return JSONResponse(result, status_code=201)
             if path.startswith('/api/ai/attachments/blob/'):
                 client = bearer_client(request, 'download_attachment')

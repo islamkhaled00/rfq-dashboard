@@ -271,5 +271,72 @@ class AttachmentTransferTests(unittest.TestCase):
         self.assertTrue(listed.get('items'), listed)
 
 
+    # ---------- transfer security review (section 1.D) ----------
+    def test_13_concurrent_redemption_lets_exactly_one_through(self):
+        import concurrent.futures
+        writer = self._fixtures['writer']
+        blob = os.urandom(4096)
+        digest = hashlib.sha256(blob).hexdigest()
+        ticket = self.ticket(writer, 'P1-EG-1', len(blob), slot=2).json()['ticket']
+
+        def attempt():
+            return self.upload(writer, ticket, blob, digest).status_code
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            codes = sorted(pool.map(lambda _: attempt(), range(2)))
+        self.assertEqual(codes, [201, 403], codes)
+        self.assertEqual(self.download(writer, 'P1-EG-1', slot=2).status_code, 200)
+
+    def test_14_unsafe_and_traversal_filenames_are_refused(self):
+        writer = self._fixtures['writer']
+        for name in ('../../etc/passwd', 'dir/report.pdf', 'report.pdf.', 'CON', 'bad|name.pdf'):
+            refused = self.ticket(writer, 'P1-EG-1', 1024, name=name)
+            self.assertEqual(refused.status_code, 422, (name, refused.text))
+            self.assertIn('unsafe_attachment_name', refused.json()['error'])
+
+    def test_15_overlong_filename_and_bad_content_type_are_refused(self):
+        writer = self._fixtures['writer']
+        long_name = self.ticket(writer, 'P1-EG-1', 1024, name='a' * 257)
+        self.assertEqual(long_name.status_code, 422, long_name.text)
+        bad_type = self.ticket(writer, 'P1-EG-1', 1024, content_type='text/pl|ain')
+        self.assertEqual(bad_type.status_code, 422, bad_type.text)
+        self.assertIn('invalid_content_type', bad_type.json()['error'])
+
+    def test_16_ticket_is_bound_to_the_client_that_asked_for_it(self):
+        writer = self._fixtures['writer']
+        other = self._fixtures['eg']
+        blob = os.urandom(2048)
+        ticket = self.ticket(writer, 'P1-EG-1', len(blob), slot=2).json()['ticket']
+        refused = self.upload(other, ticket, blob)
+        self.assertEqual(refused.status_code, 403, refused.text)
+        self.assertIn('unknown_transfer_ticket', refused.json()['error'])
+
+    def test_17_kill_switch_after_ticket_blocks_the_stored_bytes(self):
+        writer = self._fixtures['writer']
+        blob = os.urandom(4096)
+        ticket = self.ticket(writer, 'P1-EG-1', len(blob), slot=2).json()['ticket']
+        armed = self.http.post('/api/ai/controls', json={'key': 'kill_switch', 'value': True},
+                               headers=self.headers)
+        self.assertEqual(armed.status_code, 200, armed.text)
+        self.assertTrue(armed.json()['kill_switch'])
+        try:
+            refused = self.upload(writer, ticket, blob)
+            # The kill switch pauses protected operations: 503, and nothing is stored.
+            self.assertEqual(refused.status_code, 503, refused.text)
+            self.assertIn('paused', refused.json()['error'])
+        finally:
+            released = self.http.post('/api/ai/controls',
+                                       json={'key': 'kill_switch', 'value': False},
+                                       headers=self.headers)
+            self.assertFalse(released.json()['kill_switch'])
+        # The ticket was never spent while the switch was armed, so it still works afterwards.
+        self.assertEqual(self.upload(writer, ticket, blob).status_code, 201)
+        self.assertEqual(self.download(writer, 'P1-EG-1', slot=2).status_code, 200)
+
+    def test_18_empty_slot_is_not_found(self):
+        writer = self._fixtures['writer']
+        self.assertEqual(self.download(writer, 'P1-EG-1', slot=1).status_code, 404)
+
+
 if __name__ == '__main__':
     unittest.main()
