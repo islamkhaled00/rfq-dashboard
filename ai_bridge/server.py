@@ -24,6 +24,7 @@ from .store import BridgeError, LIMIT, Store, Submission
 from .central import Central, PLATFORMS
 from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES
 from .authz import PlatformScope, canonical_target, record_target
+from .owngateway import OwnerGateway
 from .platforms import Platforms
 from .oauth import OAuth
 from .connectors import Connectors, Unavailable
@@ -99,6 +100,12 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     directory = Directory(store)
     attachments_store = Attachments(store)
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
+    RAW_TOKEN = contextvars.ContextVar('rfq_raw_token', default=None)
+    owner_gateway = OwnerGateway(audience=f'{issuer}/mcp')
+    if not owner_gateway.authoritative:
+        gateway.audit('bridge', 'authorization_mode', '', True,
+                      'local_development: OWNER_GATEWAY_* unset, SQLite credentials are the '
+                      'authority in this process; production refuses to start without them')
 
     def zscope():
         """Effective platform authority of the current call.
@@ -106,7 +113,22 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Built from the *stored* credential row and compared against the *stored* record's
         own platform id. Nothing a caller puts in a request body is trusted here.
         """
-        return PlatformScope.for_client(CURRENT.get(), audit=gateway.audit).bind_records(central.get)
+        return (PlatformScope.for_client(CURRENT.get(), audit=gateway.audit)
+                .bind_records(central.get)
+                .bind_verifier(verify_target))
+
+    def verify_target(tool, target=None, record=None):
+        """Authoritative revalidation immediately before a targeted operation.
+
+        Called from PlatformScope for every single-target read/write, so a revocation or a
+        narrowed grant applies to the very next operation rather than to the next session.
+        """
+        if not owner_gateway.authoritative:
+            return None
+        decision = owner_gateway.authorize(RAW_TOKEN.get(), tool, TOOL_SCOPES.get(tool, ''),
+                                           None, target, record)
+        CURRENT.set(OwnerGateway.client_from(decision))
+        return decision
 
     def scoped_mail(scope, ident, tool):
         """Load one stored email and refuse unless its RFQ's platform is granted."""
@@ -122,16 +144,26 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                    'platforms': [], 'platform_mode': 'none'}
         scope = TOOL_SCOPES.get(name, '')
         try:
-            gateway.ensure_enabled(control)
-            if 'mcp.access' not in client['scopes']:
-                raise BridgeError(403, 'mcp.access scope required')
-            if scope and scope not in client['scopes']:
-                raise BridgeError(403, f'Missing scope {scope}')
-            gateway.rate_check(client['id'])
+            if owner_gateway.authoritative:
+                # One direct decision per protected operation: no cache, no fallback.
+                decision = owner_gateway.authorize(RAW_TOKEN.get(), name, scope, control)
+                client = OwnerGateway.client_from(decision)
+                CURRENT.set(client)
+                if control and not gateway.controls().get(control, True):
+                    raise BridgeError(403, f'Owner disabled {control}')
+                gateway.rate_check(client['id'])
+            else:
+                gateway.ensure_enabled(control)
+                if 'mcp.access' not in client['scopes']:
+                    raise BridgeError(403, 'mcp.access scope required')
+                if scope and scope not in client['scopes']:
+                    raise BridgeError(403, f'Missing scope {scope}')
+                gateway.rate_check(client['id'])
         except BridgeError as failure:
-            gateway.audit(client['id'], name, scope, False, str(failure))
+            gateway.audit(client.get('id') or 'unknown', name, scope, False, str(failure))
             raise
-        gateway.audit(client['id'], name, scope, True, 'ok')
+        gateway.audit(client['id'], name, scope, True,
+                      'ok (authoritative)' if owner_gateway.authoritative else 'ok')
         return client
     endpoint = f'http://127.0.0.1:{port}/mcp'
     private_file = store.bootstrap(endpoint, ui_origin)
@@ -923,6 +955,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     def config():
         return dict(enabled=store.setting('enabled') == 'true', endpoint=endpoint,
+                    authorization=owner_gateway.describe(),
                     agent_key_configured=bool(store.setting('agent_hash')), tools=TOOLS,
                     scopes=list(SCOPES), controls=gateway.controls(),
                     private_owner_file=str(private_file))
@@ -959,6 +992,17 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         except BridgeError as failure:
             return JSONResponse({'error': str(failure)}, status_code=failure.status)
 
+    def oauth_authoritative():
+        """The local OAuth AS issues tokens the Worker cannot verify.
+
+        In authoritative mode those tokens must not exist: every protected call is decided by
+        the Worker, so a locally minted token would either be silently refused (confusing) or
+        accepted locally (a bypass). The exchange moves to the Worker in RC.1.
+        """
+        if owner_gateway.authoritative:
+            raise BridgeError(503, 'oauth_unavailable: authoritative owner gateway mode issues '
+                                   'credentials through the Worker, not this local server')
+
     async def oauth_authorize(request):
         if not owner(request):
             return JSONResponse({'error': 'owner_consent_required',
@@ -966,6 +1010,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         query = request.query_params
         if query.get('response_type') != 'code':
             raise BridgeError(400, 'response_type must be code')
+        oauth_authoritative()
         if not gateway.controls()['enable_gateway'] or gateway.controls()['kill_switch']:
             raise BridgeError(503, 'Gateway disabled by the owner')
         try:
@@ -979,6 +1024,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     async def oauth_token(request):
         raw = await request.body()
+        try:
+            oauth_authoritative()
+        except BridgeError as failure:
+            return JSONResponse({'error': str(failure)}, status_code=failure.status)
         if request.headers.get('content-type', '').startswith('application/json'):
             form = json.loads(raw or b'{}')
         else:
@@ -1000,7 +1049,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         try:
             path = request.url.path
             if path == '/api/ai/status':
-                return JSONResponse(dict(service='rfq-ai-bridge', enabled=store.setting('enabled') == 'true', authenticated=owner(request), endpoint=endpoint, publish_connected=False, central_api_version=19, ui_origin=ui_origin, kill_switch=gateway.controls()['kill_switch']))
+                return JSONResponse(dict(service='rfq-ai-bridge', enabled=store.setting('enabled') == 'true', authenticated=owner(request), endpoint=endpoint, publish_connected=False, central_api_version=19, ui_origin=ui_origin, kill_switch=gateway.controls()['kill_switch'], authorization=owner_gateway.describe()))
             if path == '/api/ai/bootstrap':
                 token = store.consume_bootstrap(request.query_params.get('code', ''))
                 response = RedirectResponse(ui_origin + '/rfq?view=ai', status_code=303)
@@ -1214,6 +1263,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 headers[name] = value.decode('latin-1')
             error = None
             client = None
+            raw_token = None
             if headers.get('host') != f'127.0.0.1:{port}':
                 error = (403, 'Invalid Host')
             elif headers.get('origin') is not None and headers['origin'] != ui_origin:
@@ -1224,27 +1274,34 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     error = (401, 'Client credential required')
                 else:
                     token = auth[7:]
-                    try:
+                    raw_token = token
+                    if owner_gateway.authoritative:
+                        # Local rows are not authority in this mode. The token is resolved by
+                        # the Worker for every protected call; a local lookup failure here is
+                        # not a decision, and a local row can never grant access on its own.
+                        client = None
+                    else:
                         try:
-                            client = gateway.verify(token)
-                        except BridgeError as first:
                             try:
-                                client = oauth.verify(token, audience=issuer)
-                            except BridgeError:
-                                raise first
-                        gateway.ensure_enabled()
-                        gateway.rate_check(client['id'])
-                    except BridgeError as failure:
-                        if store.agent_valid(token):
-                            # The legacy owner-issued agent key is a credential, not an owner
-                            # identity: it keeps its scopes but has no platform grant until
-                            # the owner migrates it to an explicit client (P0-1, approved).
-                            client = {'id': 'legacy-agent', 'scopes': list(SCOPES),
-                                      'platforms': [], 'platform_mode': 'none'}
-                        else:
-                            error = (failure.status, str(failure))
-                            client = None
-                    if client is not None and store.setting('enabled') != 'true':
+                                client = gateway.verify(token)
+                            except BridgeError as first:
+                                try:
+                                    client = oauth.verify(token, audience=issuer)
+                                except BridgeError:
+                                    raise first
+                            gateway.ensure_enabled()
+                            gateway.rate_check(client['id'])
+                        except BridgeError as failure:
+                            if store.agent_valid(token):
+                                # The legacy owner-issued agent key is a credential, not an
+                                # owner identity: it keeps its scopes but has no platform
+                                # grant until the owner migrates it to an explicit client.
+                                client = {'id': 'legacy-agent', 'scopes': list(SCOPES),
+                                          'platforms': [], 'platform_mode': 'none'}
+                            else:
+                                error = (failure.status, str(failure))
+                                client = None
+                    if error is None and store.setting('enabled') != 'true':
                         error = (403, 'Intake disabled')
             if error:
                 return await JSONResponse({'error': error[1]}, status_code=error[0])(scope, receive, send)
@@ -1282,10 +1339,12 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     message['headers'] = list(message['headers']) + [(b'cache-control', b'no-store'), (b'referrer-policy', b'no-referrer'), (b'x-content-type-options', b'nosniff')]
                 await send(message)
             marker = CURRENT.set(client)
+            token_marker = RAW_TOKEN.set(raw_token)
             try:
                 await sdk_app(scope, incoming, protected_send)
             finally:
                 CURRENT.reset(marker)
+                RAW_TOKEN.reset(token_marker)
 
     cors_app = CORSMiddleware(Guard(), allow_origins=[ui_origin], allow_credentials=True,
                              allow_methods=['GET', 'POST', 'PATCH', 'OPTIONS'],

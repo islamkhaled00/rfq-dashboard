@@ -60,6 +60,9 @@ step "production bundle" ./node_modules/.bin/vite build
 step "engineer package build" python tools/build-engineer-package.py
 step "connector contract vs mock" contract_vs_mock
 step "cloudflare worker runtime (workerd + D1)" bash owner-gateway/run-runtime-checks.sh
+# Real backend-to-Worker decisions: this step does NOT stub verification. RFQ_REQUIRE_WORKER
+# makes a missing wrangler a failure instead of a skip, so "not run" cannot read as "passed".
+step "owner gateway integration (backend to workerd + D1)" env RFQ_REQUIRE_WORKER=1 "$PY" -m unittest ai_bridge.test_owner_gateway
 step "admin browser checks (7 screens)" bash tools/run-admin-checks.sh
 
 printf '\n================ ACCEPTANCE SUMMARY ================\n'

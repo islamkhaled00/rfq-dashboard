@@ -6,7 +6,9 @@ cd "$(dirname "$0")" || exit 1
 
 export OWNER_TOKEN="${OWNER_TOKEN:-own_$(python -c 'import secrets;print(secrets.token_urlsafe(24))')}"
 export SIGNING_KEY="${SIGNING_KEY:-$(python -c 'import secrets;print(secrets.token_urlsafe(32))')}"
-printf 'OWNER_TOKEN=%s\nSIGNING_KEY=%s\n' "$OWNER_TOKEN" "$SIGNING_KEY" > .dev.vars
+# Backend-to-Worker service credential: distinct from the Owner Master token by design.
+export VERIFY_SECRET="${VERIFY_SECRET:-$(python -c 'import secrets;print(secrets.token_urlsafe(32))')}"
+printf 'OWNER_TOKEN=%s\nSIGNING_KEY=%s\nVERIFY_SECRET=%s\n' "$OWNER_TOKEN" "$SIGNING_KEY" "$VERIFY_SECRET" > .dev.vars
 
 PORT="${RFQ_WORKER_PORT:-8799}"
 BASE="http://127.0.0.1:$PORT"

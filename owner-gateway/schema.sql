@@ -5,8 +5,19 @@ CREATE TABLE IF NOT EXISTS clients (
   scopes TEXT NOT NULL, platforms TEXT NOT NULL,
   created_at TEXT NOT NULL, expires_at REAL, revoked INTEGER NOT NULL DEFAULT 0,
   enabled INTEGER NOT NULL DEFAULT 1, last_used TEXT, request_count INTEGER NOT NULL DEFAULT 0,
-  error_count INTEGER NOT NULL DEFAULT 0
+  error_count INTEGER NOT NULL DEFAULT 0,
+  platform_mode TEXT
 );
+-- One row per authorization request id: the Worker refuses a replayed request_id, which is
+-- what makes a captured decision unusable a second time.
+CREATE TABLE IF NOT EXISTS authorizations (
+  request_id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  audience TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS authorizations_at ON authorizations (at);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, client TEXT, action TEXT NOT NULL,
   scope TEXT, ok INTEGER NOT NULL, detail TEXT

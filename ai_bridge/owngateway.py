@@ -1,0 +1,175 @@
+"""Authoritative owner-gateway client (Beta.2, P0-2).
+
+The approved architecture: the Cloudflare Worker + D1 is the authorization service for
+every protected production operation. The bridge keeps no authorization cache and never
+falls back to its local SQLite view in production.
+
+Three configuration states, all explicit:
+
+* **authoritative** - ``OWNER_GATEWAY_URL`` and ``OWNER_GATEWAY_VERIFY_SECRET`` are set
+  (or ``OWNER_GATEWAY_REQUIRED`` forces it). Every protected call posts one decision
+  request and fails closed on any transport, shape or freshness problem.
+* **local development** - no URL/secret and not production. The SQLite credential stays
+  the authority, and the mode is reported as ``local_development`` in ``/api/ai/status``
+  and audited once at startup so it can never be mistaken for production.
+* **misconfigured** - production without the gateway, or ``REQUIRED`` without a URL: the
+  constructor raises and the bridge refuses to start.
+
+Requests are bound to (client token, operation, scope, target platform, target record,
+audience, request id, nonce, issue time) and the response must echo every one of those
+fields, be fresh, and carry an unseen request id. The Worker rejects a replayed request id,
+so a captured decision cannot be reused.
+
+The service credential is symmetric and is deliberately *not* the Owner Master token and
+*not* the token-signing key: it can request decisions and nothing else (it is accepted only
+on ``/v1/authorize``, which never exposes owner administration). Its limits are documented
+in ``docs/security/SECURITY_HARDENING_REPORT.md``.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import time
+from urllib.parse import urlsplit
+
+from . import netguard
+from .store import BridgeError
+
+PRODUCTION_ENVIRONMENTS = ('production', 'prod')
+FRESHNESS_SECONDS = 30
+DECISION_LIFETIME_SLACK = 5
+
+
+def _as_bool(value, default=False):
+    if value is None or value == '':
+        return default
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+class OwnerGateway:
+    def __init__(self, audience='', env=None, url=None, secret=None, timeout_ms=None,
+                 required=None, app_env=None):
+        env = os.environ if env is None else env
+        self.audience = audience
+        self.url = (url if url is not None else env.get('OWNER_GATEWAY_URL', '') or '').strip().rstrip('/')
+        self.secret = secret if secret is not None else env.get('OWNER_GATEWAY_VERIFY_SECRET', '') or ''
+        raw_timeout = timeout_ms if timeout_ms is not None else env.get('OWNER_GATEWAY_TIMEOUT_MS', 1500)
+        try:
+            self.timeout = max(0.2, min(float(raw_timeout) / 1000.0, 10.0))
+        except (TypeError, ValueError):
+            self.timeout = 1.5
+        self.app_env = str(app_env if app_env is not None else env.get('APP_ENV', '')).strip().lower()
+        self.production = self.app_env in PRODUCTION_ENVIRONMENTS
+        self.required = _as_bool(required if required is not None
+                                 else env.get('OWNER_GATEWAY_REQUIRED'), default=self.production)
+        if self.production and not self.required:
+            # Production may not opt out of authoritative authorization.
+            self.required = True
+        if self.required and not (self.url and self.secret):
+            raise RuntimeError(
+                'authoritative owner gateway required but OWNER_GATEWAY_URL / '
+                'OWNER_GATEWAY_VERIFY_SECRET are missing: refusing to start'
+            )
+        if self.url and urlsplit(self.url).scheme not in ('http', 'https'):
+            raise RuntimeError('OWNER_GATEWAY_URL must be an absolute http(s) URL')
+        # The service credential must be its own secret, never the owner token.
+        owner_token = env.get('OWNER_TOKEN')
+        if self.secret and owner_token and self.secret == owner_token:
+            raise RuntimeError(
+                'OWNER_GATEWAY_VERIFY_SECRET must not be the Owner Master token'
+            )
+
+    # ---------- reporting ----------
+    @property
+    def authoritative(self) -> bool:
+        return self.required
+
+    def describe(self) -> dict:
+        return {
+            'mode': 'authoritative' if self.required else 'local_development',
+            'url_configured': bool(self.url),
+            'secret_configured': bool(self.secret),
+            'timeout_ms': int(self.timeout * 1000),
+            'app_env': self.app_env or 'development',
+            'cache': 'none',
+        }
+
+    # ---------- decision ----------
+    def authorize(self, token, operation, scope='', control=None, platform=None, record=None):
+        """Ask the Worker for one decision. Returns the decision dict on allow."""
+        if not self.required:
+            raise BridgeError(500, 'owner gateway is not configured for authoritative mode')
+        request_id = secrets.token_hex(16)
+        nonce = secrets.token_hex(16)
+        issued_at = int(time.time())
+        payload = {
+            'request_id': request_id, 'nonce': nonce, 'issued_at': issued_at,
+            'token': token or '', 'operation': operation, 'scope': scope or '',
+            'platform': platform or '', 'record': record or '', 'audience': self.audience,
+        }
+        body = json.dumps(payload).encode('utf-8')
+        parts = urlsplit(self.url)
+        ports = (443, 8443) if self.production else ((parts.port or 80),)
+        try:
+            response = netguard.fetch(
+                self.url + '/v1/authorize', method='POST',
+                headers={'content-type': 'application/json', 'x-service-key': self.secret},
+                body=body, timeout=self.timeout, max_bytes=64 * 1024, max_redirects=0,
+                allow_development=not self.production, allowed_ports=ports,
+            )
+        except BridgeError as failure:
+            raise BridgeError(503, f'gateway_unavailable: {failure}') from None
+        status = response['status']
+        try:
+            data = json.loads(response['body'].decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            raise BridgeError(503, 'gateway_invalid_response: not JSON') from None
+        if not isinstance(data, dict):
+            raise BridgeError(503, 'gateway_invalid_response: not an object')
+        if status == 503:
+            raise BridgeError(503, "gateway_unavailable: worker reports kill_switch_active or an internal failure")
+        if status in (401, 403, 422):
+            raise BridgeError(403, f"gateway_denied: {data.get('error', 'denied')}"
+                                   + (f" ({data.get('scope')})" if data.get('scope') else ''))
+        if status == 409:
+            raise BridgeError(503, 'gateway_replay_rejected: this request identity was already used')
+        if status != 200 or not data.get('ok'):
+            raise BridgeError(503, f"gateway_invalid_response: status {status} {data.get('error', '')}".strip())
+        decision = data.get('decision')
+        if not isinstance(decision, dict):
+            raise BridgeError(503, 'gateway_invalid_response: missing decision')
+        return self._validate(decision, payload)
+
+    def _validate(self, decision, sent):
+        """Bind the response to the request that produced it; anything else is invalid."""
+        for field in ('request_id', 'nonce', 'audience', 'operation'):
+            if decision.get(field) != sent[field]:
+                raise BridgeError(503, f'gateway_invalid_response: {field} mismatch')
+        for field in ('platform', 'record'):
+            if (decision.get(field) or '') != (sent[field] or ''):
+                raise BridgeError(503, f'gateway_invalid_response: {field} mismatch')
+        if (decision.get('scope') or '') != (sent.get('scope') or ''):
+            raise BridgeError(503, 'gateway_invalid_response: scope mismatch')
+        try:
+            expires = int(decision.get('expires_at') or 0)
+        except (TypeError, ValueError):
+            raise BridgeError(503, 'gateway_invalid_response: bad expiry') from None
+        if expires < time.time() - DECISION_LIFETIME_SLACK:
+            raise BridgeError(503, 'gateway_invalid_response: decision already expired')
+        if not decision.get('client_id') or not isinstance(decision.get('scopes'), list):
+            raise BridgeError(503, 'gateway_invalid_response: incomplete client')
+        if decision.get('platform_mode') not in ('none', 'selected', 'all'):
+            raise BridgeError(503, 'gateway_invalid_response: unknown platform mode')
+        return decision
+
+    @staticmethod
+    def client_from(decision) -> dict:
+        """The effective credential, exactly as the authoritative service described it."""
+        return {
+            'id': decision['client_id'], 'kind': decision.get('kind'),
+            'scopes': list(decision.get('scopes') or []),
+            'platforms': list(decision.get('platforms') or []),
+            'platform_mode': decision['platform_mode'],
+            'authoritative': True,
+        }

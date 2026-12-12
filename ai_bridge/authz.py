@@ -121,6 +121,19 @@ class PlatformScope:
         self.note = note
         self.mode = mode
         self._audit = audit
+        self._verifier = None
+
+    def bind_verifier(self, verifier):
+        """Attach the authoritative check run immediately before a targeted operation."""
+        self._verifier = verifier
+        return self
+
+    def _revalidate(self, tool, target=None, record=None):
+        # In authoritative mode this is a fresh Worker decision for this exact target, run
+        # immediately before the operation - including for an `all` grant, so a revocation
+        # is never missed just because the client was unrestricted a moment ago.
+        if self._verifier is not None:
+            self._verifier(tool, target, record)
 
     # ---------- construction ----------
     @classmethod
@@ -160,6 +173,7 @@ class PlatformScope:
     def require_target(self, target, tool, code='platform_denied'):
         """Refuse unless ``target`` (already canonical or resolvable) is granted."""
         resolved = canonical_target(target)
+        self._revalidate(tool, resolved)
         if self.allows(resolved):
             return resolved
         self._deny(code,
@@ -168,9 +182,10 @@ class PlatformScope:
 
     def require_record(self, record, tool, code='platform_denied'):
         """Refuse unless the stored record's own tenant is granted."""
+        target = record_target(record)
+        self._revalidate(tool, target, (record or {}).get('id'))
         if not self.restricted:
             return record
-        target = record_target(record)
         if target is None:
             self._deny('platform_unresolved',
                        f'{tool} targets a record with no publication platform, so its tenant '
@@ -181,9 +196,10 @@ class PlatformScope:
 
     def require_new_record(self, record, tool):
         """A restricted credential may only create records inside its own grant."""
+        target = record_target(record)
+        self._revalidate(tool, target, (record or {}).get('id'))
         if not self.restricted:
             return record
-        target = record_target(record)
         if target is None:
             self._deny('platform_required',
                        f'{tool} needs record.reporting.platformId set to one of '
@@ -209,6 +225,7 @@ class PlatformScope:
         for ids that are not central drafts (quotations can reference an RFQ id that
         has no draft row).
         """
+        self._revalidate(tool)
         if not self.restricted:
             return None
         record = {}
@@ -223,6 +240,7 @@ class PlatformScope:
     def require_tenant_wide(self, tool):
         """Legacy proposal rows carry no publication platform, so a restricted credential
         cannot be shown any of them: there is no tenant to compare against."""
+        self._revalidate(tool)
         if self.restricted:
             self._deny('platform_unresolved',
                        f'{tool} exposes records that carry no publication platform',
@@ -231,8 +249,6 @@ class PlatformScope:
 
     def require_targets(self, targets, tool):
         """Every named approval target must be granted."""
-        if not self.restricted:
-            return targets
         for target in targets or []:
             self.require_target(target, tool)
         return targets

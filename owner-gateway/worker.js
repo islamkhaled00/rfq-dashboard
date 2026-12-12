@@ -62,18 +62,152 @@ async function bodyOf(request) {
   try { return await request.json() } catch { return {} }
 }
 
+// Publication-target namespace, mirrored from ai_bridge/authz.py. A grant that cannot be
+// canonicalised can never be stored, so the Worker and the bridge cannot disagree about
+// what "made-in-egypt" means.
+const COUNTRIES = {
+  egypt: 'eg', eg: 'eg', saudi: 'sa', 'saudi-arabia': 'sa', ksa: 'sa', sa: 'sa',
+  uae: 'ae', emirates: 'ae', 'united-arab-emirates': 'ae', ae: 'ae',
+  qatar: 'qa', qa: 'qa', bahrain: 'bh', bh: 'bh', kuwait: 'kw', kw: 'kw', oman: 'om', om: 'om',
+}
+export function canonicalTarget(value) {
+  if (typeof value !== 'string') return null
+  const text = value.trim().toLowerCase().replace(/[_\s]+/g, '-').replace(/-+/g, '-')
+  const direct = ['made', 'tenders'].flatMap((kind) => Object.values(COUNTRIES).filter((code, i, all) => all.indexOf(code) === i).map((code) => `${kind}-${code}`))
+  if (direct.includes(text)) return text
+  for (const prefix of ['made-in-', 'made-', 'tenders-', 'tender-']) {
+    if (!text.startsWith(prefix)) continue
+    const kind = prefix.startsWith('tenders') || prefix.startsWith('tender') ? 'tenders' : 'made'
+    const country = COUNTRIES[text.slice(prefix.length)]
+    if (!country) return null
+    const candidate = `${kind}-${country}`
+    return direct.includes(candidate) ? candidate : null
+  }
+  return null
+}
+
+export function modeOf(row) {
+  if (['none', 'selected', 'all'].includes(row.platform_mode)) return row.platform_mode
+  let declared = []
+  try { declared = JSON.parse(row.platforms || '[]') } catch { declared = [] }
+  return Array.isArray(declared) && declared.length ? 'selected' : 'none'
+}
+
+async function serviceKeyOk(env, request) {
+  const expected = env.VERIFY_SECRET
+  if (!expected || expected === env.OWNER_TOKEN) return false
+  const provided = request.headers.get('x-service-key') || ''
+  if (provided.length !== expected.length) return false
+  let diff = 0
+  for (let i = 0; i < expected.length; i++) diff |= provided.charCodeAt(i) ^ expected.charCodeAt(i)
+  return diff === 0
+}
+
+function clientView(row) {
+  const scopes = JSON.parse(row.scopes)
+  return {
+    id: row.id, kind: row.kind, scopes,
+    platforms: JSON.parse(row.platforms || '[]'), platform_mode: modeOf(row),
+  }
+}
+
+/**
+ * Authoritative, per-request authorization decision.
+ * Every protected bridge call posts here with the service credential; nothing is cached.
+ */
+async function authorize(env, body) {
+  const now = Math.floor(Date.now() / 1000)
+  const requestId = String(body.request_id || '')
+  const nonce = String(body.nonce || '')
+  const issuedAt = Number(body.issued_at || 0)
+  const operation = String(body.operation || '')
+  const scope = body.scope ? String(body.scope) : ''
+  const audience = String(body.audience || '')
+  const platform = body.platform ? canonicalTarget(body.platform) : ''
+  const record = body.record ? String(body.record) : ''
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(requestId) || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) {
+    return json({ ok: false, error: 'invalid_request_identity' }, 422)
+  }
+  if (!operation || operation.length > 80 || !audience) return json({ ok: false, error: 'invalid_request' }, 422)
+  if (body.platform && !platform) return json({ ok: false, error: 'invalid_platform' }, 422)
+  if (!Number.isFinite(issuedAt) || Math.abs(now - issuedAt) > 30) {
+    return json({ ok: false, error: 'stale_request' }, 401)
+  }
+  const claims = await verifyToken(env.SIGNING_KEY, String(body.token || ''))
+  if (!claims) return json({ ok: false, error: 'invalid_token' }, 401)
+  const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0 AND enabled=1').bind(claims.clientId).first()
+  if (!row) {
+    await audit(env, claims.clientId, operation, scope, false, 'revoked_or_disabled')
+    return json({ ok: false, error: 'revoked_or_disabled' }, 403)
+  }
+  const client = clientView(row)
+  if (!client.scopes.includes('mcp.access')) {
+    await audit(env, row.id, operation, 'mcp.access', false, 'missing scope')
+    return json({ ok: false, error: 'missing_scope', scope: 'mcp.access' }, 403)
+  }
+  if (scope && !client.scopes.includes(scope)) {
+    await audit(env, row.id, operation, scope, false, 'missing scope')
+    return json({ ok: false, error: 'missing_scope', scope }, 403)
+  }
+  // Platform authority is decided here, from the stored grant, never from the caller.
+  if (platform) {
+    if (client.platform_mode === 'none') {
+      await audit(env, row.id, operation, scope, false, `platform_access_denied none:${platform}`)
+      return json({ ok: false, error: 'platform_access_denied', platform }, 403)
+    }
+    if (client.platform_mode === 'selected' && !client.platforms.includes(platform)) {
+      await audit(env, row.id, operation, scope, false, `platform_access_denied selected:${platform}`)
+      return json({ ok: false, error: 'platform_access_denied', platform }, 403)
+    }
+  }
+  try {
+    await env.DB.prepare('INSERT INTO authorizations (request_id,client_id,operation,audience,at) VALUES (?,?,?,?,?)')
+      .bind(requestId, row.id, operation, audience, new Date().toISOString()).run()
+  } catch {
+    await audit(env, row.id, operation, scope, false, 'replayed_request')
+    return json({ ok: false, error: 'replayed_request' }, 409)
+  }
+  await env.DB.prepare('DELETE FROM authorizations WHERE at < ?')
+    .bind(new Date(Date.now() - 86400000).toISOString()).run()
+  await env.DB.prepare('UPDATE clients SET last_used=? WHERE id=?').bind(new Date().toISOString(), row.id).run()
+  await audit(env, row.id, operation, scope, true,
+    `mode=${client.platform_mode} platform=${platform || '-'} record=${record || '-'} audience=${audience}`)
+  return json({
+    ok: true,
+    decision: {
+      request_id: requestId, nonce, audience, operation, scope,
+      platform, record, client_id: row.id, kind: row.kind,
+      scopes: client.scopes, platforms: client.platforms, platform_mode: client.platform_mode,
+      issued_at: issuedAt, expires_at: now + 15,
+    },
+  })
+}
+
 async function issue(env, payload) {
-  const { name, kind = 'chatgpt', scopes = [], platforms = [], expires_in_hours = null, rate_limit = 120 } = payload
+  const { name, kind = 'chatgpt', scopes = [], platforms = [], expires_in_hours = null, rate_limit = 120,
+    platform_mode = null } = payload
   const scopesList = Array.isArray(scopes) ? scopes : []
   if (!name || typeof name !== 'string' || !scopesList.length) return json({ error: 'name and scopes are required' }, 422)
   if (!Array.isArray(platforms)) return json({ error: 'platforms must be an array' }, 422)
+  const mode = platform_mode === null ? (platforms.length ? 'selected' : 'none') : String(platform_mode)
+  if (!['none', 'selected', 'all'].includes(mode)) return json({ error: 'unknown_platform_mode' }, 422)
+  let grants = []
+  for (const entry of platforms) {
+    const target = canonicalTarget(entry)
+    if (!target) return json({ error: `unknown_platform:${entry}` }, 422)
+    if (!grants.includes(target)) grants.push(target)
+  }
+  grants = grants.sort()
+  if (mode === 'selected' && !grants.length) return json({ error: 'selected mode needs at least one platform' }, 422)
+  if (mode !== 'selected') grants = []
   const id = 'cli_' + b64url(crypto.getRandomValues(new Uint8Array(9)))
   const token = await signToken(env.SIGNING_KEY, id, Number(env.TOKEN_TTL_SECONDS || 3600))
   const expires = expires_in_hours ? Date.now() + expires_in_hours * 3600 * 1000 : null
-  await env.DB.prepare('INSERT INTO clients VALUES (?,?,?,?,?,?,?,0,1,NULL,0,0)')
-    .bind(id, name.slice(0, 60), kind, JSON.stringify(scopesList), JSON.stringify(platforms), new Date().toISOString(), expires).run()
-  await audit(env, id, 'client.create', '', true, kind)
-  return json({ id, token, token_type: 'Bearer', kind, scopes: scopesList, platforms, expires_at: expires, rate_limit }, 201)
+  await env.DB.prepare('INSERT INTO clients (id,name,kind,scopes,platforms,created_at,expires_at,revoked,enabled,last_used,request_count,error_count,platform_mode) VALUES (?,?,?,?,?,?,?,0,1,NULL,0,0,?)')
+    .bind(id, name.slice(0, 60), kind, JSON.stringify(scopesList), JSON.stringify(grants), new Date().toISOString(), expires, mode).run()
+  await audit(env, id, 'client.create', '', true, `kind=${kind} mode=${mode}`)
+  return json({ id, token, token_type: 'Bearer', kind, scopes: scopesList, platforms: grants,
+    platform_mode: mode, expires_at: expires, rate_limit }, 201)
 }
 
 export default {
@@ -102,6 +236,13 @@ export default {
         await env.DB.prepare('UPDATE clients SET last_used=? WHERE id=?').bind(new Date().toISOString(), claims.clientId).run()
         await audit(env, claims.clientId, 'verify', scope || '', true, 'ok')
         return json({ ok: true, client: { id: row.id, kind: row.kind, scopes, platforms: JSON.parse(row.platforms) }, exp: claims.exp })
+      }
+      if (path === '/v1/authorize' && method === 'POST') {
+        if (!(await serviceKeyOk(env, request))) {
+          await audit(env, 'service', 'authorize', '', false, 'service_authentication_failed')
+          return json({ error: 'service_authentication_required' }, 401)
+        }
+        return authorize(env, await bodyOf(request))
       }
       if (!owner(env, request) && path !== '/v1/recover') return json({ error: 'owner_authentication_required' }, 401)
 

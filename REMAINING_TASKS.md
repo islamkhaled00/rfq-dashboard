@@ -37,7 +37,33 @@
   `docs/security/SSRF_RESIDUAL_RISK.md`. Evidence: `test_netguard.py` 16/16; full backend
   suite **67 tests OK** (40 pre-existing + 11 authz + 16 netguard).
 
-**Next unfinished task (exact):** P0-2 — make the Cloudflare owner gateway an authoritative
+## BETA.2 CHECKPOINT — owner gateway (P0-2)
+
+**Done and verified (commit pending):**
+
+- Worker `POST /v1/authorize`: service-authenticated (`x-service-key`, distinct from the Owner
+  token and the signing key), binds one decision to (token → client, operation, scope, canonical
+  platform, record, audience, request id, nonce, issued_at), refuses stale requests and a
+  replayed request id (D1 `authorizations`), derives `none|selected|all` from the stored row,
+  audits every allow and deny, returns a 15-second decision. `issue()` canonicalises grants and
+  stores `platform_mode`.
+- `ai_bridge/owngateway.py`: three explicit configurations (authoritative / local_development /
+  refuses to start), one direct decision per protected operation, no cache, response-binding
+  checks, fail-closed on transport/shape/freshness; its own outbound call goes through netguard.
+- `server.py`: in authoritative mode local SQLite rows are not authority (a locally minted token
+  is refused by the Worker), `PlatformScope` revalidates every targeted operation immediately
+  before execution, `/api/ai/status` reports `authorization.mode`, and the local OAuth AS refuses
+  to mint tokens the Worker cannot verify.
+- Evidence: `ai_bridge/test_owner_gateway.py` 10/10 — 8 run against real `wrangler dev` (workerd
+  + local D1): allow, scope denial, platform denial, local-row bypass, revocation, kill switch +
+  single-use recovery, replay, stale request, service-key limits, outage fail-closed. Full
+  backend suite **83 tests OK**.
+- `tools/run-acceptance.sh` gained a mandatory step: `owner gateway integration` with
+  `RFQ_REQUIRE_WORKER=1` (a missing wrangler fails the gate instead of skipping).
+
+**Next unfinished task (exact):** P0-4 — replace the client-side mock authentication
+(src/features/auth/sign-in/components/user-auth-form.tsx still sets `mockUser` and
+`mock-access-token` with no server call) with a server-verified session. — make the Cloudflare owner gateway an authoritative
 dependency for protected operations. Today `gateway.py` verifies credentials from the local
 SQLite `clients` table and never calls `owner-gateway/worker.js`; there is no `/v1/authorize`
 call, no revocation-propagation delay measurement, and no fail-closed behaviour when the
