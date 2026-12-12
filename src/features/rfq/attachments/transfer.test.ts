@@ -120,7 +120,8 @@ describe('attachment transfer client', () => {
   })
 
   it('encodes the download path and digests bytes as lowercase hex', async () => {
-    expect(downloadUrl('RFQ/1', 'en', 2)).toBe('http://127.0.0.1:8798/api/ai/attachments/blob/RFQ%2F1/en/2')
+    // Same-origin by default: no localhost address may appear in any bundle.
+    expect(downloadUrl('RFQ/1', 'en', 2)).toBe('/api/ai/attachments/blob/RFQ%2F1/en/2')
     const digest = await sha256Hex(new Blob(['abc']))
     expect(digest).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   })

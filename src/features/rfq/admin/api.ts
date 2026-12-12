@@ -23,9 +23,9 @@ const OWNER_LOCKED =
 const OWNER_LOCKED_EN =
   'Owner service refused the request: no owner session. Open owner-access.html from the owner data folder, then retry.'
 const OFFLINE =
-  'تعذّر الوصول إلى خدمة المالك على 127.0.0.1:8798 — شغّل START-AI-REVIEW.cmd ثم أعد المحاولة.'
+  'تعذّر الوصول إلى خدمة المالك — تأكد من تشغيل الخدمة ثم أعد المحاولة.'
 const OFFLINE_EN =
-  'Could not reach the owner service on 127.0.0.1:8798 — start START-AI-REVIEW.cmd, then retry.'
+  'Could not reach the owner service — start it, then retry.'
 
 export function errorText(error: unknown, lang: Language): string {
   if (error instanceof AdminError) {

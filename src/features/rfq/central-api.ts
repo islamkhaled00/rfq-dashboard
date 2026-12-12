@@ -1,7 +1,14 @@
 import type { RfqRecord } from './model'
 import { parseStoredRecords } from './request-lifecycle'
 
-export const BRIDGE = 'http://127.0.0.1:8798'
+/**
+ * Base URL of the AI bridge.
+ *
+ * Production serves the UI and the bridge from one origin through a reverse proxy, so the
+ * default is empty (same-origin `/api/ai/...`) and no localhost address can leak into a
+ * production bundle. Development sets VITE_BRIDGE_URL in `.env.development.local`.
+ */
+export const BRIDGE = (import.meta.env.VITE_BRIDGE_URL ?? '').replace(/\/$/, '')
 export type CentralEntry = {
   id: string
   revision: number
