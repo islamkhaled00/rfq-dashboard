@@ -365,5 +365,51 @@ class AttachmentTransferTests(unittest.TestCase):
         self.assertEqual(self.download(writer, 'P1-EG-1', slot=1).status_code, 404)
 
 
+    # ---------- authorized deletion ----------
+    def test_21_owner_can_delete_and_the_bytes_are_gone(self):
+        blob = os.urandom(2048)
+        digest = hashlib.sha256(blob).hexdigest()
+        issued = self.http.post('/api/ai/attachments/tickets', json={
+            'rfq_id': 'P1-EG-1', 'language': 'en', 'slot': 2, 'name': 'del.pdf',
+            'content_type': 'application/pdf', 'size': len(blob)}, headers=self.headers)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        stored = self.http.post('/api/ai/attachments/upload', content=blob,
+                                headers={**self.headers, 'X-RFQ-Ticket': issued.json()['ticket'],
+                                         'Content-Type': 'application/octet-stream'})
+        self.assertEqual(stored.status_code, 201, stored.text)
+        removed = self.http.delete('/api/ai/attachments/blob/P1-EG-1/en/2', headers=self.headers)
+        self.assertEqual(removed.status_code, 200, removed.text)
+        self.assertEqual(removed.json()['sha256'], digest)
+        self.assertEqual(self.http.get('/api/ai/attachments/blob/P1-EG-1/en/2',
+                                       headers=self.headers).status_code, 404)
+
+    def test_22_other_platform_cannot_delete(self):
+        blob = os.urandom(1024)
+        issued = self.http.post('/api/ai/attachments/tickets', json={
+            'rfq_id': 'P1-EG-1', 'language': 'ar', 'slot': 2, 'name': 'keep.pdf',
+            'content_type': 'application/pdf', 'size': len(blob)}, headers=self.headers).json()['ticket']
+        self.assertEqual(self.http.post('/api/ai/attachments/upload', content=blob,
+                                        headers={**self.headers, 'X-RFQ-Ticket': issued,
+                                                 'Content-Type': 'application/octet-stream'}).status_code, 201)
+        refused = self.http.delete('/api/ai/attachments/blob/P1-EG-1/ar/2',
+                                   headers={'Authorization': 'Bearer ' + self._fixtures['sa']['token']})
+        self.assertEqual(refused.status_code, 403, refused.text)
+        self.assertEqual(self.download(self._fixtures['writer'], 'P1-EG-1', slot=2).status_code, 200)
+
+    def test_23_delete_without_the_scope_is_refused(self):
+        reader = self._make_client(self, 'p1-noscope', [], kind='reporting',
+                                   scopes=['mcp.access', 'attachments.read', 'rfq.read'])
+        refused = self.http.delete('/api/ai/attachments/blob/P1-EG-1/ar/2',
+                                   headers={'Authorization': 'Bearer ' + reader['token']})
+        self.assertEqual(refused.status_code, 403, refused.text)
+
+    def test_24_a_second_delete_of_the_same_slot_is_404(self):
+        first = self.http.delete('/api/ai/attachments/blob/P1-EG-1/ar/2', headers=self.headers)
+        self.assertEqual(first.status_code, 200, first.text)
+        again = self.http.delete('/api/ai/attachments/blob/P1-EG-1/ar/2', headers=self.headers)
+        self.assertEqual(again.status_code, 404, again.text)
+        self.assertIn('attachment_not_found', again.json()['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

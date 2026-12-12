@@ -174,6 +174,7 @@ class Attachments:
         return record, blob
 
     def delete(self, rfq_id, language, slot):
+        """Remove the metadata row and, if nothing else references it, the stored bytes."""
         record = self.get(rfq_id, language, slot)
         with self.store.tx() as db:
             db.execute('DELETE FROM attachments WHERE rfq_id=? AND language=? AND slot=?',

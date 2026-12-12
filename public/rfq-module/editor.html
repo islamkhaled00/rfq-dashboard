@@ -1048,6 +1048,13 @@
           ui.bar.value = ui.bar.max;
           ui.retry.hidden = true;
           if (ui.remove) ui.remove.hidden = false;
+          if (ui.preview) ui.preview.remove();
+          ui.preview = document.createElement('a');
+          ui.preview.href = '/api/ai/attachments/blob/' + encodeURIComponent(rfqId) + '/' + language + '/' + slot;
+          ui.preview.target = '_blank';
+          ui.preview.rel = 'noopener';
+          ui.preview.textContent = language === 'ar' ? 'معاينة / تنزيل' : 'Preview / download';
+          ui.status.parentNode.insertBefore(ui.preview, ui.status.nextSibling);
           document.dispatchEvent(new CustomEvent('rfq-attachment-stored', {
             detail: { slot: file.slot, sha256: body.sha256, size: body.size }
           }));
@@ -1098,7 +1105,28 @@
           upload(current, ui);
         });
         if (remove) {
-          remove.addEventListener('click', function () { delete serverState[slot]; });
+          remove.addEventListener('click', function () {
+            if (!serverState[slot]) { delete serverState[slot]; return; }
+            remove.disabled = true;
+            fetch('/api/ai/attachments/blob/' + encodeURIComponent(rfqId) + '/' + language + '/' + slot, {
+              method: 'DELETE', credentials: 'same-origin',
+              headers: { 'X-RFQ-Review': '1' }
+            }).then(function (r) {
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+              delete serverState[slot];
+              input.value = '';
+              bar.hidden = true;
+              ui.status.className = 'xfer';
+              ui.status.textContent = language === 'ar' ? 'تم حذف المرفق من الخادم' : 'Attachment deleted on the server';
+              if (ui.preview) { ui.preview.remove(); ui.preview = null; }
+              remove.hidden = true;
+            }).catch(function () {
+              ui.status.className = 'xfer err';
+              ui.status.textContent = (language === 'ar'
+                ? 'تعذر حذف المرفق؛ أعد المحاولة'
+                : 'Could not delete the attachment; retry');
+            }).then(function () { remove.disabled = false; });
+          });
         }
       })(slot);
     }

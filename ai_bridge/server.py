@@ -1356,6 +1356,20 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                                  request.headers.get('x-rfq-sha256') or None,
                                                  confirm=confirm)
                 return JSONResponse(result, status_code=201)
+            if path.startswith('/api/ai/attachments/blob/') and request.method == 'DELETE':
+                client, is_owner = transfer_client(request, 'delete_attachment')
+                params = request.path_params
+                record = (central.get(params['rfq']).get('record') or {})
+                if not record:
+                    raise BridgeError(404, 'unknown_rfq')
+                if not is_owner:
+                    transfer_authorize(client, 'delete_attachment', record)
+                removed = attachments_store.get(params['rfq'], params['language'], int(params['slot']))
+                attachments_store.delete(params['rfq'], params['language'], int(params['slot']))
+                gateway.audit(client['id'], 'attachment_delete', 'attachments.delete', True,
+                              f"{params['rfq']}:{params['slot']}:{removed['sha256'][:12]}")
+                return JSONResponse({'deleted': True, 'slot': int(params['slot']),
+                                     'sha256': removed['sha256']})
             if path.startswith('/api/ai/attachments/blob/'):
                 client, is_owner = transfer_client(request, 'download_attachment')
                 params = request.path_params
@@ -1407,7 +1421,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/agent-key', api, methods=['POST']),
         Route('/api/ai/attachments/tickets', api, methods=['POST']),
         Route('/api/ai/attachments/upload', api, methods=['POST']),
-        Route('/api/ai/attachments/blob/{rfq}/{language}/{slot}', api, methods=['GET']),
+        Route('/api/ai/attachments/blob/{rfq}/{language}/{slot}', api, methods=['GET', 'DELETE']),
         Route('/api/ai/clients', api, methods=['GET', 'POST']),
         Route('/api/ai/clients/{id}/enable', api, methods=['POST']),
         Route('/api/ai/clients/{id}/platforms', api, methods=['POST']),
