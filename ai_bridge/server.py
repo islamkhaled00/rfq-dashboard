@@ -766,9 +766,25 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             'requests': len(_record_rows()),
             'platforms': len(platforms.list()),
         }
+        # A database dump alone cannot restore attachments, so the stored bytes travel in the
+        # same archive under their digest path: extracting it reproduces the blob layout.
+        packed = attachments_store.archive_entries()
+        stored = [entry for entry in packed if entry['bytes'] is not None]
+        missing = [entry for entry in packed if entry['bytes'] is None]
+        manifest['attachments'] = {
+            'total': len(packed),
+            'stored': len(stored),
+            'missing': [{'rfq_id': entry['record']['rfq_id'], 'language': entry['record']['language'],
+                         'slot': entry['record']['slot'], 'sha256': entry['record']['sha256']}
+                        for entry in missing],
+            'complete': not missing,
+        }
         path = folder / f'rfq-backup-{stamp}.zip'
         with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.write(snapshot, 'rfq.sqlite3')
+            for entry in stored:
+                digest = entry['record']['sha256']
+                archive.writestr(f'blobs/{digest[:2]}/{digest}', entry['bytes'])
             archive.writestr('manifest.json', json.dumps(manifest, indent=1))
         snapshot.unlink()
         blob = path.read_bytes()

@@ -149,6 +149,24 @@ security records, and an isolated restore test on synthetic data), then sensitiv
 approvals with adversarial untrusted-content tests, then distributed rate limiting, engineer
 package, documentation and the full acceptance gate.
 
+## BETA.2 CHECKPOINT — attachments accepted (Playwright + quota + revocation)
+
+- Real-browser IndexedDB migration through the shipped `migrate.ts`/`uploadAttachment`
+  (Playwright, origin http://127.0.0.1:8788): **11/11** — ar/en associations, digests, duplicate
+  skip, preservation of originals, failed-item recovery, unauthorized refusal, no page errors.
+  `tools/run-attachment-idb-check.sh` reproduces it; screenshot in `qa/beta2-evidence/`.
+- Two production defects found only by that path and fixed: `X-RFQ-SHA256` was not exposed to
+  browser JS (no client could verify a download), and HEAD was not allowed on the blob route.
+- Quota is reserved atomically and refunded on a failed commit; `test_27` proves a credential
+  revoked mid-stream discards the upload and leaves no staging file; `test_28` proves two
+  concurrent uploads under a one-file quota yield exactly [201, 429].
+- test_transfers 28/28, backend suite 145 OK.
+
+**Next unfinished task (exact):** data protection and isolated backup restoration — owner-only
+full backup, ordinary exports free of credentials, and a restore into a fresh store verified
+record by record with attachment digests. After that: sensitive-operation approvals, supplier
+directory isolation, distributed rate limiting, P2 refinements, engineer package, docs, release.
+
 ## BETA.2 CHECKPOINT — transfer authorization revalidation (section 1.D)
 
 - The upload route re-resolves the bearer credential and re-checks record/platform authority
