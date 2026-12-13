@@ -1254,7 +1254,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             if path == '/api/ai/bootstrap':
                 token = store.consume_bootstrap(request.query_params.get('code', ''))
                 response = RedirectResponse(ui_origin + '/rfq?view=ai', status_code=303)
-                response.set_cookie(COOKIE, token, httponly=True, samesite='strict', secure=False, max_age=43200, path='/api/ai')
+                # Secure when the process is configured for TLS (RFQ_COOKIE_SECURE=1); a
+                # hardcoded False left the owner session cookie readable over plain http.
+                response.set_cookie(COOKIE, token, httponly=True, samesite='strict',
+                                    secure=authn.cookie_secure, max_age=43200, path='/api/ai')
                 return response
             bearer = request.headers.get('authorization', '').startswith('Bearer ')
             transfer = path in ('/api/ai/attachments/tickets', '/api/ai/attachments/upload',

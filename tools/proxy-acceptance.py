@@ -167,7 +167,7 @@ def main():
     # The test proxy serves https://127.0.0.1:8443 with a certificate this run generates, so the
     # bridge is told that exact origin. Cookie security is NOT weakened: the bridge keeps
     # RFQ_COOKIE_SECURE behaviour, and the proxy terminates TLS.
-    env = dict(os.environ, RFQ_ALLOW_HTTPS_ORIGIN='1')
+    env = dict(os.environ, RFQ_ALLOW_HTTPS_ORIGIN='1', RFQ_COOKIE_SECURE='1')
     bridge_proc = subprocess.Popen([sys.executable, '-m', 'ai_bridge', '--port', str(BRIDGE_PORT),
                                     '--ui-origin', f'https://127.0.0.1:{PROXY_PORT}',
                                     '--data-dir', str(DATA / 'store')],
@@ -175,6 +175,19 @@ def main():
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     proxy = None
     try:
+        # A synthetic RFQ so the transfer checks exercise a real record rather than a 404.
+        sys.path.insert(0, str(ROOT))
+        from ai_bridge.central import Central
+        from ai_bridge.store import Store
+        Central(Store(DATA / 'store')).save({
+            'id': 'PXY-1', 'title': {'ar': 'طلب وسيط', 'en': 'Proxy request'},
+            'company': {'ar': 'شركة', 'en': 'Company'}, 'sector': {'ar': 'قطاع', 'en': 'Sector'},
+            'description': {'ar': 'وصف', 'en': 'Description'},
+            'location': {'ar': 'مصر', 'en': 'Egypt'}, 'platform': 'supply', 'status': 'draft',
+            'expiry': '2027-12-31', 'reference': 'REF-PXY',
+            'reporting': {'platformId': 'made-eg', 'reference': 'P-PXY'},
+            'offers': [], 'activity': [],
+        }, 0, 'owner')
         # Wait for the bridge to write its single-use bootstrap link, not for a fixed delay.
         for _ in range(60):
             if (DATA / 'store' / 'owner-access.html').exists():
@@ -195,7 +208,10 @@ def main():
         code = re.search(r'code=([^"&]+)', link).group(1)
         bootstrap, _, headers = client.request('GET', f'/api/ai/bootstrap?code={code}')
         cookie_header = headers.get('set-cookie', '')
-        check('owner session cookie is HttpOnly and survives the TLS hop', bootstrap == 303 and 'HttpOnly' in cookie_header, cookie_header[:80])
+        attributes = cookie_header.lower()
+        check('session cookie is HttpOnly, Secure and SameSite across TLS',
+              bootstrap == 303 and 'httponly' in attributes and 'secure' in attributes
+              and 'samesite' in attributes, cookie_header[:120])
 
         status, body, _ = client.request('POST', '/api/ai/config', {'enabled': True},
                                          {'Origin': f'https://127.0.0.1:{PROXY_PORT}', 'X-RFQ-Review': '1'})
@@ -216,21 +232,26 @@ def main():
 
         blob = os.urandom(25 * 1024 * 1024)
         digest = hashlib.sha256(blob).hexdigest()
-        # The client credential works through the proxy (a 404 here is the missing RFQ, which
-        # proves the bridge read the request rather than the proxy failing it).
-        probe = client.request('POST', '/api/ai/attachments/tickets', {
-            'rfq_id': 'PXY-MISSING', 'language': 'ar', 'slot': 0, 'name': 'a.pdf',
-            'content_type': 'application/pdf', 'size': 1024},
+        ticket = client.request('POST', '/api/ai/attachments/tickets', {
+            'rfq_id': 'PXY-1', 'language': 'ar', 'slot': 0, 'name': 'big.pdf',
+            'content_type': 'application/pdf', 'size': len(blob)},
             {'Authorization': 'Bearer ' + token})
-        check('a bearer credential is accepted through the proxy', probe[0] in (200, 404), probe[0])
+        check('a 25 MiB transfer ticket is issued through the proxy', ticket[0] == 200,
+              ticket[0] if ticket[0] != 200 else ticket[1].get('max_bytes'))
 
-        # 25 MiB of body across the TLS proxy: it must reach the bridge, which refuses it for
-        # the missing ticket. The status is the bridge's, not a proxy error.
         upload = client.request('POST', '/api/ai/attachments/upload', blob,
                                 {'Authorization': 'Bearer ' + token,
+                                 'X-RFQ-Ticket': ticket[1]['ticket'],
                                  'Content-Type': 'application/octet-stream'})
-        check('a 25 MiB body crosses the proxy and gets a bridge decision',
-              upload[0] in (403, 404, 413, 503), upload[0])
+        check('25 MiB upload succeeds through HTTPS', upload[0] == 201,
+              upload[0] if upload[0] != 201 else upload[1].get('sha256', '')[:12])
+
+        fetched = client.request('GET', '/api/ai/attachments/blob/PXY-1/ar/0',
+                                 headers={'Authorization': 'Bearer ' + token}, expect_binary=True)
+        stored_digest = hashlib.sha256(fetched[1]).hexdigest() if fetched[0] == 200 else ''
+        check('download returns the same bytes (SHA-256 match)',
+              fetched[0] == 200 and len(fetched[1]) == len(blob) and stored_digest == digest,
+              f'{len(fetched[1]) if fetched[0] == 200 else fetched[1][:120]}')
 
         status, body, _ = client.request('GET', '/api/ai/oauth/authorize?client_id=none&response_type=code')
         check('OAuth authorize reaches the bridge through the proxy', status in (400, 401, 403, 404), status)
