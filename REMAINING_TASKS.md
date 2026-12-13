@@ -149,6 +149,25 @@ security records, and an isolated restore test on synthetic data), then sensitiv
 approvals with adversarial untrusted-content tests, then distributed rate limiting, engineer
 package, documentation and the full acceptance gate.
 
+## BETA.2 CHECKPOINT — supplier isolation + shared rate limiting + docs
+
+- Supplier directory isolation (`visibility` shared/private + owning `platform`, NULL never
+  public, contacts private, owner-only reclassification) with 12 tests.
+- Rate limiting: sliding window locally, `POST /v1/ratelimit` in the Worker with D1 for a
+  shared count, structured 429 + Retry-After; 5 local tests and 1 wrangler/D1 test.
+- The manifest ceiling now reads `RFQ_ATTACHMENT_MAX_BYTES` instead of its own constant.
+- `SECURITY_TEST_REPORT.md` and `PRODUCTION_READINESS_CHECKLIST.md` written from the actual
+  runs; `engineer/contracts/beta2-security-contracts.md` added and packaged (15 entries,
+  55 tools).
+- Backend suite **179 OK**, vitest 88/88, tsc clean, owner-gateway 22/22, IDB 11/11.
+
+**Next unfinished task (exact, release blocker B1):** make sensitive-operation approvals
+independent — the Worker must own the approval record and sign/verify it (`POST /v1/approvals`,
+an owner-session approval page on the Worker origin, and `POST /v1/approvals/verify` consumed by
+`approvals.consume` in authoritative mode), so the backend cannot approve its own destructive
+operations. Then: approval coverage for publication/mass-update/export paths, P2 refinements,
+proxy verification, release archives and publication.
+
 ## BETA.2 CHECKPOINT — backup/restore + single-use approvals
 
 - `download_backup` now carries attachment blobs (blobs/<sha[:2]>/<sha>) and a completeness
