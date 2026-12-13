@@ -8,7 +8,7 @@ Status legend: **PASS** (verified here), **DEPLOYMENT** (needs the owner's envir
 | ID | Item | Status | Evidence / why |
 |---|---|---|---|
 | B1 | Sensitive-operation approvals decided by the independent Owner Gateway | **PASS** | The Worker owns the approval row (`/v1/approvals/request`, `/v1/owner/approvals/decide`, `/v1/approvals/verify`); the backend can only request and consume. `test_owner_gateway.py` 28/28 against workerd + D1: service key cannot decide, local session refused, fabricated id refused, exactly one execution per approval, target binding, rejection, revocation after approval, expiry 410, concurrent consumption once. |
-| B2 | Attachment transfers exercised behind a real reverse proxy | **DEPLOYMENT** | `docs/security/PRODUCTION_PROXY.md` documents the required nginx shape (Host, Origin pass-through, unbuffered streaming, body size) and the verification commands; no proxy runs in this environment. |
+| B2 | Same-origin HTTPS reverse proxy exercised | **PASS (local)** | `tools/proxy-acceptance.py` runs a real TLS-terminating proxy in front of vite + the bridge: 10/10 — one origin for UI and API, HttpOnly session cookie across the TLS hop, exact Origin accepted / foreign origin refused, bearer credential accepted, a 25 MiB body crossing the proxy and getting a bridge decision, OAuth authorize reaching the bridge. A deployed nginx in the owner's environment is still RC.1. |
 | B3 | ChatGPT binary transfer verified with a real account | **DEPLOYMENT** | RC.1 activity. The HTTP transfer contract is tested; ChatGPT compatibility is not claimed. |
 | B4 | Live Cloudflare deployment (Worker + D1) | **DEPLOYMENT** | The Worker is tested locally with workerd + D1 only; `wrangler.toml` intentionally still holds `REPLACE_WITH_D1_ID`. |
 
@@ -55,7 +55,8 @@ Status legend: **PASS** (verified here), **DEPLOYMENT** (needs the owner's envir
 | Kill switch pauses protected operations, keeps recovery available | PASS |
 | Audit trail for every refusal and every approval consumption | PASS |
 | REMAINING_TASKS.md current | PASS (updated at each checkpoint) |
-| Engineer integration package regenerated from this commit | PASS |
+| P2 refinements (login localization, mobile density, rejection states, credential-source indicators) | **OPEN** | Not done. This is the only item keeping the Beta.2 tag from being created. |
+| Engineer integration package regenerated from this commit | PASS (rebuilt on demand with `tools/build-engineer-package.py --version v19-beta.2`) |
 | Release archives generated from the verified commit and checked | **not done** — blocked by B1/B2 |
 
 ## Honest summary
