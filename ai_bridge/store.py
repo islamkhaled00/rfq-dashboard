@@ -18,9 +18,14 @@ LIMIT = 256 * 1024
 
 
 class BridgeError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, retry_after: int | None = None,
+                 limit: int | None = None, window: int | None = None):
         super().__init__(message)
         self.status = status
+        # Structured throttling: callers get a machine-readable retry hint, never a bare 429.
+        self.retry_after = retry_after
+        self.limit = limit
+        self.window = window
 
 
 class Bilingual(BaseModel):

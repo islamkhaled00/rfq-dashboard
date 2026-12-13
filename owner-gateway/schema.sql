@@ -61,3 +61,6 @@ CREATE TABLE IF NOT EXISTS recovery (
 INSERT OR IGNORE INTO settings (key, value) VALUES
   ('kill_switch','0'),('enable_gateway','1'),('enable_mcp','1'),
   ('enable_chatgpt','1'),('enable_hermes','1'),('enable_platforms','1');
+
+CREATE TABLE IF NOT EXISTS rate_limits (k TEXT NOT NULL, bucket INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (k, bucket));
+CREATE INDEX IF NOT EXISTS rate_limits_bucket ON rate_limits (bucket);

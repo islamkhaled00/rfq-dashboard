@@ -605,6 +605,30 @@ export default {
         await audit(env, claims.clientId, 'verify', scope || '', true, 'ok')
         return json({ ok: true, client: { id: row.id, kind: row.kind, scopes, platforms: JSON.parse(row.platforms) }, exp: claims.exp })
       }
+      if (path === '/v1/ratelimit' && method === 'POST') {
+        if (!(await serviceKeyOk(env, request))) {
+          await audit(env, 'service', '/v1/ratelimit', '', false, 'service_authentication_failed')
+          return json({ error: 'service_authentication_required' }, 401)
+        }
+        const payload = await bodyOf(request)
+        const key = String(payload.key || '').slice(0, 200)
+        if (!key) return json({ error: 'key_required' }, 422)
+        const win = Math.max(1, Math.min(Number(payload.window) || 60, 3600))
+        const cap = Math.max(1, Math.min(Number(payload.limit) || 60, 100000))
+        const now = Math.floor(Date.now() / 1000)
+        const bucket = Math.floor(now / win)
+        // One row per bucket, incremented atomically; the previous bucket counts at half
+        // weight, which is the same sliding-window rule the backend applies locally.
+        await env.DB.prepare('CREATE TABLE IF NOT EXISTS rate_limits (k TEXT NOT NULL, bucket INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (k, bucket))').run()
+        await env.DB.prepare('INSERT INTO rate_limits (k, bucket, count) VALUES (?,?,1) ON CONFLICT(k,bucket) DO UPDATE SET count = count + 1').bind(key, bucket).run()
+        const current = await env.DB.prepare('SELECT count FROM rate_limits WHERE k=? AND bucket=?').bind(key, bucket).first()
+        const previous = await env.DB.prepare('SELECT count FROM rate_limits WHERE k=? AND bucket=?').bind(key, bucket - 1).first()
+        const used = ((previous ? previous.count : 0) / 2) + (current ? current.count : 1)
+        const retry = Math.max(1, win - (now % win))
+        const allowed = used <= cap
+        if (!allowed) await audit(env, key, '/v1/ratelimit', 'ratelimit', false, 'throttled')
+        return json({ allowed, used: Math.ceil(used), limit: cap, window: win, retry_after: retry })
+      }
       if (path.startsWith('/v1/oauth/') && method === 'POST' &&
           ['/v1/oauth/register', '/v1/oauth/issue', '/v1/oauth/refresh', '/v1/oauth/revoke'].includes(path)) {
         if (!(await serviceKeyOk(env, request))) {

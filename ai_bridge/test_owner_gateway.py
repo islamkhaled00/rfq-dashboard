@@ -329,6 +329,31 @@ class WorkerIntegrationTests(unittest.TestCase):
                               headers={'x-service-key': self.verify_secret})
         self.assertEqual(status, 401)
 
+    def test_10_shared_rate_limiter_counts_in_the_worker_store(self):
+        """The same key throttles across callers because the count lives in D1, not in a process."""
+        key = f'qa-{int(time.time() * 1000)}'
+        limit, window = 2, 60
+        first = http_json(f'{self.worker_base}/v1/ratelimit', 'POST',
+                          {'key': key, 'limit': limit, 'window': window},
+                          headers={'x-service-key': self.verify_secret})
+        self.assertEqual(first[0], 200, first[1])
+        self.assertTrue(first[1]['allowed'], first[1])
+        second = http_json(f'{self.worker_base}/v1/ratelimit', 'POST',
+                           {'key': key, 'limit': limit, 'window': window},
+                           headers={'x-service-key': self.verify_secret})
+        self.assertTrue(second[1]['allowed'], second[1])
+        third = http_json(f'{self.worker_base}/v1/ratelimit', 'POST',
+                          {'key': key, 'limit': limit, 'window': window},
+                          headers={'x-service-key': self.verify_secret})
+        self.assertEqual(third[0], 200, third[1])
+        self.assertFalse(third[1]['allowed'], third[1])
+        self.assertEqual(third[1]['limit'], limit)
+        self.assertGreaterEqual(third[1]['retry_after'], 1)
+        # The service credential is required; an unauthenticated caller is refused outright.
+        anonymous = http_json(f'{self.worker_base}/v1/ratelimit', 'POST',
+                              {'key': key, 'limit': limit, 'window': window})
+        self.assertEqual(anonymous[0], 401, anonymous[1])
+
     def test_06_replayed_request_identity_is_refused(self):
         created = self.worker_client('gw-replay', ['mcp.access', 'rfq.read'], ['made-eg'], 'selected')
         now = int(time.time())

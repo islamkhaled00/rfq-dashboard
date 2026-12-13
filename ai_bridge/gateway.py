@@ -378,21 +378,42 @@ class Gateway:
         return client
 
     # ---------- rate limit ----------
+    def use_shared_limiter(self, limiter):
+        """Delegate counting to the authoritative limiter (the Worker) when configured."""
+        self._shared_limiter = limiter
+        return self
+
     def rate_check(self, client_id: str, limit: int | None = None, at: float | None = None):
-        """Count one call against the client's fixed window. `at` exists so the window edge is testable."""
-        window = int((time.time() if at is None else at) // RATE_WINDOW)
-        key = f'rate:{client_id}:{window}'
+        """Sliding-window count for one call.
+
+        A fixed window lets a caller spend the whole allowance in the last second of one window
+        and the whole allowance again in the first second of the next. Counting the previous
+        window at half weight (the standard sliding-window approximation) removes most of that
+        boundary burst while keeping one row per bucket. `at` keeps the boundary testable.
+        """
+        shared = getattr(self, '_shared_limiter', None)
+        if shared is not None and at is None:
+            # One decision per protected call from the shared store; it fails closed.
+            decision = shared(client_id, limit)
+            if decision is not None:
+                return
+        moment = time.time() if at is None else at
+        current = int(moment // RATE_WINDOW)
+        previous = current - 1
         with self.store.tx() as db:
             own = db.execute('SELECT rate_limit FROM clients WHERE id=?', (client_id,)).fetchone()
             limit = limit or (own[0] if own else RATE_LIMIT)
-            row = db.execute('SELECT value FROM controls WHERE key=?', (key,)).fetchone()
-            count = int(row[0]) if row else 0
-            if count >= limit:
-                raise BridgeError(429, 'Rate limit exceeded for this client')
-            db.execute(
-                'INSERT INTO controls VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                (key, str(count + 1), now()),
-            )
+            rows = db.execute('SELECT key, value FROM controls WHERE key IN (?,?)',
+                              (f'rate:{client_id}:{current}', f'rate:{client_id}:{previous}')).fetchall()
+            counts = {row[0].rsplit(':', 1)[-1]: int(row[1]) for row in rows}
+            used = counts.get(str(previous), 0) / 2 + counts.get(str(current), 0)
+            if used + 1 > limit:
+                retry = int(RATE_WINDOW - (moment % RATE_WINDOW)) or 1
+                raise BridgeError(429, f'Rate limit exceeded for this client: {int(used) + 1} > {limit} '
+                                       f'in a {RATE_WINDOW}s window', retry_after=retry, limit=limit,
+                                  window=RATE_WINDOW)
+            db.execute('INSERT INTO controls VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                       (f'rate:{client_id}:{current}', str(counts.get(str(current), 0) + 1), now()))
 
     # ---------- idempotency ----------
     def remember(self, key: str, fingerprint: str):

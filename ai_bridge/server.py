@@ -7,6 +7,7 @@ import functools
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import time
 import zipfile
@@ -206,6 +207,26 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     transfers = Transfers(store, attachments_store, resolve=bearer_client,
                           authorize=transfer_authorize, audit=gateway.audit)
     approvals = Approvals(store)
+
+    # Shared enforcement: in production the count lives in the Worker's D1, not in each
+    # process, so N instances cannot multiply a client's allowance.
+    if str(os.environ.get('RATE_LIMIT_BACKEND', '')).lower() == 'worker':
+        if not owner_gateway.authoritative:
+            raise RuntimeError('RATE_LIMIT_BACKEND=worker requires OWNER_GATEWAY_URL and '
+                               'OWNER_GATEWAY_VERIFY_SECRET: a shared limiter needs a shared store')
+
+        def shared_rate(client_id, limit):
+            decision = owner_gateway.rate(f'client:{client_id}', limit or RATE_WINDOW,
+                                          RATE_WINDOW)
+            if decision.get('allowed'):
+                return decision
+            raise BridgeError(429, f"shared_rate_limit: {decision.get('used')} > "
+                                   f"{decision.get('limit')} in {decision.get('window')}s",
+                              retry_after=int(decision.get('retry_after') or 1),
+                              limit=int(decision.get('limit') or 0),
+                              window=int(decision.get('window') or RATE_WINDOW))
+
+        gateway.use_shared_limiter(shared_rate)
 
     def approval_gate(tool, target, params=None):
         """Sensitive operations need a single-use owner approval bound to this exact call."""
@@ -1509,7 +1530,15 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 return JSONResponse(store.update(ident, data['revision'], data['data'], 'owner'))
             return JSONResponse(store.get(ident))
         except BridgeError as exc:
-            return JSONResponse({'error': str(exc)}, status_code=exc.status)
+            headers = {'Cache-Control': 'no-store'}
+            payload = {'error': str(exc)}
+            if exc.status == 429:
+                # Structured throttling: a retry hint in both the body and the header.
+                payload.update({'retry_after': exc.retry_after, 'limit': exc.limit,
+                                'window': exc.window, 'retryable': True})
+                if exc.retry_after:
+                    headers['Retry-After'] = str(exc.retry_after)
+            return JSONResponse(payload, status_code=exc.status, headers=headers)
 
     sdk_app = server.streamable_http_app(stateless_http=True, json_response=True, max_request_body_size=LIMIT, host='127.0.0.1')
     sdk_app.routes.extend([

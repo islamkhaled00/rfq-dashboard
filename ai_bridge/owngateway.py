@@ -121,6 +121,15 @@ class OwnerGateway:
             raise BridgeError(403, f"gateway_denied: {data.get('error', 'denied')}")
         raise BridgeError(503, f"gateway_invalid_response: {what} status {response['status']}")
 
+    def rate(self, key, limit, window=60):
+        """Ask the Worker to count one call in the shared limiter.
+
+        Returns the decision dict, or raises 503 when the Worker cannot answer: a shared
+        limiter that silently stops counting is worse than a refused request.
+        """
+        return self._post('/v1/ratelimit', {'key': key, 'limit': limit, 'window': window},
+                          'rate limit decision')
+
     def register_oauth_client(self, client_id, name, scopes, redirect_uris):
         """Mirror the client's exact redirect URIs into the authoritative registry.
 
