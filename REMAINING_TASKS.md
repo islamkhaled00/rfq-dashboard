@@ -149,6 +149,21 @@ security records, and an isolated restore test on synthetic data), then sensitiv
 approvals with adversarial untrusted-content tests, then distributed rate limiting, engineer
 package, documentation and the full acceptance gate.
 
+## BETA.2 CHECKPOINT — approval coverage (publication, exports, deletion)
+
+- Publication/unpublication gated before the transport (428 without approval, 503 only when
+  granted) using `assert_granted`, which validates without spending the owner's approval.
+- Exports classified server-side: sensitive when the caller is unrestricted or the visible set
+  spans platforms; a single-platform export stays usable. `export_csv`/`export_archive` gate the
+  sensitive case.
+- Attachment deletion gated for client credentials; the owner console is exempt.
+- Backend suite **188 OK**, approvals 13/13.
+
+**Next unfinished task (exact):** the local reverse-proxy verification (nginx on a local HTTPS
+origin in front of vite + bridge, exercising cookies, Origin/CSRF, OAuth callback, 25 MiB
+streaming), then the P2 refinements, then regenerate the engineer package and publish
+`v19.0.0-beta.2` with its archives and checksums. Nothing else in the security plan is open.
+
 ## BETA.2 CHECKPOINT — supplier isolation + shared rate limiting + docs
 
 - Supplier directory isolation (`visibility` shared/private + owning `platform`, NULL never
