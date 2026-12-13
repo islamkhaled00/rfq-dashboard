@@ -177,16 +177,22 @@ class D1MigrationTests(unittest.TestCase):
         log = tempfile.TemporaryFile()
         process = subprocess.Popen(args, cwd=GATEWAY_DIR, env=env, stdout=log, stderr=subprocess.STDOUT)
         base = f'http://127.0.0.1:{port}'
-        for _ in range(160):
+        deadline = time.time() + 60
+        while time.time() < deadline:
             try:
                 status, data = http_json(base + '/health', timeout=2)
                 if status == 200 and data.get('ok'):
-                    return process, base
+                    # A leftover worker from an earlier run could be holding this port; only the
+                    # instance we just started knows this run's synthetic owner token.
+                    login, _ = http_json(base + '/v1/owner/login', 'POST',
+                                         {'token': self.owner_token}, timeout=5)
+                    if login == 200:
+                        return process, base
             except Exception:
                 pass
             time.sleep(.25)
         process.kill()
-        raise RuntimeError('worker did not start')
+        raise RuntimeError('worker did not start (or the port belonged to another instance)')
 
     @staticmethod
     def stop_worker(process):
@@ -250,9 +256,11 @@ class D1MigrationTests(unittest.TestCase):
     def test_05_legacy_credentials_are_rejected_and_reissued_ones_work(self):
         process, base = self.start_worker()
         try:
+            self.apply_migrations()
             legacy = mint(self.signing_key, 'cli_enabled')
             status, body = http_json(base + '/v1/verify', 'POST', {'token': legacy, 'scope': 'rfq.read'})
-            self.assertEqual(status, 401, body)
+            row_jti = (self.sql("SELECT token_jti FROM clients WHERE id='cli_enabled'") or [{}])[0]
+            self.assertEqual(status, 401, f'stored row: {row_jti} body: {body}')
             self.assertEqual(body['error'], 'superseded_token', body)
 
             # Owner-authorised reissue: the console stores a fresh jti on the row and mints a
@@ -287,6 +295,72 @@ class D1MigrationTests(unittest.TestCase):
             status, body = http_json(base + '/v1/verify', 'POST', {'token': oauth_like})
             self.assertEqual(status, 401, body)
             self.assertNotEqual(body['error'], 'superseded_token', body)
+        finally:
+            self.stop_worker(process)
+
+    def verify(self, base, token):
+        return http_json(base + '/v1/verify', 'POST', {'token': token})
+
+    def test_07_credential_policy_matrix(self):
+        """Every credential class, through /v1/verify and /v1/authorize."""
+        process, base = self.start_worker()
+        try:
+            cases = []
+
+            def check(label, token, expected_status, expected_error):
+                status, body = self.verify(base, token)
+                cases.append((label, status, body.get('error')))
+                self.assertEqual(status, expected_status, f'{label}: {body}')
+                if expected_error:
+                    self.assertEqual(body['error'], expected_error, f'{label}: {body}')
+
+            # 1/2. historical shapes: no family, no jti - the signature layer refuses them
+            client_id, exp = 'cli_enabled', int(time.time()) + 600
+            for label, payload in (('no-family', f'{client_id}.{exp}.j_jti1'),
+                                   ('no-jti', f'{client_id}.{exp}..api')):
+                sig = b64url(hmaclib.new(self.signing_key.encode(), payload.encode(),
+                                         hashlib.sha256).digest())
+                check(label, f'{payload}.{sig}', 401, 'invalid_token')
+
+            # 3/4. API family against a null / mismatched stored jti
+            check('null-stored-jti', mint(self.signing_key, 'cli_enabled'), 401, 'superseded_token')
+            check('mismatched-jti', mint(self.signing_key, 'cli_enabled', jti='j_other'),
+                  401, 'superseded_token')
+
+            # 5. unknown family never becomes a way around the API rule
+            check('unknown-family', mint(self.signing_key, 'cli_enabled', fam='internal'),
+                  401, 'unknown_credential_family')
+
+            # 6/14. a reissued credential works and keeps its grants
+            reissued = 'j_rc1b_reissued'
+            self.sql(f"UPDATE clients SET token_jti='{reissued}' WHERE id='cli_enabled'")
+            status, body = self.verify(base, mint(self.signing_key, 'cli_enabled', jti=reissued))
+            self.assertEqual(status, 200, body)
+            self.assertEqual(body['client']['platforms'], ['made-eg'])
+            self.assertEqual(body['client']['scopes'], ['mcp.access', 'rfq.read'])
+
+            # 7. the superseded credential dies with the reissue
+            check('superseded', mint(self.signing_key, 'cli_enabled', jti='j_before_reissue'),
+                  401, 'superseded_token')
+
+            # 8/9. legacy revoked and disabled clients stay refused
+            check('revoked', mint(self.signing_key, 'cli_revoked'), 401, 'revoked_or_disabled')
+            check('disabled', mint(self.signing_key, 'cli_disabled'), 401, 'revoked_or_disabled')
+
+            # 10/11. OAuth family is not judged by the API generation rule, but must be a real
+            # family; an unknown one is refused above.
+            status, body = self.verify(base, mint(self.signing_key, 'cli_enabled', fam='oauth'))
+            self.assertNotEqual(body.get('error'), 'superseded_token', body)
+
+            # 13. the same policy through /v1/authorize (service credential, not owner)
+            status, body = http_json(base + '/v1/authorize', 'POST', {
+                'request_id': 'a' * 32, 'nonce': 'b' * 32, 'issued_at': int(time.time()),
+                'token': mint(self.signing_key, 'cli_enabled', jti='j_before_reissue'),
+                'operation': 'list_rfqs', 'scope': 'rfq.read', 'platform': 'made-eg',
+                'record': '', 'audience': 'http://127.0.0.1:8799/mcp'},
+                headers={'x-service-key': self.verify_secret})
+            self.assertEqual(status, 401, body)
+            self.assertEqual(body['error'], 'superseded_token', body)
         finally:
             self.stop_worker(process)
 

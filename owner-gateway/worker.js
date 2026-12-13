@@ -49,6 +49,26 @@ export async function verifyToken(signingKey, token, now = Math.floor(Date.now()
   return expected === sig ? { clientId, exp: Number(exp), jti, fam } : null
 }
 
+/**
+ * One credential validator, used by /v1/verify and /v1/authorize.
+ *
+ * Family is not optional: a token that does not declare a known family is refused, so a credential
+ * can never reach the API by *omitting* its classification. API credentials must match the jti
+ * stored on their client row - a null stored jti can never match anything, which is what retires
+ * credentials issued before RC.1. OAuth credentials keep their own lifecycle (grant at issuance,
+ * family revocation above) and are not judged by the API generation rule.
+ */
+export const CREDENTIAL_FAMILIES = new Set(['api', 'oauth'])
+
+export function credentialProblem(row, claims) {
+  const fam = String((claims && claims.fam) || '')
+  if (!CREDENTIAL_FAMILIES.has(fam)) return 'unknown_credential_family'
+  if (fam !== 'api') return null
+  const stored = String((row && row.token_jti) || '')
+  if (!stored) return 'superseded_token'
+  return stored === claims.jti ? null : 'superseded_token'
+}
+
 async function tokenDead(env, claims, now) {
   const revoked = await env.DB.prepare('SELECT 1 AS hit FROM revoked_tokens WHERE jti=?').bind(claims.jti).first()
   if (revoked) return 'token_revoked'
@@ -235,9 +255,10 @@ async function authorize(env, body) {
   // Rotation issues a new jti and stores it on the row; any earlier API token is superseded even
   // though its signature is still valid. OAuth access tokens carry their own family and are
   // validated against oauth_tokens instead.
-  if (claims.fam === 'api' && String(row.token_jti || '') !== claims.jti) {
-    await audit(env, row.id, operation, scope, false, 'superseded_token')
-    return json({ ok: false, error: 'superseded_token' }, 401)
+  const credential = credentialProblem(row, claims)
+  if (credential) {
+    await audit(env, row.id, operation, scope, false, credential)
+    return json({ ok: false, error: credential }, 401)
   }
   const client = clientView(row)
   if (!client.scopes.includes('mcp.access')) {
@@ -722,9 +743,10 @@ export default {
         if (!claims) return json({ ok: false, error: 'invalid_token' }, 401)
         const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0 AND enabled=1').bind(claims.clientId).first()
         if (!row) return json({ ok: false, error: 'revoked_or_disabled' }, 401)
-        if (claims.fam === 'api' && String(row.token_jti || '') !== claims.jti) {
-          await audit(env, claims.clientId, 'verify', scope || '', false, 'superseded_token')
-          return json({ ok: false, error: 'superseded_token' }, 401)
+        const credential = credentialProblem(row, claims)
+        if (credential) {
+          await audit(env, claims.clientId, 'verify', scope || '', false, credential)
+          return json({ ok: false, error: credential }, 401)
         }
         const scopes = readList(row.scopes)
         if (scope && !scopes.includes(scope)) {
