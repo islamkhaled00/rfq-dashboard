@@ -1,3 +1,6 @@
+-- Fresh installations: apply this file, then `wrangler d1 migrations apply <database> --local`
+-- (or without --local for the owner's own database). The versioned migrations add the
+-- RC.1 columns and are also what upgrades an existing deployment.
 -- D1 schema for the owner-controlled gateway (control plane only, no commercial data)
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS clients (
@@ -6,7 +9,7 @@ CREATE TABLE IF NOT EXISTS clients (
   created_at TEXT NOT NULL, expires_at REAL, revoked INTEGER NOT NULL DEFAULT 0,
   enabled INTEGER NOT NULL DEFAULT 1, last_used TEXT, request_count INTEGER NOT NULL DEFAULT 0,
   error_count INTEGER NOT NULL DEFAULT 0,
-  platform_mode TEXT, token_jti TEXT
+  platform_mode TEXT
 );
 -- One row per authorization request id: the Worker refuses a replayed request_id, which is
 -- what makes a captured decision unusable a second time.

@@ -310,6 +310,26 @@ async function adminSession(env, request) {
 }
 
 /**
+ * A Worker can be deployed before its migration has run. In that state the clients table has no
+ * token_jti column, and silently treating every token as superseded would look like a credential
+ * problem instead of an unmigrated database. Probe once per isolate and refuse with a message
+ * that names the real cause.
+ */
+let TOKEN_JTI_READY = null
+async function tokenJtiReady(env) {
+  if (TOKEN_JTI_READY !== null) return TOKEN_JTI_READY
+  try {
+    await env.DB.prepare('SELECT token_jti FROM clients LIMIT 1').first()
+    TOKEN_JTI_READY = true
+  } catch {
+    TOKEN_JTI_READY = false
+  }
+  return TOKEN_JTI_READY
+}
+
+const SCHEMA_REQUIRED = () => json({ ok: false, error: 'schema_migration_required' }, 503)
+
+/**
  * What the global kill switch still allows.
  *
  * The switch exists to stop every ordinary client operation, not to lock the owner out of his own
@@ -696,6 +716,7 @@ export default {
         return json({ ok: true, service: 'rfq-owner-gateway', controls: await controlRow(env) })
       }
       if (path === '/v1/verify' && method === 'POST') {
+        if (!(await tokenJtiReady(env))) return SCHEMA_REQUIRED()
         const { token, scope } = await bodyOf(request)
         const claims = await verifyToken(env.SIGNING_KEY, token)
         if (!claims) return json({ ok: false, error: 'invalid_token' }, 401)
@@ -849,6 +870,7 @@ export default {
         return oauthRevoke(env, payload)
       }
       if (path === '/v1/authorize' && method === 'POST') {
+        if (!(await tokenJtiReady(env))) return SCHEMA_REQUIRED()
         if (!(await serviceKeyOk(env, request))) {
           await audit(env, 'service', 'authorize', '', false, 'service_authentication_failed')
           return json({ error: 'service_authentication_required' }, 401)
