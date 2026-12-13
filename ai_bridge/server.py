@@ -121,6 +121,17 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 .bind_records(central.get)
                 .bind_verifier(verify_target))
 
+    def allowed_platforms(request=None):
+        """None for the owner, otherwise the set of platforms this call may see.
+
+        A REST call from the owner console carries no client context, so the session itself
+        decides; MCP calls have already put their client into CURRENT via require().
+        """
+        if request is not None and owner(request):
+            return None
+        scope = zscope()
+        return None if not scope.restricted else set(scope.targets)
+
     def verify_target(tool, target=None, record=None):
         """Authoritative revalidation immediately before a targeted operation.
 
@@ -283,13 +294,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def list_suppliers(query: str | None = None) -> dict:
         """Supplier directory entries actually stored in this deployment."""
         require('list_suppliers')
-        return {'items': directory.suppliers(query)}
+        return {'items': directory.suppliers(query, allowed_platforms())}
 
     @tool()
     def get_supplier(id: str) -> dict:
         """One supplier record."""
         require('list_suppliers')
-        return directory.supplier(id)
+        return directory.supplier(id, allowed_platforms())
 
     @tool()
     def list_quotations(rfq_id: str) -> dict:
@@ -384,7 +395,14 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def add_supplier(id: str, name: str, country: str | None = None) -> dict:
         """Add a supplier record; counts come only from real rows."""
         require('add_supplier')
-        return directory.add_supplier(id, name, country, [], [])
+        scope = zscope()
+        # A restricted caller may only add suppliers for a platform it holds, and only as
+        # private records; shared directory entries are an owner decision.
+        platform = None if not scope.restricted else (sorted(scope.targets)[0] if scope.targets else None)
+        if scope.restricted and platform is None:
+            raise BridgeError(403, 'platform_required')
+        return directory.add_supplier(id, name, country, [], [], platform=platform,
+                                      visibility='private' if scope.restricted else 'shared')
 
     @tool()
     def add_quotation(id: str, rfq_id: str, supplier_id: str, amount: str | None = None) -> dict:
@@ -722,7 +740,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         with store.tx() as db:
             emails = dict(db.execute('SELECT state, COUNT(*) FROM emails GROUP BY state').fetchall())
             quotes_total = db.execute('SELECT COUNT(*) FROM quotations').fetchone()[0]
-        suppliers_total = len(directory.suppliers())
+        suppliers_total = len(directory.suppliers(None, allowed_platforms()))
         email_summary = ', '.join(f'{state}: {total}' for state, total in sorted(emails.items())) or '0'
         report = {
             'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
@@ -862,7 +880,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                           'enabled': sum(1 for p in granted_platforms if p['enabled']),
                           'never_tested': sum(1 for p in granted_platforms if p['status'] == 'never_tested'),
                           'scope': scope.describe()},
-            'suppliers': len(directory.suppliers()),
+            'suppliers': len(directory.suppliers(None, allowed_platforms())),
             'quotations': quotation_total,
             'emails': {'by_state': email_states},
             'audit': {'sampled': len(logs), 'ok': sum(1 for row in logs if row['ok']),
@@ -874,7 +892,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Name search over stored suppliers, bounded."""
         require('search_suppliers')
         limit = max(1, min(int(limit), 200))
-        found = directory.suppliers(query)
+        found = directory.suppliers(query, allowed_platforms())
         return {'items': found[:limit], 'total': len(found)}
 
     @tool()
@@ -1277,12 +1295,34 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                          'platform': platform_id, 'operation': op}, status_code=503)
             if path == '/api/ai/suppliers':
                 if request.method == 'POST':
-                    data = await body(request, ['id', 'name', 'country', 'sectors', 'categories'])
-                    return JSONResponse(directory.add_supplier(data['id'], data['name'], data['country'], data['sectors'], data['categories']))
-                return JSONResponse({'items': directory.suppliers(request.query_params.get('q'))})
+                    data = await body(request, ['id', 'name', 'country', 'sectors', 'categories'],
+                                      optional=['platform', 'visibility'])
+                    return JSONResponse(directory.add_supplier(
+                        data['id'], data['name'], data['country'], data['sectors'], data['categories'],
+                        platform=(data.get('platform') or None),
+                        visibility=(data.get('visibility') or 'private')))
+                return JSONResponse({'items': directory.suppliers(request.query_params.get('q'),
+                                                                 allowed_platforms(request))})
             if path.startswith('/api/ai/suppliers/') and path.endswith('/contacts'):
+                ident = request.path_params['id']
+                record = directory.supplier(ident, allowed_platforms(request))
+                if request.method == 'GET':
+                    return JSONResponse({'items': directory.contacts(ident, allowed_platforms(request))})
                 data = await body(request, ['email', 'name', 'phone'])
-                return JSONResponse(directory.add_contact(request.path_params['id'], data['email'], data['name'], data['phone']))
+                if allowed_platforms(request) is not None and record['visibility'] == 'shared':
+                    # A shared public entry must not accumulate private contacts.
+                    raise BridgeError(403, 'contacts_are_private')
+                return JSONResponse(directory.add_contact(ident, data['email'], data['name'],
+                                                          data['phone']))
+            if path.startswith('/api/ai/suppliers/') and path.endswith('/visibility'):
+                if not owner(request):
+                    raise BridgeError(401, 'owner session required')
+                data = await body(request, ['visibility'], optional=['platform'])
+                return JSONResponse(directory.set_classification(
+                    request.path_params['id'], data['visibility'], data.get('platform') or None))
+            if path.startswith('/api/ai/suppliers/'):
+                return JSONResponse(directory.supplier(request.path_params['id'],
+                                                       allowed_platforms(request)))
             if path == '/api/ai/dispatches':
                 data = await body(request, ['rfq_id', 'supplier_ids'])
                 return JSONResponse(directory.dispatch(data['rfq_id'], data['supplier_ids']))
@@ -1510,7 +1550,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/connectors/{id}', api, methods=['GET']),
         Route('/api/ai/connectors/{id}/{op}', api, methods=['POST']),
         Route('/api/ai/suppliers', api, methods=['GET', 'POST']),
-        Route('/api/ai/suppliers/{id}/contacts', api, methods=['POST']),
+        Route('/api/ai/suppliers/{id}/contacts', api, methods=['GET', 'POST']),
+        Route('/api/ai/suppliers/{id}/visibility', api, methods=['POST']),
+        Route('/api/ai/suppliers/{id}', api, methods=['GET']),
         Route('/api/ai/dispatches', api, methods=['POST']),
         Route('/api/ai/quotations', api, methods=['GET', 'POST']),
         Route('/api/ai/counts', api, methods=['GET']),

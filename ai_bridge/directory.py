@@ -11,6 +11,25 @@ def stamp():
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 
 
+SHARED = 'shared'
+PRIVATE = 'private'
+
+
+def in_scope(platform, visibility, allowed):
+    """One rule for every supplier read.
+
+    `allowed is None` is the owner: everything. Otherwise a supplier is visible only when it is
+    explicitly classified as shared public directory information, or when it belongs to a
+    platform this caller holds. A row with no platform and no classification is therefore
+    owner-only - a NULL platform is never read as "public".
+    """
+    if allowed is None:
+        return True
+    if visibility == SHARED:
+        return True
+    return bool(platform) and platform in allowed
+
+
 class Directory:
     def __init__(self, store):
         self.store = store
@@ -19,30 +38,84 @@ class Directory:
             db.execute('CREATE TABLE IF NOT EXISTS supplier_contacts (id TEXT PRIMARY KEY, supplier_id TEXT, name TEXT, email TEXT, phone TEXT, UNIQUE(supplier_id,email))')
             db.execute('CREATE TABLE IF NOT EXISTS dispatches (id TEXT PRIMARY KEY, rfq_id TEXT, supplier_id TEXT, channel TEXT, created_at TEXT, UNIQUE(rfq_id,supplier_id))')
             db.execute('CREATE TABLE IF NOT EXISTS quotations (id TEXT PRIMARY KEY, rfq_id TEXT, supplier_id TEXT, status TEXT, amount TEXT, currency TEXT, received_at TEXT, attachments TEXT)')
+            columns = {row[1] for row in db.execute('PRAGMA table_info(suppliers)')}
+            if 'platform' not in columns:
+                db.execute('ALTER TABLE suppliers ADD COLUMN platform TEXT')
+            if 'visibility' not in columns:
+                # Existing rows become explicitly private (owner-only) instead of being
+                # promoted to public just because they have no platform id.
+                db.execute("ALTER TABLE suppliers ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'")
 
-    def add_supplier(self, ident, name, country=None, sectors=(), categories=()):
+    def add_supplier(self, ident, name, country=None, sectors=(), categories=(),
+                     platform=None, visibility=PRIVATE):
         if not ident or not name:
             raise BridgeError(422, 'id and name are required')
+        if visibility not in (SHARED, PRIVATE):
+            raise BridgeError(422, 'visibility must be shared or private')
+        if visibility == SHARED and platform:
+            raise BridgeError(422, 'a shared directory entry cannot belong to one platform')
         with self.store.tx() as db:
-            db.execute('INSERT INTO suppliers VALUES (?,?,?,?,?,?)',
-                       (ident, name.strip(), country, json.dumps(sorted(sectors)), json.dumps(sorted(categories)), stamp()))
-        return self.supplier(ident)
+            db.execute('INSERT INTO suppliers (id, name, country, sectors, categories, created_at, platform, '
+                       'visibility) VALUES (?,?,?,?,?,?,?,?)',
+                       (ident, name.strip(), country, json.dumps(sorted(sectors)),
+                        json.dumps(sorted(categories)), stamp(), platform, visibility))
+        return self.supplier(ident, None)
 
-    def supplier(self, ident):
+    def supplier(self, ident, allowed=None):
         with self.store.tx() as db:
-            row = db.execute('SELECT * FROM suppliers WHERE id=?', (ident,)).fetchone()
-        if not row:
+            row = db.execute('SELECT id, name, country, sectors, categories, created_at, platform, visibility '
+                             'FROM suppliers WHERE id=?', (ident,)).fetchone()
+        # Out-of-scope and unknown look the same on purpose: probing ids must not reveal which
+        # suppliers exist on another platform.
+        if not row or not in_scope(row[6], row[7], allowed):
             raise BridgeError(404, 'Supplier not found')
         return dict(id=row[0], name=row[1], country=row[2], sectors=json.loads(row[3]),
-                    categories=json.loads(row[4]), created_at=row[5])
+                    categories=json.loads(row[4]), created_at=row[5], platform=row[6],
+                    visibility=row[7])
 
-    def suppliers(self, query=None):
-        with self.store.tx() as db:
-            if query:
-                rows = db.execute('SELECT id FROM suppliers WHERE name LIKE ? ORDER BY name', (f'%{query}%',)).fetchall()
+    def suppliers(self, query=None, allowed=None):
+        sql = 'SELECT id, platform, visibility FROM suppliers'
+        clauses, params = [], []
+        if query:
+            clauses.append('name LIKE ?')
+            params.append(f'%{query}%')
+        if allowed is not None:
+            targets = sorted(allowed)
+            if targets:
+                clauses.append(f"(visibility = '{SHARED}' OR (platform IS NOT NULL AND platform IN "
+                               f"({','.join('?' for _ in targets)})))")
+                params.extend(targets)
             else:
-                rows = db.execute('SELECT id FROM suppliers ORDER BY name').fetchall()
-        return [self.supplier(row[0]) for row in rows]
+                clauses.append(f"visibility = '{SHARED}'")
+        if clauses:
+            sql += ' WHERE ' + ' AND '.join(clauses)
+        sql += ' ORDER BY name'
+        with self.store.tx() as db:
+            rows = db.execute(sql, params).fetchall()
+        return [self.supplier(row[0], allowed) for row in rows]
+
+    def contacts(self, supplier_id, allowed=None):
+        """Commercial contacts are private: only the owning platform (or the owner) sees them."""
+        record = self.supplier(supplier_id, allowed)
+        if allowed is not None and record['visibility'] == SHARED:
+            raise BridgeError(403, 'contacts_are_private')
+        with self.store.tx() as db:
+            rows = db.execute('SELECT id, name, email, phone FROM supplier_contacts WHERE supplier_id=?',
+                              (supplier_id,)).fetchall()
+        return [dict(id=row[0], supplier_id=supplier_id, name=row[1], email=row[2], phone=row[3])
+                for row in rows]
+
+    def set_classification(self, supplier_id, visibility, platform=None):
+        """Owner-only reclassification of an existing supplier."""
+        if visibility not in (SHARED, PRIVATE):
+            raise BridgeError(422, 'visibility must be shared or private')
+        with self.store.tx() as db:
+            row = db.execute('SELECT id FROM suppliers WHERE id=?', (supplier_id,)).fetchone()
+            if not row:
+                raise BridgeError(404, 'Supplier not found')
+            db.execute('UPDATE suppliers SET visibility=?, platform=? WHERE id=?',
+                       (visibility, platform, supplier_id))
+        return self.supplier(supplier_id, None)
 
     def add_contact(self, supplier_id, email, name=None, phone=None):
         self.supplier(supplier_id)
