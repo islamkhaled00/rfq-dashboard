@@ -28,7 +28,15 @@ npx wrangler secret put SIGNING_KEY
 npx wrangler deploy
 ```
 
-## API
+## API notes
+
+`GET /v1/clients` returns each row as `clientSummary()`: `scopes` and `platforms` are always
+arrays, canonicalised, with no credential material. D1 stores both columns as TEXT, so the route
+normalises at the boundary (`readList` / `readPlatforms`); a NULL, truncated or non-JSON value is
+returned as `[]`, which is what stops a damaged row from being read as a grant. The same helpers
+back `/v1/verify` and the OAuth transaction, and the owner console renders an empty grant rather
+than failing.
+
 - `GET /health`
 - `POST /v1/clients` (owner) → returns the token **once**
 - `GET /v1/clients`, `POST /v1/clients/{id}/revoke`, `POST /v1/clients/{id}/enable`
