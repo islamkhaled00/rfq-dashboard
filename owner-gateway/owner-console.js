@@ -13,6 +13,10 @@
  *  - framing is refused, so the page cannot be click-jacked by another origin.
  */
 const STYLE = `
+.spacer { flex: 1; }
+.stack { display: grid; gap: 16px; }
+.spaced { margin-top: 14px; }
+
 :root{color-scheme:light dark;--bg:#0f1115;--card:#171b22;--line:#2a313c;--text:#e6e9ef;--muted:#9aa4b2;--accent:#7dd3fc;--bad:#f87171;--ok:#4ade80}
 *{box-sizing:border-box}body{margin:0;font:14px/1.5 ui-sans-serif,system-ui,'Segoe UI',sans-serif;background:var(--bg);color:var(--text)}
 header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line)}
@@ -32,6 +36,15 @@ button.ghost{background:transparent}button:disabled{opacity:.5;cursor:not-allowe
 
 const SCRIPT = `
 const state = { csrf: '', clients: [], controls: {}, targets: [] };
+// The list API always returns arrays, but a stale page or an intermediary might not: treat any
+// other shape as an empty list so rendering can never throw.
+function list(value) {
+  if (Array.isArray(value)) return value.filter((entry) => typeof entry === 'string');
+  if (typeof value === 'string' && value.trim().startsWith('[')) {
+    try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+  }
+  return [];
+}
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
   const node = document.createElement(tag);
@@ -113,7 +126,7 @@ function renderClients() {
     for (const value of ['none', 'selected', 'all']) {
       mode.append(el('option', { value, text: value, selected: c.platform_mode === value ? '' : null }));
     }
-    const platforms = el('input', { value: (c.platforms || []).join(','), placeholder: 'made-eg,tenders-sa' });
+    const platforms = el('input', { value: list(c.platforms).join(','), placeholder: 'made-eg,tenders-sa' });
     const save = el('button', { class: 'ghost', text: 'save grant' });
     save.addEventListener('click', () => act(() => api('/v1/clients/' + c.id + '/platforms', {
       method: 'POST',
@@ -128,7 +141,7 @@ function renderClients() {
         (c.revoked ? ' · revoked' : '') + ' · expires ' + (c.expires_at ? new Date(c.expires_at).toLocaleDateString() : 'never') }),
       actions, grantRow);
     body.append(el('tr', {}, cell,
-      el('td', { class: 'muted', text: (c.scopes || []).join(' ') }),
+      el('td', { class: 'muted', text: list(c.scopes).join(' ') }),
       el('td', { class: 'muted', text: c.last_used ? new Date(c.last_used).toLocaleString() : '—' })));
   }
   if (!state.clients.length) body.append(el('tr', {}, el('td', { class: 'muted', text: 'No clients yet.' })));
@@ -235,6 +248,15 @@ export function consoleHeaders(nonce, https) {
   return headers;
 }
 
+/** Server-side list normaliser: the Worker's own rows are arrays, but never assume it. */
+function asList(value) {
+  if (Array.isArray(value)) return value.filter((entry) => typeof entry === 'string');
+  if (typeof value === 'string' && value.trim().startsWith('[')) {
+    try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+  }
+  return [];
+}
+
 export function consoleHtml(nonce) {
   const shell = [
     '<!doctype html><html lang="en"><head><meta charset="utf-8">',
@@ -243,7 +265,7 @@ export function consoleHtml(nonce) {
     '<title>RFQ Desk — owner gateway</title>',
     '<style nonce="' + nonce + '">' + STYLE + '</style></head><body>',
     '<header><h1>Owner gateway</h1><span id="who" class="muted"></span>',
-    '<span style="flex:1"></span>',
+    '<span class="spacer"></span>',
     '<button id="refresh" class="ghost">refresh</button>',
     '<button id="logout" class="ghost">sign out</button></header>',
     '<main>',
@@ -257,7 +279,7 @@ export function consoleHtml(nonce) {
     '<button class="primary" type="submit">sign in</button></form>',
     '<p id="login-error" class="bad"></p>',
     '</section>',
-    '<section id="app" class="hidden" style="display:grid;gap:16px">',
+    '<section id="app" class="hidden stack">',
     '<div id="secret" class="secret hidden"></div>',
     '<section><h2>Clients</h2><table><thead><tr><th>Client</th><th>Scopes</th>' +
       '<th>Last used</th></tr></thead><tbody id="clients"></tbody></table></section>',
@@ -274,7 +296,7 @@ export function consoleHtml(nonce) {
     '<button class="primary" type="submit">create</button></form>',
     '<p class="muted">A new secret is shown once, in this page only.</p></section>',
     '<section><h2>Security controls</h2><div id="controls" class="row"></div>',
-    '<div class="row" style="margin-top:12px">',
+    '<div class="row spaced">',
     '<button id="recovery-create" class="ghost">issue recovery code</button>',
     '<form id="recover-form" class="row"><input name="code" placeholder="recovery code" size="34">' +
       '<button class="ghost" type="submit">redeem</button></form></div></section>',
@@ -298,7 +320,7 @@ export function consentHtml(nonce, view) {
   const tx = view.transaction || {};
   const hidden = ['client_id', 'redirect_uri', 'scopes', 'challenge', 'tx', 'state', 'audience']
     .map((key) => '<input type="hidden" name="' + key + '" value="' + esc(
-      key === 'scopes' ? (tx.scopes || []).join(' ') : tx[key]) + '">').join('');
+      key === 'scopes' ? asList(tx.scopes).join(' ') : tx[key]) + '">').join('');
   const rows = [
     ['Client', esc(tx.client_name) + ' (' + esc(tx.client_id) + ')'],
     ['Client type', esc(tx.kind)],
@@ -306,12 +328,12 @@ export function consentHtml(nonce, view) {
     ['Redirect destination', '<code>' + esc(tx.redirect_uri) + '</code>'],
     ['Resource / audience', '<code>' + esc(tx.audience) + '</code>'],
     ['Platform access', esc(tx.platform_mode) + (tx.platforms && tx.platforms.length
-      ? ' (' + esc(tx.platforms.join(', ')) + ')' : '')],
-    ['Requested scopes', (tx.scopes || []).map((scope) => '<code>' + esc(scope) + '</code>').join(' ')],
+      ? ' (' + esc(asList(tx.platforms).join(', ')) + ')' : '')],
+    ['Requested scopes', asList(tx.scopes).map((scope) => '<code>' + esc(scope) + '</code>').join(' ')],
     ['Offline access (refresh token)', tx.offline ? 'yes' : 'no'],
   ].map((pair) => '<tr><th>' + pair[0] + '</th><td>' + pair[1] + '</td></tr>').join('');
   const sensitive = (tx.sensitive && tx.sensitive.length)
-    ? '<p class="bad">Includes sensitive permissions: ' + esc(tx.sensitive.join(', ')) + '</p>' : '';
+    ? '<p class="bad">Includes sensitive permissions: ' + esc(asList(tx.sensitive).join(', ')) + '</p>' : '';
   const body = view.error
     ? '<section><h2>This authorization request cannot be approved</h2>' +
       '<p class="bad">' + esc(view.error) + '</p>' +
@@ -327,7 +349,7 @@ export function consentHtml(nonce, view) {
         '<p id="login-error" class="bad"></p></section>'
       : '<section><h2>Authorize this client?</h2>' +
         '<table><tbody>' + rows + '</tbody></table>' + sensitive +
-        '<form method="post" action="/v1/owner/consent" class="row" style="margin-top:14px">' +
+        '<form method="post" action="/v1/owner/consent" class="row spaced">' +
         '<input type="hidden" name="csrf" value="' + esc(view.csrf) + '">' + hidden +
         '<button class="primary" name="action" value="approve" type="submit">approve</button>' +
         '<button class="ghost bad" name="action" value="reject" type="submit">reject</button>' +

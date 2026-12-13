@@ -36,6 +36,19 @@ WRANGLER = GATEWAY_DIR / 'node_modules' / 'wrangler' / 'bin' / 'wrangler.js'
 SCRATCH = ROOT.parent / 'rfq-ai-test-scratch'
 
 
+def d1_database_name():
+    """The database name the owner actually configured, so the gate never assumes one.
+
+    The owner deploys with his own D1; `wrangler.toml` is his file and this test must work with
+    whatever name it declares.
+    """
+    config = (GATEWAY_DIR / 'wrangler.toml').read_text(encoding='utf-8')
+    match = re.search(r'^\s*database_name\s*=\s*"([^"]+)"', config, re.MULTILINE)
+    if not match:
+        raise AssertionError('wrangler.toml declares no [[d1_databases]] database_name')
+    return match.group(1)
+
+
 def free_port():
     sock = socket.socket()
     sock.bind(('127.0.0.1', 0))
@@ -109,24 +122,26 @@ class WorkerIntegrationTests(unittest.TestCase):
         cls.bridge_port = free_port()
         cls.bridge_base = f'http://127.0.0.1:{cls.bridge_port}'
 
-        # The Worker reads secrets from .dev.vars; keep the previous file and restore it.
-        dev_vars = GATEWAY_DIR / '.dev.vars'
-        cls._dev_vars_backup = dev_vars.read_bytes() if dev_vars.exists() else None
-        dev_vars.write_text(
-            f'OWNER_TOKEN={cls.owner_token}\nSIGNING_KEY={cls.signing_key}\n'
-            f'VERIFY_SECRET={cls.verify_secret}\nBRIDGE_ORIGIN={cls.bridge_base}\n', encoding='utf-8')
+        # Secrets are passed as CLI vars so this test never reads or rewrites the developer's own
+        # .dev.vars file.
+        cls.worker_vars = ['--var', f'OWNER_TOKEN:{cls.owner_token}',
+                           '--var', f'SIGNING_KEY:{cls.signing_key}',
+                           '--var', f'VERIFY_SECRET:{cls.verify_secret}',
+                           '--var', f'BRIDGE_ORIGIN:{cls.bridge_base}']
 
         shutil.rmtree(GATEWAY_DIR / '.wrangler' / 'state', ignore_errors=True)
         env = {**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'}
         cls.worker_log = tempfile.TemporaryFile()
-        schema = subprocess.run(['node', str(WRANGLER), 'd1', 'execute', 'rfq-owner-gateway',
+        cls.db_name = d1_database_name()
+        schema = subprocess.run(['node', str(WRANGLER), 'd1', 'execute', cls.db_name,
                                  '--local', '--file', 'schema.sql'],
                                 cwd=GATEWAY_DIR, env=env, capture_output=True, text=True)
         if schema.returncode != 0:
             cls.tearDownClass()
             raise RuntimeError('schema could not be applied: ' + schema.stderr[-400:])
         cls.worker = subprocess.Popen(
-            ['node', str(WRANGLER), 'dev', '--port', str(cls.worker_port), '--ip', '127.0.0.1'],
+            ['node', str(WRANGLER), 'dev', '--port', str(cls.worker_port), '--ip', '127.0.0.1']
+            + cls.worker_vars,
             cwd=GATEWAY_DIR, env=env, stdout=cls.worker_log, stderr=subprocess.STDOUT)
         for _ in range(120):
             try:
@@ -206,10 +221,6 @@ class WorkerIntegrationTests(unittest.TestCase):
             if getattr(cls, 'worker_log', None):
                 cls.worker_log.close()
             dev_vars = GATEWAY_DIR / '.dev.vars'
-            if getattr(cls, '_dev_vars_backup', None) is None:
-                dev_vars.unlink(missing_ok=True)
-            else:
-                dev_vars.write_bytes(cls._dev_vars_backup)
             for key, value in getattr(cls, '_env_backup', {}).items():
                 if value is None:
                     os.environ.pop(key, None)
@@ -558,6 +569,124 @@ class WorkerIntegrationTests(unittest.TestCase):
         self.assertNotIn(self.owner_token, page.text)
         import re as _re
         self.assertTrue(_re.search(r'<script nonce="[A-Za-z0-9_-]+">', page.text))
+
+    # ---------- production regression: D1 TEXT columns in the owner console ----------
+    def seed_sql(self, statement):
+        """Write to the local D1 directly, the way a real deployment's rows can look."""
+        result = subprocess.run(['node', str(WRANGLER), 'd1', 'execute', self.db_name, '--local',
+                                 '--command', statement],
+                                cwd=GATEWAY_DIR, capture_output=True, text=True,
+                                env={**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'})
+        self.assertEqual(result.returncode, 0, result.stdout[-300:] + result.stderr[-300:])
+
+    def test_24_clients_list_returns_arrays_not_d1_text(self):
+        """The production failure: `(c.platforms || []).join is not a function`."""
+        import httpx2
+        created = self.worker_client('gw-list-arrays', ['mcp.access', 'rfq.read'],
+                                     ['made-eg', 'tenders-sa'], 'selected')
+        with httpx2.Client(base_url=self.worker_base, follow_redirects=False) as client:
+            signed = client.post('/v1/owner/login', json={'token': self.owner_token})
+            self.assertEqual(signed.status_code, 200, signed.text)
+            csrf = {'x-csrf': signed.json()['csrf']}
+            listed = client.get('/v1/clients')
+            self.assertEqual(listed.status_code, 200, listed.text)
+            items = listed.json()['items']
+            item = next(entry for entry in items if entry['id'] == created['id'])
+            # D1 stores TEXT; the console needs arrays.
+            self.assertIsInstance(item['platforms'], list)
+            self.assertIsInstance(item['scopes'], list)
+            self.assertEqual(','.join(item['platforms']), 'made-eg,tenders-sa')
+            self.assertEqual(item['platform_mode'], 'selected')
+            self.assertIn('rfq.read', item['scopes'])
+            self.assertNotIn('token', item)  # never re-issue credential material in a listing
+            # Disabled and revoked records still render.
+            self.assertEqual(client.post(f"/v1/clients/{created['id']}/enable",
+                                         json={'enabled': False}, headers=csrf).status_code, 200)
+            item = next(entry for entry in client.get('/v1/clients').json()['items']
+                        if entry['id'] == created['id'])
+            self.assertFalse(item['enabled'])
+            self.assertEqual(client.post(f"/v1/clients/{created['id']}/revoke",
+                                         headers=csrf).status_code, 200)
+            item = next(entry for entry in client.get('/v1/clients').json()['items']
+                        if entry['id'] == created['id'])
+            self.assertTrue(item['revoked'])
+
+    def test_25_malformed_text_rows_are_default_deny(self):
+        """A truncated or non-JSON value must read as an empty grant, not as access."""
+        created = self.worker_client('gw-malformed', ['mcp.access', 'rfq.read'], ['made-eg'], 'selected')
+        self.seed_sql(
+            "UPDATE clients SET platforms='[\"made-eg\"', platform_mode='selected' "
+            f"WHERE id='{created['id']}'")
+        import httpx2
+        with httpx2.Client(base_url=self.worker_base, follow_redirects=False) as client:
+            client.post('/v1/owner/login', json={'token': self.owner_token})
+            item = next(entry for entry in client.get('/v1/clients').json()['items']
+                        if entry['id'] == created['id'])
+            self.assertEqual(item['platforms'], [])          # malformed -> no platforms
+            self.assertEqual(item['platform_mode'], 'selected')
+        now = int(time.time())
+        body = {'request_id': 'f' * 32, 'nonce': 'a' * 32, 'issued_at': now,
+                'token': created['token'], 'operation': 'list_rfqs', 'scope': 'rfq.read',
+                'platform': 'made-eg', 'record': '', 'audience': f'{self.bridge_base}/mcp'}
+        status, answer = http_json(self.worker_base + '/v1/authorize', 'POST', body,
+                                   headers={'x-service-key': self.verify_secret})
+        self.assertIn(status, (401, 403), answer)
+        self.assertFalse(answer.get('allowed', False))
+        self.assertEqual(answer.get('error'), 'platform_access_denied', answer)
+
+    def test_26_normalisation_unit_contract(self):
+        """The same rules, asserted directly against the shipped Worker module."""
+        result = subprocess.run(['node', 'test-normalisation.mjs'], cwd=GATEWAY_DIR,
+                                capture_output=True, text=True,
+                                env={**os.environ, 'CI': '1'})
+        self.assertEqual(result.returncode, 0, result.stdout[-500:] + result.stderr[-500:])
+        self.assertEqual(json.loads(result.stdout.strip().splitlines()[-1])['passed'], 5)
+
+    def test_27_owner_console_renders_every_client_shape_in_a_real_browser(self):
+        """The console, in Chromium, against workerd/D1: no `join is not a function`."""
+        import httpx2
+        playwright = GATEWAY_DIR.parent / 'node_modules' / 'playwright'
+        if not playwright.exists():
+            raise unittest.SkipTest('playwright is not installed at the repository root')
+
+        full = self.worker_client('gw-browser-full', ['mcp.access', 'rfq.read'],
+                                  ['made-eg', 'tenders-sa'], 'selected')
+        empty = self.worker_client('gw-browser-empty', ['mcp.access'], [], 'none')
+        broken = self.worker_client('gw-browser-broken', ['mcp.access', 'rfq.read'],
+                                    ['made-eg'], 'selected')
+        self.seed_sql(f"UPDATE clients SET platforms='[\"made-eg\"' WHERE id='{broken['id']}'")
+        disabled = self.worker_client('gw-browser-disabled', ['mcp.access'], ['made-eg'], 'selected')
+        revoked = self.worker_client('gw-browser-revoked', ['mcp.access'], ['made-eg'], 'selected')
+        with httpx2.Client(base_url=self.worker_base, follow_redirects=False) as client:
+            csrf = {'x-csrf': client.post('/v1/owner/login',
+                                          json={'token': self.owner_token}).json()['csrf']}
+            self.assertEqual(client.post(f"/v1/clients/{disabled['id']}/enable",
+                                         json={'enabled': False}, headers=csrf).status_code, 200)
+            self.assertEqual(client.post(f"/v1/clients/{revoked['id']}/revoke",
+                                         headers=csrf).status_code, 200)
+
+        expected = [
+            {'id': full['id'], 'platforms': ['made-eg', 'tenders-sa'], 'editable': True},
+            {'id': empty['id'], 'noPlatforms': True},
+            {'id': broken['id'], 'noPlatforms': True},
+            {'id': disabled['id'], 'disabled': True},
+            {'id': revoked['id'], 'revoked': True},
+        ]
+        shots = Path(tempfile.mkdtemp(prefix='console-', dir=str(SCRATCH)))
+        result = subprocess.run(
+            ['node', str(Path(__file__).parents[1] / 'owner-gateway' / 'console-browser-check.mjs')],
+            cwd=Path(__file__).parents[1], capture_output=True, text=True, timeout=300,
+            env={**os.environ, 'GATEWAY_BASE': self.worker_base,
+                 'GATEWAY_OWNER_TOKEN': self.owner_token, 'SHOT_DIR': str(shots),
+                 'EXPECTED_CLIENTS': json.dumps(expected), 'CI': '1'})
+        self.assertEqual(result.returncode, 0,
+                         ('STDOUT ' + result.stdout[-1500:] + '\nSTDERR ' + result.stderr[-1500:]).strip())
+        report = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertTrue(report['ok'])
+        self.assertIn('populated, empty, malformed, disabled and revoked rows all render',
+                      report['steps'])
+        self.assertIn('security controls render and toggle', report['steps'])
+        self.assertTrue((shots / 'owner-console.png').exists())
 
     def test_21_owner_login_session_csrf_and_logout(self):
         import httpx2

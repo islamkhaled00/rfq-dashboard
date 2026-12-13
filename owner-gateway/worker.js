@@ -110,11 +110,40 @@ export function canonicalTarget(value) {
   return null
 }
 
+/**
+ * Read a list column that D1 stores as TEXT into a validated array of strings.
+ *
+ * The schema stores `scopes` and `platforms` as JSON text, but a row can hold anything: NULL, a
+ * truncated value, a legacy value or a bare string. Anything that is not a JSON array of strings
+ * becomes an empty list, so a malformed record can never be read as granting access.
+ */
+export function readList(value) {
+  let parsed = value
+  if (typeof parsed === 'string') {
+    const text = parsed.trim()
+    if (!text || text[0] !== '[') return []
+    try { parsed = JSON.parse(text) } catch { return [] }
+  }
+  if (!Array.isArray(parsed)) return []
+  return parsed
+    .filter((entry) => typeof entry === 'string')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
+/** Platforms of a row, canonicalised; unknown targets are dropped (default deny). */
+export function readPlatforms(row) {
+  const out = []
+  for (const entry of readList(row && row.platforms)) {
+    const target = canonicalTarget(entry)
+    if (target && !out.includes(target)) out.push(target)
+  }
+  return out.sort()
+}
+
 export function modeOf(row) {
   if (['none', 'selected', 'all'].includes(row.platform_mode)) return row.platform_mode
-  let declared = []
-  try { declared = JSON.parse(row.platforms || '[]') } catch { declared = [] }
-  return Array.isArray(declared) && declared.length ? 'selected' : 'none'
+  return readPlatforms(row).length ? 'selected' : 'none'
 }
 
 async function serviceKeyOk(env, request) {
@@ -128,10 +157,23 @@ async function serviceKeyOk(env, request) {
 }
 
 function clientView(row) {
-  const scopes = JSON.parse(row.scopes)
   return {
-    id: row.id, kind: row.kind, scopes,
-    platforms: JSON.parse(row.platforms || '[]'), platform_mode: modeOf(row),
+    id: row.id, kind: row.kind, scopes: readList(row.scopes),
+    platforms: readPlatforms(row), platform_mode: modeOf(row),
+  }
+}
+
+/**
+ * One client row as the owner console receives it: arrays, never the raw TEXT columns, and never
+ * the credential material (the token is only returned at issuance).
+ */
+export function clientSummary(row) {
+  return {
+    id: row.id, name: row.name, kind: row.kind,
+    scopes: readList(row.scopes), platforms: readPlatforms(row),
+    platform_mode: modeOf(row), revoked: Boolean(row.revoked), enabled: Boolean(row.enabled),
+    created_at: row.created_at, expires_at: row.expires_at, last_used: row.last_used,
+    request_count: row.request_count, error_count: row.error_count,
   }
 }
 
@@ -387,14 +429,14 @@ async function consentTransaction(env, params) {
   const known = await env.DB.prepare('SELECT 1 AS hit FROM oauth_redirects WHERE client_id=? AND uri=?')
     .bind(clientId, redirect).first()
   if (!known) return { error: 'redirect_uri_mismatch' }
-  const allowed = JSON.parse(row.scopes)
+  const allowed = readList(row.scopes)
   if (!requested.length) return { error: 'scopes_required' }
   if (requested.some((scope) => !allowed.includes(scope))) return { error: 'scope_escalation' }
   const sensitive = requested.filter((scope) => SENSITIVE_SCOPES.includes(scope))
   return {
     transaction: {
       client_id: clientId, client_name: row.name, kind: row.kind,
-      platform_mode: modeOf(row), platforms: JSON.parse(row.platforms || '[]'),
+      platform_mode: modeOf(row), platforms: readPlatforms(row),
       enabled: Boolean(row.enabled), redirect_uri: redirect, audience,
       challenge, tx, state, scopes: requested, sensitive,
       offline: true,
@@ -596,14 +638,15 @@ export default {
         if (!claims) return json({ ok: false, error: 'invalid_token' }, 401)
         const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0 AND enabled=1').bind(claims.clientId).first()
         if (!row) return json({ ok: false, error: 'revoked_or_disabled' }, 401)
-        const scopes = JSON.parse(row.scopes)
+        const scopes = readList(row.scopes)
         if (scope && !scopes.includes(scope)) {
           await audit(env, claims.clientId, 'verify', scope, false, 'missing scope')
           return json({ ok: false, error: 'missing_scope', scope }, 403)
         }
         await env.DB.prepare('UPDATE clients SET last_used=? WHERE id=?').bind(new Date().toISOString(), claims.clientId).run()
         await audit(env, claims.clientId, 'verify', scope || '', true, 'ok')
-        return json({ ok: true, client: { id: row.id, kind: row.kind, scopes, platforms: JSON.parse(row.platforms) }, exp: claims.exp })
+        return json({ ok: true, client: { id: row.id, kind: row.kind, scopes,
+          platforms: readPlatforms(row) }, exp: claims.exp })
       }
       // ---- independent sensitive-operation approvals -------------------------------
       // The backend may only *request*; the decision needs an owner session on this origin,
@@ -761,7 +804,8 @@ export default {
       }
       if (path === '/v1/clients' && method === 'GET') {
         const rows = await env.DB.prepare('SELECT * FROM clients ORDER BY created_at DESC').all()
-        return json({ items: rows.results })
+        // D1 hands back the TEXT columns verbatim; the console needs arrays.
+        return json({ items: (rows.results || []).map(clientSummary) })
       }
       if (path === '/v1/clients' && method === 'POST') return issue(env, await bodyOf(request))
       if (path.startsWith('/v1/clients/') && (path.endsWith('/revoke') || path.endsWith('/enable'))) {
