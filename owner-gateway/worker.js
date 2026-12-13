@@ -281,6 +281,38 @@ async function adminSession(env, request) {
   return { token, csrf: await hmac(env.SIGNING_KEY, 'csrf:' + token), expires_at: Number(row.expires_at) }
 }
 
+/**
+ * What the global kill switch still allows.
+ *
+ * The switch exists to stop every ordinary client operation, not to lock the owner out of his own
+ * console: he must be able to see the state and turn the switch back off. So the owner
+ * administration surface stays reachable, and every one of those routes still proves independent
+ * owner authentication here - the paths themselves are never an exemption.
+ *
+ * Entry points carry no privilege: the console page, the login route, the session probe (which
+ * answers `authenticated: false` without a cookie), consent and recovery (which needs the owner's
+ * own recovery code). Everything else needs a live admin session.
+ */
+const OWNER_SURFACE = [/^\/owner$/, /^\/owner\/consent$/, /^\/v1\/owner\//, /^\/v1\/clients(\/|$)/,
+  /^\/v1\/controls$/, /^\/v1\/audit(\/|$)/, /^\/v1\/recovery$/,
+  /^\/v1\/recover(\/|$)/, /^\/health$/]
+const OWNER_SURFACE_ENTRY = new Set(['/owner', '/owner/consent', '/v1/owner/login',
+  '/v1/owner/session', '/v1/recover', '/health'])
+
+async function killSwitchVerdict(env, request) {
+  const path = new URL(request.url).pathname
+  if (!OWNER_SURFACE.some((pattern) => pattern.test(path))) {
+    return { ok: false, status: 503, error: 'kill_switch_active' }
+  }
+  if (OWNER_SURFACE_ENTRY.has(path)) return { ok: true }
+  // Owner authority, exactly as the routes themselves check it: the Owner Master credential or a
+  // live admin session cookie. Nothing else reaches the console surface while the switch is on.
+  if (owner(env, request)) return { ok: true }
+  const session = await adminSession(env, request)
+  if (!session) return { ok: false, status: 401, error: 'owner_authentication_required' }
+  return { ok: true }
+}
+
 /** Owner authority: Owner Master bearer, or an independently authenticated admin session. */
 async function adminAuth(env, request) {
   if (owner(env, request)) return { ok: true, via: 'master' }
@@ -600,8 +632,9 @@ export default {
     const path = url.pathname
     const method = request.method
     try {
-      if (env.OWNER_TOKEN && (await setting(env, 'kill_switch')) === '1' && path !== '/owner' && !path.startsWith('/owner/consent') && !path.startsWith('/v1/owner') && !path.startsWith('/v1/recover') && !path.startsWith('/v1/recovery') && path !== '/health') {
-        return json({ error: 'kill_switch_active' }, 503)
+      if (env.OWNER_TOKEN && (await setting(env, 'kill_switch')) === '1') {
+        const verdict = await killSwitchVerdict(env, request)
+        if (!verdict.ok) return json({ error: verdict.error }, verdict.status)
       }
       if (path === '/owner' && method === 'GET') {
         const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)))

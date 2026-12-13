@@ -44,6 +44,20 @@ than failing.
 - `POST /v1/verify` (engineer backend) → `{ok, client, exp}`; 503 when the kill switch is on
 - `GET /v1/audit`, `POST /v1/recovery` (owner) → single-use code, `POST /v1/recover` (code only)
 
+## Kill switch
+
+With `kill_switch` on, ordinary client operations are refused with `503 kill_switch_active`:
+`/v1/verify`, `/v1/authorize`, `/v1/oauth/*`, `/v1/approvals/*`, `/v1/ratelimit`. A service
+credential does not change that.
+
+The owner keeps control of his own gateway. Reachable while the switch is on: the console page,
+`/v1/owner/login`, `/v1/owner/session`, `/owner/consent`, `/v1/recovery` and `/v1/recover`, plus
+the administration routes `/v1/clients*`, `/v1/controls`, `/v1/audit`. Path alone is never the
+authorization: those administration routes still require the Owner Master credential or a live
+admin session cookie (and CSRF for mutations), so an unauthenticated caller gets
+`401 owner_authentication_required`, not access. Recovery uses the owner's own single-use recovery
+code and never touches the engineer backend.
+
 ## Engineer backend contract
 The engineer server calls `POST /v1/verify` with `{token, scope}` before **every** privileged
 operation and **fails closed** if the gateway is unreachable. There is no decision cache: the

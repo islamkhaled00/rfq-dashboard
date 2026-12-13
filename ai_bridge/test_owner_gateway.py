@@ -579,6 +579,110 @@ class WorkerIntegrationTests(unittest.TestCase):
                                 env={**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'})
         self.assertEqual(result.returncode, 0, result.stdout[-300:] + result.stderr[-300:])
 
+    def test_28_kill_switch_denies_clients_but_not_the_owner(self):
+        """Production failure: enabling the switch locked the owner out of his own console."""
+        import httpx2
+        with httpx2.Client(base_url=self.worker_base, follow_redirects=False) as client:
+            login = client.post('/v1/owner/login', json={'token': self.owner_token})
+            self.assertEqual(login.status_code, 200, login.text)
+            csrf = {'x-csrf': login.json()['csrf']}
+
+            # 2. a restricted synthetic client
+            created = client.post('/v1/clients', headers=csrf, json={
+                'name': 'ks-client', 'kind': 'chatgpt', 'scopes': ['mcp.access', 'rfq.read'],
+                'platforms': ['made-eg'], 'platform_mode': 'selected'})
+            self.assertEqual(created.status_code, 201, created.text)
+            token = created.json()['token']
+
+            # 3. authorized while the switch is off
+            self.assertEqual(client.post('/v1/verify', json={
+                'token': token, 'scope': 'rfq.read'}).status_code, 200)
+
+            # 4. enable the switch from the owner console
+            flipped = client.post('/v1/controls', headers=csrf,
+                                  json={'key': 'kill_switch', 'value': True})
+            self.assertEqual(flipped.status_code, 200, flipped.text)
+            self.assertTrue(flipped.json()['controls']['kill_switch'])
+
+            # 5. ordinary client operations are denied - including service-key routes
+            for path, payload, headers in (
+                    ('/v1/verify', {'token': token, 'scope': 'rfq.read'}, {}),
+                    ('/v1/authorize', {'request_id': 'a' * 32, 'nonce': 'b' * 32,
+                                       'issued_at': int(time.time()), 'token': token,
+                                       'operation': 'list_rfqs', 'scope': 'rfq.read',
+                                       'platform': 'made-eg', 'record': '',
+                                       'audience': f'{self.bridge_base}/mcp'},
+                     {'x-service-key': self.verify_secret}),
+                    ('/v1/ratelimit', {'key': 'ks', 'window': 60, 'limit': 5},
+                     {'x-service-key': self.verify_secret}),
+                    ('/v1/approvals/request', {'tool': 'delete_rfq', 'target': 'X',
+                                               'params': {'id': 'X'}, 'client_id': created.json()['id']},
+                     {'x-service-key': self.verify_secret})):
+                refused = client.post(path, json=payload, headers=headers)
+                self.assertEqual(refused.status_code, 503, (path, refused.text))
+                self.assertEqual(refused.json()['error'], 'kill_switch_active', path)
+
+            # 6. the owner console keeps working
+            self.assertTrue(client.get('/v1/owner/session').json()['authenticated'])
+            listing = client.get('/v1/clients')
+            self.assertEqual(listing.status_code, 200, listing.text)
+            self.assertTrue(any(item['id'] == created.json()['id'] for item in listing.json()['items']))
+            self.assertEqual(client.get('/v1/controls').status_code, 200)
+            self.assertEqual(client.get('/v1/audit').status_code, 200)
+            self.assertEqual(client.get('/owner').status_code, 200)
+
+            # 7. the owner can sign out and back in while the switch is on
+            self.assertEqual(client.post('/v1/owner/logout', headers=csrf).status_code, 200)
+            anonymous = client.get('/v1/clients')
+            self.assertEqual(anonymous.status_code, 401, anonymous.text)
+            self.assertEqual(anonymous.json()['error'], 'owner_authentication_required')
+            again = client.post('/v1/owner/login', json={'token': self.owner_token})
+            self.assertEqual(again.status_code, 200, again.text)
+            csrf = {'x-csrf': again.json()['csrf']}
+            self.assertEqual(client.get('/v1/clients').status_code, 200)
+
+            # 8. turn the switch off from the console
+            off = client.post('/v1/controls', headers=csrf,
+                              json={'key': 'kill_switch', 'value': False})
+            self.assertEqual(off.status_code, 200, off.text)
+            self.assertFalse(off.json()['controls']['kill_switch'])
+
+            # 9. authorized access resumes
+            self.assertEqual(client.post('/v1/verify', json={
+                'token': token, 'scope': 'rfq.read'}).status_code, 200)
+
+            # 10. revocation is a real rejection, not a kill-switch artefact
+            self.assertEqual(client.post(f"/v1/clients/{created.json()['id']}/revoke",
+                                         headers=csrf).status_code, 200)
+            rejected = client.post('/v1/verify', json={'token': token, 'scope': 'rfq.read'})
+            self.assertEqual(rejected.status_code, 401, rejected.text)
+            self.assertEqual(rejected.json()['error'], 'revoked_or_disabled')
+
+    def test_29_kill_switch_sequence_in_a_real_browser(self):
+        """The full ten-step sequence, driven through the console in Chromium."""
+        shots = Path(tempfile.mkdtemp(prefix='killswitch-', dir=str(SCRATCH)))
+        result = subprocess.run(
+            ['node', str(Path(__file__).parents[1] / 'owner-gateway' / 'kill-switch-browser-check.mjs')],
+            cwd=Path(__file__).parents[1], capture_output=True, text=True, timeout=300,
+            env={**os.environ, 'GATEWAY_BASE': self.worker_base,
+                 'GATEWAY_OWNER_TOKEN': self.owner_token, 'SHOT_DIR': str(shots), 'CI': '1'})
+        self.assertEqual(result.returncode, 0,
+                         ('STDOUT ' + result.stdout[-1500:] + '\nSTDERR ' + result.stderr[-1500:]).strip())
+        report = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertTrue(report['ok'])
+        for expected in ('owner signs in from the console form',
+                         'restricted client created from the console',
+                         'authorized client access before the switch',
+                         'kill switch enabled from the console',
+                         'client access denied while the switch is on',
+                         'owner console stays functional with the switch on',
+                         'owner signs out and back in while the switch is on',
+                         'kill switch disabled from the console',
+                         'authorized access resumes',
+                         'revoked client is rejected by the API'):
+            self.assertIn(expected, report['steps'])
+        self.assertTrue((shots / 'kill-switch.png').exists())
+
     def test_24_clients_list_returns_arrays_not_d1_text(self):
         """The production failure: `(c.platforms || []).join is not a function`."""
         import httpx2
