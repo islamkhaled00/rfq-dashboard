@@ -1,0 +1,2 @@
+b1cd0bc6d8e2dc5bcd07485c21574fa042a87ef470a7242fe4d83ddacb102fed *RFQ-Desk-v19-beta.2-secured.zip
+126005af3d0efedf620bbcb909149847a5f1520c1af68d520df9fd1c47b97c73 *RFQ-Desk-Engineer-Integration-v19-beta.2.zip
