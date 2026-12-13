@@ -428,8 +428,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         zscope().require_new_record(record, 'publish_rfq')
         # Authorisation is enforced before the transport is even considered: without a granted
         # owner approval this refuses, whatever the connector state is.
+        # Bind to the stored record: the approval names what will be published, and the caller's
+        # copy cannot describe it differently.
         approvals.assert_granted(CURRENT.get() or {}, 'publish_rfq', record.get('id') or '',
-                                 publish_payload(record, 'publish'))
+                                 publish_payload(_stored_record(str(record.get('id') or '')),
+                                                 'publish'))
         raise BridgeError(503, 'integration_unavailable: publish requires a connected platform')
 
     @tool()
