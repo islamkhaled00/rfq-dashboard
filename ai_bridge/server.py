@@ -532,7 +532,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return {
             'rfq_id': record.get('id') or '',
             'operation': operation,
-            'platform': platform or record.get('platform') or '',
+            'platform': platform or record_target(record) or '',
             'revision_sha256': hashlib.sha256(canonical.encode('utf-8')).hexdigest(),
             'attachments': [{'language': item['language'], 'slot': item['slot'],
                              'name': item['name'], 'sha256': item['sha256']} for item in files],

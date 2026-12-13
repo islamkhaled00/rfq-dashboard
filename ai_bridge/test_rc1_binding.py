@@ -97,7 +97,10 @@ class Rc1BindingTests(unittest.TestCase):
             'recipients': ['a@example.invalid'], 'cc': cc or []}, headers=self.headers)
         self.assertEqual(created.status_code, 200, created.text)
         ident = created.json()['id']
-        assert self.http.post(f'/api/ai/emails/{ident}/approve', headers=self.headers).status_code == 200
+        for action in ('submit', 'approve'):
+            step = self.http.post(f'/api/ai/emails/{ident}/{action}', json={},
+                                  headers=self.headers)
+            self.assertEqual(step.status_code, 200, f'{action}: {step.text[:200]}')
         return ident
 
     # ---------- email approvals are bound to the send payload ----------
@@ -121,8 +124,7 @@ class Rc1BindingTests(unittest.TestCase):
     def test_02_changing_the_body_invalidates_the_approval(self):
         ident = self.make_email(body='original body')
         # Approve against the payload as it is now.
-        params = self.stored_email_payload(ident)
-        self.approve('send_email', ident, params)
+        self.approve('send_email', ident, {})
         # Edit the stored body behind the API's back: the approval must no longer match.
         self.edit_email(ident, body='tampered body')
         refused = self.mcp('send_email', {'id': ident})
@@ -131,33 +133,46 @@ class Rc1BindingTests(unittest.TestCase):
 
     def test_03_changing_the_recipients_invalidates_the_approval(self):
         ident = self.make_email()
-        params = self.stored_email_payload(ident)
-        self.approve('send_email', ident, params)
+        self.approve('send_email', ident, {})
         self.edit_email(ident, recipients=['attacker@example.invalid'])
         refused = self.mcp('send_email', {'id': ident})
         self.assertTrue(refused.is_error)
         self.assertIn('approval_required', self.text(refused))
 
     # ---------- publication approvals are bound to platform + revision ----------
-    def test_04_publish_approval_is_bound_to_platform_and_revision(self):
-        stored = self.mcp('create_rfq', {'record': record('RC1-2', 'made-eg')})
-        self.assertFalse(stored.is_error, self.text(stored))
+    def test_04_publish_approval_is_bound_to_the_stored_platform(self):
+        self.mcp('create_rfq', {'record': record('RC1-2', 'made-eg')}, expect='ok')
+        self.mcp('create_rfq', {'record': record('RC1-4', 'tenders-sa')}, expect='ok')
         payload = self.payload_of('publish_rfq', 'RC1-2')
+        self.assertEqual(payload['platform'], 'made-eg')
         self.approve('publish_rfq', 'RC1-2', payload)
-        substituted = dict(payload, platform='tenders-sa')
-        refused = self.mcp('publish_rfq', {'record': record('RC1-2', 'tenders-sa')})
-        self.assertTrue(refused.is_error)
-        self.assertIn('approval_required', self.text(refused))
-        self.assertNotEqual(payload, substituted)
+
+        # a) an approval for one RFQ cannot publish another
+        other = self.mcp('publish_rfq', {'record': record('RC1-4', 'tenders-sa')})
+        self.assertTrue(other.is_error)
+        self.assertIn('approval_required', self.text(other))
+
+        # b) the caller cannot redirect execution to another platform: the stored record is the
+        #    authority, so a caller that claims tenders-sa still runs the approved made-eg payload
+        substituted = self.mcp('publish_rfq', {'record': record('RC1-2', 'tenders-sa')})
+        self.assertTrue(substituted.is_error)
+        self.assertIn('integration_unavailable', self.text(substituted))
+
+        # c) changing the *stored* tenant invalidates the approval
+        self.mcp('update_rfq', {'id': 'RC1-2', 'revision': 1, 'patch': {
+            'reporting': {'platformId': 'tenders-sa', 'reference': 'P-RC1-2'}}}, expect='ok')
+        after = self.mcp('publish_rfq', {'record': record('RC1-2', 'tenders-sa')})
+        self.assertTrue(after.is_error)
+        self.assertIn('approval_required', self.text(after))
 
     def test_05_editing_the_record_invalidates_the_publish_approval(self):
-        self.assertFalse(self.mcp('create_rfq', {'record': record('RC1-3', 'made-eg')}).is_error)
+        self.mcp('create_rfq', {'record': record('RC1-3', 'made-eg')}, expect='ok')
         payload = self.payload_of('publish_rfq', 'RC1-3')
         self.approve('publish_rfq', 'RC1-3', payload)
-        edited = record('RC1-3', 'made-eg')
-        edited['title'] = {'ar': 'عنوان معدل', 'en': 'Edited title'}
-        self.assertFalse(self.mcp('update_rfq', {'record': edited}).is_error)
-        refused = self.mcp('publish_rfq', {'record': edited})
+        self.mcp('update_rfq', {'id': 'RC1-3', 'revision': 1,
+                                'patch': {'title': {'ar': 'عنوان معدل', 'en': 'Edited title'}}},
+                 expect='ok')
+        refused = self.mcp('publish_rfq', {'record': record('RC1-3', 'made-eg')})
         self.assertTrue(refused.is_error)
         self.assertIn('approval_required', self.text(refused))
 
@@ -171,24 +186,6 @@ class Rc1BindingTests(unittest.TestCase):
         db.commit()
         db.close()
 
-    def stored_email_payload(self, ident):
-        from ai_bridge.server import create_app  # noqa: F401  (documents the module under test)
-        row = self.http.get(f'/api/ai/emails/{ident}', headers=self.headers).json()
-        body = row.get('body') or ''
-        files = self.http.get(f"/api/ai/attachments/{row['rfq_id']}", headers=self.headers).json()
-        return {
-            'email_id': row['id'], 'rfq_id': row['rfq_id'],
-            'recipients': sorted(row.get('recipients') or []),
-            'cc': sorted(row.get('cc') or []), 'bcc': sorted(row.get('bcc') or []),
-            'subject': row.get('subject') or '',
-            'body_sha256': __import__('hashlib').sha256(body.encode()).hexdigest(),
-            'body_bytes': len(body.encode()),
-            'updated_at': row.get('updated_at') or '',
-            'attachments': [{'language': item['language'], 'slot': item['slot'],
-                             'name': item['name'], 'sha256': item['sha256']}
-                            for item in (files.get('items') or [])],
-        }
-
     def payload_of(self, tool, ident):
         """Ask the bridge what it computed for this operation (the approval it wants)."""
         response = self.http.post('/api/ai/approvals', json={
@@ -197,7 +194,8 @@ class Rc1BindingTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json().get('params') or {}
 
-    def mcp(self, tool, args):
+    def mcp(self, tool, args, expect=None):
+        """Call one MCP tool and, when it fails unexpectedly, show what actually came back."""
         import asyncio
         import httpx2
         from mcp import ClientSession
@@ -209,7 +207,10 @@ class Rc1BindingTests(unittest.TestCase):
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
                         return await session.call_tool(tool, args)
-        return asyncio.run(run())
+        result = asyncio.run(run())
+        if expect == 'ok' and result.is_error:
+            self.fail(f'{tool} failed: isError=True content={result.content!r}')
+        return result
 
     def text(self, result):
         return result.content[0].text if result.content else ''
