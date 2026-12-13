@@ -89,10 +89,30 @@ TOOL_SCOPES = {
 COOKIE = 'rfq_owner'
 
 
+def valid_ui_origin(ui_origin, allow_https=None):
+    """Accept the loopback development origin, or an explicit HTTPS production origin.
+
+    A same-origin production deployment terminates TLS at the reverse proxy, so the bridge has
+    to know the browser-facing HTTPS origin exactly. Anything else - plain http on a non-loopback
+    host, a path, a query, embedded credentials - is refused.
+    """
+    origin = urlsplit(ui_origin or '')
+    if origin.path or origin.query or origin.fragment or origin.username or origin.password:
+        return False
+    if origin.scheme == 'http':
+        return origin.hostname == '127.0.0.1' and bool(origin.port)
+    if origin.scheme == 'https':
+        if allow_https is None:
+            allow_https = str(os.environ.get('RFQ_ALLOW_HTTPS_ORIGIN', '')).lower() in ('1', 'true')
+        host = (origin.hostname or '').strip('.')
+        return bool(allow_https and host) and bool(origin.port or True)
+    return False
+
+
 def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
-    origin = urlsplit(ui_origin)
-    if origin.scheme != 'http' or origin.hostname != '127.0.0.1' or origin.path or origin.query or origin.fragment or origin.username or not origin.port:
-        raise ValueError('ui-origin must be an exact http://127.0.0.1:PORT origin')
+    if not valid_ui_origin(ui_origin):
+        raise ValueError('ui-origin must be an exact http://127.0.0.1:PORT origin, or an '
+                         'explicit https origin with RFQ_ALLOW_HTTPS_ORIGIN=1')
     store = Store(data_dir)
     central = Central(store)
     gateway = Gateway(store)
