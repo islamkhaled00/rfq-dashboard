@@ -148,6 +148,17 @@ class OwnerGateway:
                            'params_hash': params_hash, 'platform': platform, 'reason': reason},
                           'approval request')
 
+    def check_approval(self, client_id, tool, target, params_hash):
+        """Confirm a granted approval without spending it (for paths that cannot complete)."""
+        status, data = self._post_raw('/v1/approvals/check',
+                                      {'client_id': client_id, 'tool': tool, 'target': target,
+                                       'params_hash': params_hash})
+        if status == 200 and data.get('allowed'):
+            return data
+        if status == 503:
+            raise BridgeError(503, f"gateway_unavailable: {data.get('error', 'worker refused')}")
+        raise BridgeError(428, f"approval_required: {data.get('error', 'denied')}")
+
     def verify_approval(self, ident, client_id, tool, target, params_hash):
         """Consume the authoritative approval, or explain why it cannot be consumed."""
         status, data = self._post_raw('/v1/approvals/verify',

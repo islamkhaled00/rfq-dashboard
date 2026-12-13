@@ -439,6 +439,14 @@ class AttachmentTransferTests(unittest.TestCase):
         stored = self.upload(writer, issued.json()['ticket'], blob, digest)
         self.assertEqual(stored.status_code, 201, stored.text)
 
+        # An unrestricted caller's export is sensitive by policy: the owner must have granted it.
+        granted = self.http.post('/api/ai/approvals', json={
+            'tool': 'export_sensitive', 'target': 'export', 'params': {'id': 'export'},
+            'reason': 'qa export'}, headers={'Authorization': 'Bearer ' + writer['token']})
+        self.assertEqual(granted.status_code, 200, granted.text)
+        decided = self.http.post(f"/api/ai/approvals/{granted.json()['id']}/decision",
+                                 json={'decision': 'approve'}, headers=self.headers)
+        self.assertEqual(decided.status_code, 200, decided.text)
         result = self._mcp(writer['token'], 'export_archive', {})
         self.assertFalse(result.is_error, text(result))
         payload_out = json.loads(text(result)) if result.content else {}

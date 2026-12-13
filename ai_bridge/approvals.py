@@ -30,6 +30,9 @@ SENSITIVE = {
     'resume_email_sending': 'resuming external email sending',
     'download_backup': 'full database backup',
     'delete_attachment': 'attachment deletion',
+    'export_sensitive': 'cross-tenant or unrestricted export',
+    'publish_rfq': 'publication',
+    'unpublish_rfq': 'unpublication',
 }
 
 
@@ -111,6 +114,32 @@ class Approvals:
                 db.execute('UPDATE approvals SET consumed=1, approved_by=?, approved_at=? WHERE id=?',
                            ('rejected:' + owner, now, ident))
         return {'id': ident, 'approved': bool(approved)}
+
+    def assert_granted(self, client, tool, target, params=None):
+        """Require a granted approval *without* spending it.
+
+        Used by operations that are authorised now but cannot complete yet (no transport):
+        burning the owner's approval on a call that fails would be worse than refusing it.
+        """
+        if is_owner(client):
+            return None
+        client_id = (client or {}).get('id') or ''
+        # The request and the operation must agree on the payload; the default binding is the
+        # target itself, exactly as consume() does.
+        params = {'id': target} if params is None else params
+        digest = params_digest(tool, target, params)
+        if self.remote is not None:
+            return self.remote.check_approval(client_id, tool, str(target), digest)
+        now = time.time()
+        with self.store.tx() as db:
+            row = db.execute('SELECT id FROM approvals WHERE client_id=? AND tool=? AND target=? '
+                             'AND params_hash=? AND consumed=0 AND approved_at IS NOT NULL '
+                             'AND expires>=? ORDER BY created LIMIT 1',
+                             (client_id, tool, str(target), digest, now)).fetchone()
+        if not row:
+            raise BridgeError(428, f'approval_required: {tool} on {target} needs an owner approval '
+                                   f'(request one for params {digest[:12]})')
+        return row[0]
 
     def consume(self, client, tool, target, params=None):
         """Spend the matching approval, or refuse. Atomic: one operation, one approval."""

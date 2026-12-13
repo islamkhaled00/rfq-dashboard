@@ -655,6 +655,21 @@ export default {
         await audit(env, 'owner', 'approval.decide', stored, true, row.id)
         return json({ id: row.id, decision: stored })
       }
+      if (path === '/v1/approvals/check' && method === 'POST') {
+        // Same checks as verify, without consuming: a path that cannot complete (no transport
+        // yet) must not burn an approval the owner granted.
+        if (!(await serviceKeyOk(env, request))) return json({ error: 'service_authentication_required' }, 401)
+        const payload = await bodyOf(request)
+        const row = await env.DB.prepare('SELECT * FROM approvals WHERE client_id=? AND tool=? AND target=? AND params_hash=? AND decision=? AND consumed=0 ORDER BY created LIMIT 1')
+          .bind(String(payload.client_id || ''), String(payload.tool || ''), String(payload.target || ''),
+                String(payload.params_hash || ''), 'approved').first()
+        if (!row) return json({ allowed: false, error: 'unknown_approval' }, 403)
+        if (Number(row.expires) < Date.now()) return json({ allowed: false, error: 'approval_expired' }, 410)
+        const client = await env.DB.prepare('SELECT enabled, revoked FROM clients WHERE id=?').bind(row.client_id).first()
+        if (!client || client.revoked || !client.enabled) return json({ allowed: false, error: 'revoked_or_disabled' }, 403)
+        if (String(await setting(env, 'kill_switch')) === '1') return json({ allowed: false, error: 'kill_switch' }, 503)
+        return json({ allowed: true, id: row.id })
+      }
       if (path === '/v1/approvals/verify' && method === 'POST') {
         if (!(await serviceKeyOk(env, request))) return json({ error: 'service_authentication_required' }, 401)
         const payload = await bodyOf(request)

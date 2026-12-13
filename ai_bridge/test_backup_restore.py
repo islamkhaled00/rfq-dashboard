@@ -225,6 +225,15 @@ class BackupRestoreTests(unittest.TestCase):
     def test_04_commercial_exports_carry_no_credentials(self):
         writer = self.fixtures['writer']
         owner = self.fixtures['owner']
+        # An unrestricted caller's export is sensitive by policy: obtain the owner's grant.
+        for _ in range(2):
+            requested = self.http.post('/api/ai/approvals', json={
+                'tool': 'export_sensitive', 'target': 'export', 'params': {'id': 'export'},
+                'reason': 'qa'}, headers={'Authorization': 'Bearer ' + writer['token']})
+            self.assertEqual(requested.status_code, 200, requested.text)
+            decided = self.http.post(f"/api/ai/approvals/{requested.json()['id']}/decision",
+                                     json={'decision': 'approve'}, headers=self.headers)
+            self.assertEqual(decided.status_code, 200, decided.text)
         csv_result = self.mcp(writer['token'], 'export_csv')
         self.assertFalse(csv_result.is_error, csv_result.content)
         archive_result = self.mcp(writer['token'], 'export_archive')

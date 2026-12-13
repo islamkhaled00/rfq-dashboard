@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = ROOT.parent / 'rfq-ai-test-scratch'
 
 SCOPES = ['mcp.access', 'dashboard.read', 'rfq.read', 'rfq.create', 'rfq.update', 'rfq.approve',
-          'rfq.delete', 'rfq.restore', 'attachments.read', 'attachments.write', 'attachments.delete',
+          'rfq.delete', 'rfq.restore', 'rfq.publish', 'rfq.unpublish',
+          'attachments.read', 'attachments.write', 'attachments.delete',
           'sectors.read', 'suppliers.read', 'quotations.read', 'mail.read', 'mail.send', 'mail.hold',
           'mail.approve', 'reports.read', 'data.export', 'platforms.read', 'platforms.sync',
           'audit.read', 'backup.download']
@@ -113,6 +114,16 @@ class ApprovalTests(unittest.TestCase):
 
     def text(self, result):
         return result.content[0].text if result.content else ''
+
+    def scoped_client(self):
+        """A reporting credential limited to one platform, which is what makes an export ordinary."""
+        payload = {'name': 'approval-scoped-export', 'scopes': [
+            'mcp.access', 'rfq.read', 'data.export', 'suppliers.read', 'quotations.read'],
+            'platforms': ['made-in-egypt'], 'expires_in_hours': None, 'kind': 'reporting',
+            'rate_limit': 5000}
+        response = self.http.post('/api/ai/clients', json=payload, headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
 
     def bearer(self, token):
         """Cookie-free client: the shared one carries the owner session."""
@@ -251,6 +262,35 @@ class ApprovalTests(unittest.TestCase):
         self.assertEqual(allowed.status_code, 200, allowed.text)
         gone = self.http.get('/api/ai/attachments/blob/AP-TRAP/ar/0', headers=self.headers)
         self.assertEqual(gone.status_code, 404, gone.text)
+
+    def test_14_publication_is_refused_before_any_transport(self):
+        """No connector exists, yet authorization is enforced first: 428, not 503."""
+        record_body = record('AP-PUB', 'نشر')
+        self.assertFalse(self.mcp(self.writer['token'], 'create_rfq',
+                                  {'record': record_body}).is_error)
+        blocked = self.mcp(self.writer['token'], 'publish_rfq', {'record': record_body})
+        self.assertTrue(blocked.is_error)
+        self.assertIn('approval_required', self.text(blocked))
+
+        requested = self.request_approval(self.writer['token'], 'publish_rfq', 'AP-PUB').json()['id']
+        self.assertEqual(self.decide(requested, 'approve').status_code, 200)
+        reached = self.mcp(self.writer['token'], 'publish_rfq', {'record': record_body})
+        self.assertTrue(reached.is_error)
+        self.assertIn('integration_unavailable', self.text(reached))
+        # The approval was not spent on a call that could not complete.
+        again = self.mcp(self.writer['token'], 'publish_rfq', {'record': record_body})
+        self.assertIn('integration_unavailable', self.text(again))
+
+    def test_15_sensitive_export_policy_is_about_tenancy(self):
+        # Unrestricted caller: the export spans tenants, so it needs an approval.
+        wide = self.mcp(self.writer['token'], 'export_csv')
+        self.assertTrue(wide.is_error)
+        self.assertIn('approval_required', self.text(wide))
+
+        # A platform-scoped caller exporting only its own platform is ordinary and stays usable.
+        narrow = self.scoped_client()
+        allowed = self.mcp(narrow['token'], 'export_csv')
+        self.assertFalse(allowed.is_error, self.text(allowed))
 
     # ---------- expiry, at the store level ----------
     def test_10_an_expired_approval_is_refused(self):

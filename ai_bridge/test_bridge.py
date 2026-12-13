@@ -777,12 +777,21 @@ class HTTPTests(unittest.TestCase):
         from mcp.client.streamable_http import streamable_http_client
         c = self.client
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True}, headers=self.headers).status_code, 200)
-        token = c.post('/api/ai/clients', json={
+        created_client = c.post('/api/ai/clients', json={
             'name': 'attach-qa',
             'scopes': ['mcp.access', 'rfq.create', 'rfq.read', 'attachments.read',
                        'attachments.write', 'attachments.delete', 'data.export'],
             'platforms': [], 'platform_mode': 'all', 'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 500,
-        }, headers=self.headers).json()['token']
+        }, headers=self.headers).json()
+        token = created_client['token']
+        # An unrestricted export is sensitive by policy, so the owner grants it first.
+        granted = c.post('/api/ai/approvals', json={
+            'tool': 'export_sensitive', 'target': 'export', 'params': {'id': 'export'},
+            'reason': 'qa archive'}, headers={'Authorization': 'Bearer ' + token})
+        self.assertEqual(granted.status_code, 200, granted.text[:300])
+        decided = c.post(f"/api/ai/approvals/{granted.json()['id']}/decision",
+                         json={'decision': 'approve'}, headers=self.headers)
+        self.assertEqual(decided.status_code, 200, decided.text[:300])
         record = {
             'id': 'QA-ATT-1', 'reference': 'QA-ATT-REF-1',
             'title': {'ar': 'طلب مرفقات', 'en': 'Attachment RFQ'},

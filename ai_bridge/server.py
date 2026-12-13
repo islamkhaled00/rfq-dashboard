@@ -372,6 +372,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Publishing requires a connected platform; never faked."""
         require('publish_rfq', 'enable_publish')
         zscope().require_new_record(record, 'publish_rfq')
+        # Authorisation is enforced before the transport is even considered: without a granted
+        # owner approval this refuses, whatever the connector state is.
+        approvals.assert_granted(CURRENT.get() or {}, 'publish_rfq', record.get('id') or '')
         raise BridgeError(503, 'integration_unavailable: publish requires a connected platform')
 
     @tool()
@@ -491,6 +494,23 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         scoped_mail(zscope(), id, 'cancel_email')
         return mailer.transition(id, 'cancelled', 'agent')
 
+    def export_is_sensitive():
+        """Server-side classification, not a caller flag.
+
+        An export is sensitive when the caller sees across tenants (unrestricted platform
+        mode) or when the visible set actually spans more than one platform. A normal
+        platform-scoped commercial export stays usable without an extra approval.
+        """
+        scope = zscope()
+        if not scope.restricted:
+            return True
+        targets = set()
+        for entry in scope.visible_drafts(central.list()):
+            target = record_target(entry.get('record') or {})
+            if target:
+                targets.add(target)
+        return len(targets) > 1
+
     def _record_rows():
         """Flat rows built only from drafts that actually exist in this store."""
         rows = []
@@ -526,6 +546,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Nothing was ever published by this bridge, so there is nothing to unpublish."""
         require('unpublish_rfq', 'enable_publish')
         zscope().require_record(central.get(id).get('record') or {}, 'unpublish_rfq')
+        approvals.assert_granted(CURRENT.get() or {}, 'unpublish_rfq', id)
         raise BridgeError(503, 'integration_unavailable: no publication exists to withdraw')
 
     @tool()
@@ -605,6 +626,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def export_csv() -> dict:
         """Every stored request as CSV text with a fixed header."""
         require('export_csv')
+        if export_is_sensitive():
+            approvals.assert_granted(CURRENT.get() or {}, 'export_sensitive', 'export')
         rows = _record_rows()
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, fieldnames=CSV_FIELDS, extrasaction='ignore')
@@ -616,6 +639,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def export_archive() -> dict:
         """Write a real ZIP: records, links, attachment bytes at relative paths, manifest, digest."""
         require('export_archive')
+        if export_is_sensitive():
+            approvals.assert_granted(CURRENT.get() or {}, 'export_sensitive', 'export')
         rows = _record_rows()
         entries = _master_entries('ar')
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
@@ -1265,7 +1290,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 tool = str(data['tool'])
                 if tool not in SENSITIVE_OPERATIONS:
                     raise BridgeError(422, f'not_a_sensitive_operation: {tool}')
-                client, _is_owner = transfer_client(request, tool)
+                # Sensitive tools do not all have a scope of their own; request the approval
+                # under the scope that the operation itself requires.
+                scope_tool = tool if tool in TOOL_SCOPES else {
+                    'export_sensitive': 'export_archive',
+                    'delete_attachment': 'delete_attachment',
+                }.get(tool, tool)
+                client, _is_owner = transfer_client(request, scope_tool)
                 if _is_owner:
                     raise BridgeError(403, 'a client credential must request its own approval')
                 return JSONResponse(approvals.request(client['id'], tool, str(data['target']),
