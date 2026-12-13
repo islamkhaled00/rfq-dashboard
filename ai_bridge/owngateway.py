@@ -121,6 +121,48 @@ class OwnerGateway:
             raise BridgeError(403, f"gateway_denied: {data.get('error', 'denied')}")
         raise BridgeError(503, f"gateway_invalid_response: {what} status {response['status']}")
 
+    def _post_raw(self, path, payload):
+        """POST without interpreting the status: the caller decides what a refusal means."""
+        parts = urlsplit(self.url)
+        ports = (443, 8443) if self.production else ((parts.port or 80),)
+        try:
+            response = netguard.fetch(
+                self.url + path, method='POST',
+                headers={'content-type': 'application/json', 'x-service-key': self.secret},
+                body=json.dumps(payload).encode('utf-8'), timeout=self.timeout,
+                max_bytes=64 * 1024, max_redirects=0,
+                allow_development=not self.production, allowed_ports=ports,
+            )
+        except BridgeError as failure:
+            raise BridgeError(503, f'gateway_unavailable: {failure}') from None
+        try:
+            data = json.loads(response['body'].decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            raise BridgeError(503, 'gateway_invalid_response: not JSON') from None
+        return response['status'], data
+
+    def request_approval(self, client_id, tool, target, params_hash, platform='', reason=''):
+        """Create the authoritative pending approval. Only the Worker may approve it."""
+        return self._post('/v1/approvals/request',
+                          {'client_id': client_id, 'tool': tool, 'target': target,
+                           'params_hash': params_hash, 'platform': platform, 'reason': reason},
+                          'approval request')
+
+    def verify_approval(self, ident, client_id, tool, target, params_hash):
+        """Consume the authoritative approval, or explain why it cannot be consumed."""
+        status, data = self._post_raw('/v1/approvals/verify',
+                                      {'id': ident, 'client_id': client_id, 'tool': tool,
+                                       'target': target, 'params_hash': params_hash})
+        if status == 200 and data.get('allowed'):
+            return data
+        if status == 503:
+            raise BridgeError(503, f"gateway_unavailable: {data.get('error', 'worker refused')}")
+        if status == 410:
+            raise BridgeError(403, f"approval_expired: {data.get('error')}")
+        if status == 409:
+            raise BridgeError(409, f"approval_already_consumed: {data.get('error')}")
+        raise BridgeError(403, f"approval_rejected: {data.get('error', 'denied')}")
+
     def rate(self, key, limit, window=60):
         """Ask the Worker to count one call in the shared limiter.
 

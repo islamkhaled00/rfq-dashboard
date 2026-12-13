@@ -145,6 +145,10 @@ class RestThrottleTests(unittest.TestCase):
 
     def test_concurrent_requests_cannot_overspend(self):
         member = self.client('rate-concurrent', 3)
+        # Start at the beginning of a window so all eight calls fall inside one bucket; a run
+        # that straddles the boundary would be measuring the boundary rule, not the allowance.
+        while time.time() % 60 > 2:
+            time.sleep(0.2)
         def attempt(_):
             return self.ticket(member['token']).status_code
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:

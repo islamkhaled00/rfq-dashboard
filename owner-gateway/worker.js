@@ -605,6 +605,88 @@ export default {
         await audit(env, claims.clientId, 'verify', scope || '', true, 'ok')
         return json({ ok: true, client: { id: row.id, kind: row.kind, scopes, platforms: JSON.parse(row.platforms) }, exp: claims.exp })
       }
+      // ---- independent sensitive-operation approvals -------------------------------
+      // The backend may only *request*; the decision needs an owner session on this origin,
+      // and consumption is a single UPDATE that can succeed exactly once.
+      if (path === '/v1/approvals/request' && method === 'POST') {
+        if (!(await serviceKeyOk(env, request))) {
+          await audit(env, 'service', '/v1/approvals/request', '', false, 'service_authentication_failed')
+          return json({ error: 'service_authentication_required' }, 401)
+        }
+        const payload = await bodyOf(request)
+        const tool = String(payload.tool || '')
+        const allowedTools = ['delete_rfq', 'restore_rfq', 'send_email', 'send_rfq_email',
+                              'resume_email_sending', 'download_backup', 'publish_rfq',
+                              'unpublish_rfq', 'export_sensitive']
+        if (!allowedTools.includes(tool)) return json({ error: 'not_a_sensitive_operation' }, 422)
+        const clientId = String(payload.client_id || '')
+        const row = await env.DB.prepare('SELECT id, enabled, revoked FROM clients WHERE id=?').bind(clientId).first()
+        if (!row || row.revoked || !row.enabled) return json({ error: 'revoked_or_disabled' }, 403)
+        const id = crypto.randomUUID()
+        const ttl = Math.max(1, Math.min(Number(payload.ttl) || 900, 3600))
+        const now = Date.now()
+        await env.DB.prepare('INSERT INTO approvals (id, client_id, tool, target, params_hash, platform, reason, created, expires) VALUES (?,?,?,?,?,?,?,?,?)')
+          .bind(id, clientId, tool, String(payload.target || ''), String(payload.params_hash || ''),
+                String(payload.platform || ''), String(payload.reason || '').slice(0, 500), now, now + ttl * 1000).run()
+        await audit(env, clientId, 'approval.request', tool, true, String(payload.target || ''))
+        return json({ id, status: 'pending', expires_in: ttl })
+      }
+      if (path === '/v1/owner/approvals' && method === 'GET') {
+        const auth = await adminAuth(env, request)
+        if (!auth.ok) return json({ error: auth.error }, auth.status)
+        const rows = await env.DB.prepare('SELECT id, client_id, tool, target, params_hash, platform, reason, created, expires, decision FROM approvals WHERE consumed=0 AND decision IS NULL ORDER BY created DESC LIMIT 50').all()
+        return json({ csrf: auth.session ? auth.session.csrf : '', items: rows.results || [] })
+      }
+      if (path === '/v1/owner/approvals/decide' && method === 'POST') {
+        const auth = await adminAuth(env, request)
+        if (!auth.ok) return json({ error: auth.error }, auth.status)
+        const payload = await bodyOf(request)
+        const decision = String(payload.decision || '')
+        if (!['approve', 'reject'].includes(decision)) return json({ error: 'decision must be approve or reject' }, 422)
+        const row = await env.DB.prepare('SELECT id, expires, decision, consumed FROM approvals WHERE id=?').bind(String(payload.id || '')).first()
+        if (!row) return json({ error: 'unknown_approval' }, 404)
+        if (row.consumed) return json({ error: 'approval_already_consumed' }, 409)
+        if (row.decision) return json({ error: 'approval_already_decided' }, 409)
+        if (Number(row.expires) < Date.now()) return json({ error: 'approval_expired' }, 410)
+        // Store the state the verifier checks, not the form word: 'approve' -> 'approved'.
+        const stored = decision === 'approve' ? 'approved' : 'rejected'
+        await env.DB.prepare('UPDATE approvals SET decision=?, decided_at=? WHERE id=? AND decision IS NULL')
+          .bind(stored, Date.now(), row.id).run()
+        await audit(env, 'owner', 'approval.decide', stored, true, row.id)
+        return json({ id: row.id, decision: stored })
+      }
+      if (path === '/v1/approvals/verify' && method === 'POST') {
+        if (!(await serviceKeyOk(env, request))) return json({ error: 'service_authentication_required' }, 401)
+        const payload = await bodyOf(request)
+        const id = String(payload.id || '')
+        // Either an explicit id, or the exact binding the operation presents. The second form
+        // keeps approval ids out of tool arguments: the match is on client/tool/target/digest.
+        let row = null
+        if (id) {
+          row = await env.DB.prepare('SELECT * FROM approvals WHERE id=?').bind(id).first()
+        } else {
+          row = await env.DB.prepare('SELECT * FROM approvals WHERE client_id=? AND tool=? AND target=? AND params_hash=? AND decision=? AND consumed=0 ORDER BY created LIMIT 1')
+            .bind(String(payload.client_id || ''), String(payload.tool || ''), String(payload.target || ''),
+                  String(payload.params_hash || ''), 'approved').first()
+        }
+        if (!row) return json({ allowed: false, error: 'unknown_approval' }, 403)
+        if (row.decision !== 'approved') return json({ allowed: false, error: 'approval_not_granted' }, 403)
+        if (Number(row.expires) < Date.now()) return json({ allowed: false, error: 'approval_expired' }, 410)
+        if (row.consumed) return json({ allowed: false, error: 'approval_already_consumed' }, 409)
+        if (row.client_id !== String(payload.client_id || '')) return json({ allowed: false, error: 'client_mismatch' }, 403)
+        if (row.tool !== String(payload.tool || '')) return json({ allowed: false, error: 'operation_mismatch' }, 403)
+        if (row.target !== String(payload.target || '')) return json({ allowed: false, error: 'target_mismatch' }, 403)
+        if (row.params_hash !== String(payload.params_hash || '')) return json({ allowed: false, error: 'params_mismatch' }, 403)
+        // Authority is re-read at execution: a client disabled or a kill switch armed after the
+        // owner approved still blocks the operation.
+        const client = await env.DB.prepare('SELECT enabled, revoked FROM clients WHERE id=?').bind(row.client_id).first()
+        if (!client || client.revoked || !client.enabled) return json({ allowed: false, error: 'revoked_or_disabled' }, 403)
+        if (String(await setting(env, 'kill_switch')) === '1') return json({ allowed: false, error: 'kill_switch' }, 503)
+        const update = await env.DB.prepare('UPDATE approvals SET consumed=1, consumed_at=? WHERE id=? AND consumed=0').bind(Date.now(), row.id).run()
+        if (!update.meta || update.meta.changes !== 1) return json({ allowed: false, error: 'approval_already_consumed' }, 409)
+        await audit(env, row.client_id, 'approval.consume', row.tool, true, row.target)
+        return json({ allowed: true, id })
+      }
       if (path === '/v1/ratelimit' && method === 'POST') {
         if (!(await serviceKeyOk(env, request))) {
           await audit(env, 'service', '/v1/ratelimit', '', false, 'service_authentication_failed')

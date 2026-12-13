@@ -44,8 +44,11 @@ def is_owner(client):
 
 
 class Approvals:
-    def __init__(self, store):
+    def __init__(self, store, owner_gateway=None):
         self.store = store
+        # In authoritative mode the Worker owns the approval: this process may request and
+        # consume, but it can never decide. A local flag is not evidence of owner consent.
+        self.remote = owner_gateway if (owner_gateway is not None and owner_gateway.authoritative) else None
         self._init()
 
     def _init(self):
@@ -60,6 +63,13 @@ class Approvals:
     def request(self, client_id, tool, target, params=None, reason='', ttl=DEFAULT_TTL):
         if tool not in SENSITIVE:
             raise BridgeError(422, f'not_a_sensitive_operation: {tool}')
+        if self.remote is not None:
+            answer = self.remote.request_approval(client_id, tool, str(target),
+                                                  params_digest(tool, target, params),
+                                                  reason=reason)
+            return {'id': answer['id'], 'tool': tool, 'target': target,
+                    'expires_in': answer.get('expires_in', ttl), 'status': 'pending',
+                    'authority': 'owner_gateway'}
         ident = secrets.token_urlsafe(18)
         now = time.time()
         with self.store.tx() as db:
@@ -81,6 +91,10 @@ class Approvals:
 
     def decide(self, ident, approved, owner='owner'):
         """Owner decision on a pending request. Denials are recorded, not silently dropped."""
+        if self.remote is not None:
+            # The whole point of B1: the engineer-hosted backend cannot approve its own request.
+            raise BridgeError(403, 'owner_gateway_decision_required: approve this operation in '
+                                   'the owner console on the gateway origin')
         now = time.time()
         with self.store.tx() as db:
             row = db.execute('SELECT id, expires, consumed FROM approvals WHERE id=?', (ident,)).fetchone()
@@ -103,6 +117,17 @@ class Approvals:
             return None
         client_id = (client or {}).get('id') or ''
         digest = params_digest(tool, target, params)
+        if self.remote is not None:
+            # The Worker matches the binding itself, consumes it atomically, and re-reads the
+            # client's current state and the kill switch at this moment. Nothing is cached here.
+            try:
+                decision = self.remote.verify_approval('', client_id, tool, str(target), digest)
+            except BridgeError as refusal:
+                if refusal.status == 403:
+                    raise BridgeError(428, f'approval_required: {tool} on {target} needs an owner '
+                                           f'approval on the gateway origin ({refusal})') from None
+                raise
+            return decision.get('id') or 'gateway-approved'
         now = time.time()
         with self.store.tx() as db:
             row = db.execute('SELECT id FROM approvals WHERE client_id=? AND tool=? AND target=? '

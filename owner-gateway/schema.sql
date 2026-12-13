@@ -64,3 +64,10 @@ INSERT OR IGNORE INTO settings (key, value) VALUES
 
 CREATE TABLE IF NOT EXISTS rate_limits (k TEXT NOT NULL, bucket INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (k, bucket));
 CREATE INDEX IF NOT EXISTS rate_limits_bucket ON rate_limits (bucket);
+
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY, client_id TEXT NOT NULL, tool TEXT NOT NULL, target TEXT NOT NULL,
+  params_hash TEXT NOT NULL, platform TEXT, reason TEXT,
+  created REAL NOT NULL, expires REAL NOT NULL,
+  decision TEXT, decided_at REAL, consumed INTEGER NOT NULL DEFAULT 0, consumed_at REAL);
+CREATE INDEX IF NOT EXISTS approvals_pending ON approvals (decision, consumed);

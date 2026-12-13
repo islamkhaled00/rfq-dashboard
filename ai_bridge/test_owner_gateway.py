@@ -354,6 +354,159 @@ class WorkerIntegrationTests(unittest.TestCase):
                               {'key': key, 'limit': limit, 'window': window})
         self.assertEqual(anonymous[0], 401, anonymous[1])
 
+    # ---------- B1: approvals belong to the gateway, not to the backend ----------
+    def _approval_client(self):
+        return self.worker_client('approval-agent',
+                                  ['mcp.access', 'rfq.create', 'rfq.read', 'rfq.delete',
+                                   'rfq.approve'], [], 'all')
+
+    def _record(self, ident='APR-1'):
+        return {'id': ident, 'title': {'ar': 'طلب', 'en': 'Request'},
+                'company': {'ar': 'شركة', 'en': 'Company'}, 'sector': {'ar': 'قطاع', 'en': 'Sector'},
+                'description': {'ar': 'وصف', 'en': 'Description'},
+                'location': {'ar': 'مصر', 'en': 'Egypt'}, 'platform': 'supply', 'status': 'draft',
+                'expiry': '2027-12-31', 'reference': 'REF-APR',
+                'reporting': {'platformId': 'made-eg', 'reference': 'P-APR'},
+                'offers': [], 'activity': []}
+
+    def test_11_backend_and_service_credentials_cannot_approve(self):
+        client = self._approval_client()
+        created = http_json(self.bridge_base + '/api/ai/approvals', 'POST', {
+            'tool': 'delete_rfq', 'target': 'APR-1', 'params': {'id': 'APR-1'}, 'reason': 'qa'},
+            headers={'Authorization': 'Bearer ' + client['token']})
+        self.assertEqual(created[0], 200, created[1])
+        self.assertEqual(created[1]['authority'], 'owner_gateway')
+        ident = created[1]['id']
+
+        # 1. The backend service credential cannot decide, at the Worker.
+        service = http_json(self.worker_base + '/v1/owner/approvals/decide', 'POST',
+                            {'id': ident, 'decision': 'approve'},
+                            headers={'x-service-key': self.verify_secret})
+        self.assertEqual(service[0], 401, service[1])
+
+        # 2. The bridge refuses to decide locally while authoritative.
+        local = http_json(self.bridge_base + '/api/ai/approvals/' + ident + '/decision', 'POST',
+                          {'decision': 'approve'}, headers={'Origin': 'http://127.0.0.1:8788',
+                                                            'X-RFQ-Review': '1'})
+        self.assertIn(local[0], (401, 403), local[1])
+
+        # 3. A fabricated identifier never verifies.
+        fake = http_json(self.worker_base + '/v1/approvals/verify', 'POST',
+                         {'id': 'not-a-real-approval', 'client_id': client['id'],
+                          'tool': 'delete_rfq', 'target': 'APR-1', 'params_hash': 'x'},
+                         headers={'x-service-key': self.verify_secret})
+        self.assertEqual(fake[0], 403, fake[1])
+
+    def test_12_owner_approval_at_the_gateway_unlocks_exactly_one_execution(self):
+        client = self._approval_client()
+        created = http_json(self.bridge_base + '/api/ai/approvals', 'POST', {
+            'tool': 'delete_rfq', 'target': 'APR-1', 'params': {'id': 'APR-1'}, 'reason': 'qa'},
+            headers={'Authorization': 'Bearer ' + client['token']})
+        self.assertEqual(created[0], 200, created[1])
+        ident = created[1]['id']
+
+        # Not granted yet: the operation is refused with the approval requirement.
+        seeded = self.mcp(client['token'], 'create_rfq', {'record': self._record()})
+        self.assertFalse(seeded.is_error, seeded.content)
+        before = self.mcp(client['token'], 'delete_rfq', {'id': 'APR-1'})
+        self.assertTrue(before.is_error)
+        self.assertIn('approval_required', before.content[0].text)
+
+        # The owner approves on the gateway origin (Owner Master bearer here).
+        decided = http_json(self.worker_base + '/v1/owner/approvals/decide', 'POST',
+                            {'id': ident, 'decision': 'approve'},
+                            headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(decided[0], 200, decided[1])
+
+        first = self.mcp(client['token'], 'delete_rfq', {'id': 'APR-1'})
+        self.assertFalse(first.is_error, first.content)
+        replay = self.mcp(client['token'], 'delete_rfq', {'id': 'APR-1'})
+        self.assertTrue(replay.is_error)
+        self.assertIn('approval_required', replay.content[0].text)
+
+    def test_13_approval_is_bound_to_target_and_consumed_once(self):
+        client = self._approval_client()
+        # The record the approval names must exist, otherwise this would test a 404.
+        self.assertFalse(self.mcp(client['token'], 'create_rfq',
+                                  {'record': self._record('APR-OTHER')}).is_error)
+        created = http_json(self.bridge_base + '/api/ai/approvals', 'POST', {
+            'tool': 'delete_rfq', 'target': 'APR-OTHER', 'params': {'id': 'APR-OTHER'}, 'reason': 'qa'},
+            headers={'Authorization': 'Bearer ' + client['token']})
+        self.assertEqual(created[0], 200, created[1])
+        ident = created[1]['id']
+        decided = http_json(self.worker_base + '/v1/owner/approvals/decide', 'POST',
+                            {'id': ident, 'decision': 'approve'},
+                            headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(decided[0], 200, decided[1])
+
+        # The approval names another target, so APR-1 stays locked.
+        wrong = self.mcp(client['token'], 'delete_rfq', {'id': 'APR-1'})
+        self.assertTrue(wrong.is_error)
+        self.assertIn('approval_required', wrong.content[0].text)
+
+        # Concurrent consumption: exactly one execution may spend the approval.
+        import concurrent.futures
+        def attempt(_):
+            return self.mcp(client['token'], 'delete_rfq', {'id': 'APR-OTHER'}).is_error
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(attempt, range(2)))
+        self.assertEqual(sorted(results), [False, True], results)
+
+    def test_15_revocation_after_approval_still_blocks_execution(self):
+        client = self._approval_client()
+        self.assertFalse(self.mcp(client['token'], 'create_rfq',
+                                  {'record': self._record('APR-REV')}).is_error)
+        created = http_json(self.bridge_base + '/api/ai/approvals', 'POST', {
+            'tool': 'delete_rfq', 'target': 'APR-REV', 'params': {'id': 'APR-REV'}, 'reason': 'qa'},
+            headers={'Authorization': 'Bearer ' + client['token']})
+        ident = created[1]['id']
+        approved = http_json(self.worker_base + '/v1/owner/approvals/decide', 'POST',
+                             {'id': ident, 'decision': 'approve'},
+                             headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(approved[0], 200, approved[1])
+        # Revoked after the owner approved: the Worker re-reads the client at consumption.
+        http_json(self.worker_base + '/v1/clients/' + client['id'] + '/revoke', 'POST', {},
+                  headers={'Authorization': 'Bearer ' + self.owner_token})
+        refused = self.mcp(client['token'], 'delete_rfq', {'id': 'APR-REV'})
+        self.assertTrue(refused.is_error)
+        # Revoked credentials are refused before approval is even consulted; either way the
+        # record is not deleted.
+        self.assertTrue('approval_required' in refused.content[0].text
+                        or 'revoked_or_disabled' in refused.content[0].text, refused.content[0].text)
+
+    def test_16_expired_approval_is_refused(self):
+        client = self._approval_client()
+        created = http_json(self.worker_base + '/v1/approvals/request', 'POST', {
+            'client_id': client['id'], 'tool': 'delete_rfq', 'target': 'APR-1',
+            'params_hash': 'deadbeef', 'ttl': 1},
+            headers={'x-service-key': self.verify_secret})
+        self.assertEqual(created[0], 200, created[1])
+        ident = created[1]['id']
+        approved = http_json(self.worker_base + '/v1/owner/approvals/decide', 'POST',
+                             {'id': ident, 'decision': 'approve'},
+                             headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(approved[0], 200, approved[1])
+        time.sleep(1.5)
+        verify = http_json(self.worker_base + '/v1/approvals/verify', 'POST', {
+            'id': ident, 'client_id': client['id'], 'tool': 'delete_rfq', 'target': 'APR-1',
+            'params_hash': 'deadbeef'}, headers={'x-service-key': self.verify_secret})
+        self.assertEqual(verify[0], 410, verify[1])
+        self.assertFalse(verify[1]['allowed'])
+
+    def test_14_rejected_approval_leaves_the_operation_locked(self):
+        client = self._approval_client()
+        created = http_json(self.bridge_base + '/api/ai/approvals', 'POST', {
+            'tool': 'delete_rfq', 'target': 'APR-1', 'params': {'id': 'APR-1'}, 'reason': 'qa'},
+            headers={'Authorization': 'Bearer ' + client['token']})
+        ident = created[1]['id']
+        rejected = http_json(self.worker_base + '/v1/owner/approvals/decide', 'POST',
+                             {'id': ident, 'decision': 'reject'},
+                             headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(rejected[0], 200, rejected[1])
+        blocked = self.mcp(client['token'], 'delete_rfq', {'id': 'APR-1'})
+        self.assertTrue(blocked.is_error)
+        self.assertIn('approval_required', blocked.content[0].text)
+
     def test_06_replayed_request_identity_is_refused(self):
         created = self.worker_client('gw-replay', ['mcp.access', 'rfq.read'], ['made-eg'], 'selected')
         now = int(time.time())

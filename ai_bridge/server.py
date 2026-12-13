@@ -206,7 +206,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     transfers = Transfers(store, attachments_store, resolve=bearer_client,
                           authorize=transfer_authorize, audit=gateway.audit)
-    approvals = Approvals(store)
+    approvals = Approvals(store, owner_gateway=owner_gateway)
 
     # Shared enforcement: in production the count lives in the Worker's D1, not in each
     # process, so N instances cannot multiply a client's allowance.
@@ -1256,6 +1256,29 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 authn.change_password(session['account']['id'], data['current'], data['password'],
                                       keep_token_hash=session_digest(request.cookies.get(SESSION_COOKIE, '')))
                 return JSONResponse({'changed': True})
+            if path == '/api/ai/approvals':
+                if request.method == 'GET':
+                    if not owner(request):
+                        raise BridgeError(401, 'owner session required')
+                    return JSONResponse({'items': approvals.pending()})
+                data = await body(request, ['tool', 'target', 'params', 'reason'])
+                tool = str(data['tool'])
+                if tool not in SENSITIVE_OPERATIONS:
+                    raise BridgeError(422, f'not_a_sensitive_operation: {tool}')
+                client, _is_owner = transfer_client(request, tool)
+                if _is_owner:
+                    raise BridgeError(403, 'a client credential must request its own approval')
+                return JSONResponse(approvals.request(client['id'], tool, str(data['target']),
+                                                      data.get('params') or {}, data.get('reason') or ''))
+            if path.startswith('/api/ai/approvals/') and path.endswith('/decision'):
+                if not owner(request):
+                    raise BridgeError(401, 'owner session required')
+                data = await body(request, ['decision'])
+                decision = str(data['decision']).lower()
+                if decision not in ('approve', 'reject'):
+                    raise BridgeError(422, 'decision must be approve or reject')
+                return JSONResponse(approvals.decide(request.path_params['id'], decision == 'approve',
+                                                     owner='owner-ui'))
             if not owner(request):
                 raise BridgeError(401, 'Owner session required')
             if path == '/api/ai/accounts':
@@ -1428,29 +1451,6 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             if path == '/api/ai/agent-key':
                 await body(request, [])
                 return JSONResponse(dict(token=store.rotate_key(), endpoint=endpoint))
-            if path == '/api/ai/approvals':
-                if request.method == 'GET':
-                    if not owner(request):
-                        raise BridgeError(401, 'owner session required')
-                    return JSONResponse({'items': approvals.pending()})
-                data = await body(request, ['tool', 'target', 'params', 'reason'])
-                tool = str(data['tool'])
-                if tool not in SENSITIVE_OPERATIONS:
-                    raise BridgeError(422, f'not_a_sensitive_operation: {tool}')
-                client, _is_owner = transfer_client(request, tool)
-                if _is_owner:
-                    raise BridgeError(403, 'a client credential must request its own approval')
-                return JSONResponse(approvals.request(client['id'], tool, str(data['target']),
-                                                      data.get('params') or {}, data.get('reason') or ''))
-            if path.startswith('/api/ai/approvals/') and path.endswith('/decision'):
-                if not owner(request):
-                    raise BridgeError(401, 'owner session required')
-                data = await body(request, ['decision'])
-                decision = str(data['decision']).lower()
-                if decision not in ('approve', 'reject'):
-                    raise BridgeError(422, 'decision must be approve or reject')
-                return JSONResponse(approvals.decide(request.path_params['id'], decision == 'approve',
-                                                     owner='owner-ui'))
             if path == '/api/ai/attachments/tickets':
                 client, is_owner = transfer_client(request, 'upload_attachment')
                 data = await body(request, ['rfq_id', 'language', 'slot', 'name', 'size',
