@@ -252,11 +252,15 @@ class ApprovalTests(unittest.TestCase):
                                          'Content-Type': 'application/octet-stream'})
         self.assertEqual(stored.status_code, 201, stored.text)
 
+        digest = stored.json()['sha256']
         refused = self.bearer(self.writer['token']).delete('/api/ai/attachments/blob/AP-TRAP/ar/0')
         self.assertEqual(refused.status_code, 428, refused.text)
         self.assertIn('approval_required', refused.json()['error'])
 
-        requested = self.request_approval(self.writer['token'], 'delete_attachment', 'AP-TRAP').json()['id']
+        # The approval names the exact attachment: rfq, language, slot and the stored digest.
+        params = {'rfq_id': 'AP-TRAP', 'language': 'ar', 'slot': 0, 'sha256': digest}
+        requested = self.request_approval(self.writer['token'], 'delete_attachment', 'AP-TRAP',
+                                          params).json()['id']
         self.assertEqual(self.decide(requested, 'approve').status_code, 200)
         allowed = self.bearer(self.writer['token']).delete('/api/ai/attachments/blob/AP-TRAP/ar/0')
         self.assertEqual(allowed.status_code, 200, allowed.text)

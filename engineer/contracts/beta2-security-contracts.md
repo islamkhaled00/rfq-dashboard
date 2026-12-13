@@ -37,7 +37,23 @@ Rules that matter to an integrator:
 
 An approval is bound to `(client, tool, target, sha256(params))`, expires (15 min), is consumed
 atomically by the operation it authorises, and cannot be reused for another target or another
-payload. Owner credentials (`kind=owner` + explicit all-platform grant) are exempt.
+payload. Owner-kind credentials (`kind=owner` + explicit all-platform grant) are exempt, except
+for a full database copy, which always needs the gateway.
+
+Exact bindings in this build:
+
+| Operation | Target | Parameters hashed into the approval |
+|---|---|---|
+| `delete_rfq` / `restore_rfq` | RFQ id | `{id}` |
+| `delete_attachment` (REST and MCP) | RFQ id | `{rfq_id, language, slot, sha256}` of the file stored **now** — replacing the file invalidates the approval |
+| `send_email` / `send_rfq_email` / `resume_email_sending` | email id | `{id}` |
+| `publish_rfq` / `unpublish_rfq` | RFQ id | `{id}` — checked without consuming while no connector exists |
+| `export_sensitive` (csv, json, xlsx, pdf, zip) | `export:<format>` | `{format, rfq_id, platforms}` — **consumed** before the export runs, so one approval authorises one export |
+| `download_backup` | `database` | `{format: sqlite}` — gateway approval required even for an owner-kind credential in authoritative mode |
+
+`export_sensitive` is only demanded when the export is genuinely sensitive: the caller is
+unrestricted (sees across tenants) or the visible set spans more than one platform. A
+single-platform commercial export stays usable with its normal scope.
 
 A refusal is `428 approval_required: <tool> on <target> ...` with the params digest prefix, so a
 caller can request exactly the approval it needs.

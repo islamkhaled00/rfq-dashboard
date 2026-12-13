@@ -31,7 +31,7 @@ Status legend: **PASS** (verified here), **DEPLOYMENT** (needs the owner's envir
 | Supplier directory: shared vs platform-private, no NULL-means-public | PASS | `test_suppliers.py` 12/12 |
 | Rate limiting: sliding window locally, shared D1 limiter via Worker, structured 429 | PASS | `test_rate_limits.py` 5/5, `test_owner_gateway` limiter test |
 | Sensitive ops gated: delete, restore, email send/resume | PASS (local session) | `test_approvals.py` 10/10 — but see B1 for who approves |
-| Publication/unpublication, mass updates, attachment deletion, sensitive exports gated | **OPEN** | publication/unpublication return `integration_unavailable` (no connector) and are not approval-gated; attachment deletion is owner/platform-authorized but not approval-gated; sensitive exports are scope+platform filtered, not approval-gated. The Worker already accepts `publish_rfq`/`unpublish_rfq`/`export_sensitive` as requestable, so wiring is the remaining work |
+| Publication/unpublication, attachment deletion, sensitive exports gated | **PASS (Beta.2.1)** | publication/unpublication check for a granted approval without consuming it (no connector exists); attachment deletion requires an approval bound to `{rfq, language, slot, sha256}` on **both** REST and MCP, so a replaced file invalidates it; every sensitive export format (csv/json/xlsx/pdf/zip) consumes one approval bound to format, rfq and platform scope, so it cannot be replayed; `download_backup` needs a gateway approval even for an owner-kind credential in authoritative mode. Mass updates do not exist in this build (no bulk write tool). |
 | Adversarial content cannot authorize anything | PASS | `test_02` in `test_approvals.py` |
 | Prompt-injection immunity | N/A | Not claimed; server-side checks are what is tested |
 
@@ -55,9 +55,20 @@ Status legend: **PASS** (verified here), **DEPLOYMENT** (needs the owner's envir
 | Kill switch pauses protected operations, keeps recovery available | PASS |
 | Audit trail for every refusal and every approval consumption | PASS |
 | REMAINING_TASKS.md current | PASS (updated at each checkpoint) |
-| P2 refinements (login localization, mobile density, rejection states, credential-source indicators) | **OPEN** | Not done. This is the only item keeping the Beta.2 tag from being created. |
+| P2 refinements | **PASS (Beta.2)** | login localisation (one language for the card and recovery face), mobile vertical density (`<=640px`), bilingual unavailable/rejection states, credential-source indicator read from `/status`, visual regression report updated. |
 | Engineer integration package regenerated from this commit | PASS (rebuilt on demand with `tools/build-engineer-package.py --version v19-beta.2`) |
 | Release archives generated from the verified commit and checked | **not done** — blocked by B1/B2 |
+
+## Independent review corrections (Beta.2.1)
+
+| Finding | Disposition |
+|---|---|
+| MCP `delete_attachment` bypassed the approval policy | **Fixed and tested** — same policy as REST; `test_review_corrections.py` 01/02 prove refusal without approval and success with it |
+| HTTP deletion bound only to the RFQ | **Fixed and tested** — bound to `{rfq, language, slot, sha256}`; tests 03/04 prove another slot and a replaced file are refused |
+| Sensitive exports used non-consuming checks, and json/xlsx/pdf had none | **Fixed and tested** — all formats consume one approval bound to `{format, rfq_id, platforms}`; tests 05/06/07 prove enforcement, replay refusal and format binding |
+| Full backup had no gateway approval | **Fixed** — authoritative mode requires a gateway approval with `exempt_owner=False` |
+| PDF statistics aggregated the whole database | **Fixed and tested** — counts are restricted to the caller's authorized RFQs; test 09 proves 2 vs 1 across platforms |
+| Documentation drift (10 MiB limits, 60 s cache advice, `launch_local.py`, "OAuth not implemented", stale test counts) | **Fixed** in this release |
 
 ## Honest summary
 

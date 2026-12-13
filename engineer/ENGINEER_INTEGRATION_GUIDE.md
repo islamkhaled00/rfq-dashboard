@@ -108,7 +108,15 @@ answer `202` with a `pending` status and let `sync` discover the URL later; do n
 ## 7. Attachments
 
 Bytes are moved as base64 in the contract. Constraints: slots `0..2`, languages `ar|en`,
-1 byte … 10 MiB per file, SHA-256 computed over the exact bytes. Filenames are validated — the
+Two paths. The MCP tool `upload_attachment` takes base64 inside a JSON body and is bounded by
+the bridge's 256 KiB request limit (roughly 190 KiB of attachment) — use it for small files only.
+Larger files use the dedicated transfer routes: a single-use ticket
+(`POST /api/ai/attachments/tickets`), a streamed `application/octet-stream` upload
+(`POST /api/ai/attachments/upload`) and an authorized download
+(`GET /api/ai/attachments/blob/{rfq}/{lang}/{slot}`). The ceiling is `RFQ_ATTACHMENT_MAX_BYTES`,
+26 MiB by default and configurable per deployment, with a per-client daily quota of
+`RFQ_ATTACHMENT_DAILY_QUOTA` (200 MiB by default). SHA-256 is computed over the streamed bytes
+and re-checked before the file is stored. Filenames are validated — the
 bridge refuses separators, `..`, control characters, reserved device names and hidden files
 instead of silently renaming them. Your connector must reject the same shapes.
 

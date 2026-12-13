@@ -441,7 +441,8 @@ class AttachmentTransferTests(unittest.TestCase):
 
         # An unrestricted caller's export is sensitive by policy: the owner must have granted it.
         granted = self.http.post('/api/ai/approvals', json={
-            'tool': 'export_sensitive', 'target': 'export', 'params': {'id': 'export'},
+            'tool': 'export_sensitive', 'target': 'export:zip',
+            'params': {'format': 'zip', 'rfq_id': '', 'platforms': 'all'},
             'reason': 'qa export'}, headers={'Authorization': 'Bearer ' + writer['token']})
         self.assertEqual(granted.status_code, 200, granted.text)
         decided = self.http.post(f"/api/ai/approvals/{granted.json()['id']}/decision",

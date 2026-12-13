@@ -37,9 +37,12 @@ npx wrangler deploy
 - `GET /v1/audit`, `POST /v1/recovery` (owner) → single-use code, `POST /v1/recover` (code only)
 
 ## Engineer backend contract
-The engineer server calls `POST /v1/verify` with `{token, scope}` before any privileged operation and
-**fails closed** if the gateway is unreachable. Tokens are short-lived (`TOKEN_TTL_SECONDS`), so
-revocation takes effect within that TTL. Cache the verify result for no longer than 60 seconds.
+The engineer server calls `POST /v1/verify` with `{token, scope}` before **every** privileged
+operation and **fails closed** if the gateway is unreachable. There is no decision cache: the
+approved architecture requires a direct authoritative check per protected request, so a revocation
+or kill switch applies to the very next call. Tokens are short-lived (`TOKEN_TTL_SECONDS`) and
+carry `clientId.exp.jti.fam.sig`, which is what makes individual, family and client-wide
+revocation immediate.
 
 ## Honest limits
 - An engineer with root on the hosting server can bypass any remote check by editing code or the DB.

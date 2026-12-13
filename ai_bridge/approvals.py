@@ -141,9 +141,14 @@ class Approvals:
                                    f'(request one for params {digest[:12]})')
         return row[0]
 
-    def consume(self, client, tool, target, params=None):
-        """Spend the matching approval, or refuse. Atomic: one operation, one approval."""
-        if is_owner(client):
+    def consume(self, client, tool, target, params=None, exempt_owner=True):
+        """Spend the matching approval, or refuse. Atomic: one operation, one approval.
+
+        `exempt_owner=False` is for operations where even an owner-kind credential is still a
+        backend credential - a full database copy, for instance - so only the independent owner
+        gateway can authorise it.
+        """
+        if exempt_owner and is_owner(client):
             return None
         client_id = (client or {}).get('id') or ''
         digest = params_digest(tool, target, params)

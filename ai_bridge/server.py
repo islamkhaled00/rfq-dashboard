@@ -514,6 +514,29 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         scoped_mail(zscope(), id, 'cancel_email')
         return mailer.transition(id, 'cancelled', 'agent')
 
+    def attachment_approval_params(rfq_id, language, slot):
+        """Bind an approval to the exact attachment that exists right now.
+
+        The digest is part of the binding, so an approval granted for one file cannot delete a
+        replacement that was uploaded afterwards.
+        """
+        meta = attachments_store.get(rfq_id, language, int(slot))
+        return {'rfq_id': rfq_id, 'language': language, 'slot': int(slot),
+                'sha256': meta['sha256']}
+
+    def export_binding(fmt, rfq_id=None):
+        scope = zscope()
+        return ('export:' + fmt,
+                {'format': fmt, 'rfq_id': rfq_id or '',
+                 'platforms': 'all' if not scope.restricted else sorted(scope.targets)})
+
+    def require_sensitive_export(fmt, rfq_id=None):
+        """Consume one authoritative approval for this exact export, before it runs."""
+        if not export_is_sensitive():
+            return None
+        target, params = export_binding(fmt, rfq_id)
+        return approvals.consume(CURRENT.get() or {}, 'export_sensitive', target, params)
+
     def export_is_sensitive():
         """Server-side classification, not a caller flag.
 
@@ -633,12 +656,17 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Delete one stored attachment; the blob is removed only when nothing else references it."""
         require('delete_attachment', 'enable_delete')
         zscope().require_rfq(rfq_id, 'delete_attachment')
+        # Same policy as the HTTP route: a client needs a single-use owner approval bound to
+        # this exact attachment (language, slot and the digest that is stored now).
+        approvals.consume(CURRENT.get() or {}, 'delete_attachment', rfq_id,
+                          attachment_approval_params(rfq_id, language, slot))
         return attachments_store.delete(rfq_id, language, slot)
 
     @tool()
     def export_json() -> dict:
         """Every stored request as JSON text, exactly as stored."""
         require('export_json')
+        require_sensitive_export('json')
         rows = _record_rows()
         return {'format': 'json', 'count': len(rows), 'content': json.dumps(rows, ensure_ascii=False)}
 
@@ -646,8 +674,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def export_csv() -> dict:
         """Every stored request as CSV text with a fixed header."""
         require('export_csv')
-        if export_is_sensitive():
-            approvals.assert_granted(CURRENT.get() or {}, 'export_sensitive', 'export')
+        require_sensitive_export('csv')
         rows = _record_rows()
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, fieldnames=CSV_FIELDS, extrasaction='ignore')
@@ -659,8 +686,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def export_archive() -> dict:
         """Write a real ZIP: records, links, attachment bytes at relative paths, manifest, digest."""
         require('export_archive')
-        if export_is_sensitive():
-            approvals.assert_granted(CURRENT.get() or {}, 'export_sensitive', 'export')
+        require_sensitive_export('zip')
         rows = _record_rows()
         entries = _master_entries('ar')
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
@@ -782,6 +808,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def export_excel(language: str = 'ar') -> dict:
         """Write RFQ_Master_Report.xlsx from stored rows and return its path, size and SHA-256."""
         require('export_excel')
+        require_sensitive_export('xlsx')
         lang = 'en' if language == 'en' else 'ar'
         rows = _master_rows(lang)
         blob = build_master_workbook(rows, lang)
@@ -796,6 +823,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def export_pdf(language: str = 'ar', rfq_id: str | None = None) -> dict:
         """Write a shaped, RTL-aware PDF analysis report; returns path, size and SHA-256."""
         require('export_pdf')
+        require_sensitive_export('pdf', rfq_id)
         lang = 'en' if language == 'en' else 'ar'
         entries = _master_entries(lang)
         if rfq_id:
@@ -803,14 +831,23 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             entries = [entry for entry in entries if entry['id'] == rfq_id]
             if not entries:
                 raise BridgeError(404, 'Draft not found')
+        # Statistics must describe the caller's authorized set, not the whole database: the
+        # previous queries aggregated every email and quotation regardless of platform.
+        authorized = [item['id'] for item in zscope().visible_drafts(central.list())]
         with store.tx() as db:
-            emails = dict(db.execute('SELECT state, COUNT(*) FROM emails GROUP BY state').fetchall())
-            quotes_total = db.execute('SELECT COUNT(*) FROM quotations').fetchone()[0]
+            if authorized:
+                marks = ','.join('?' for _ in authorized)
+                emails = dict(db.execute(f'SELECT state, COUNT(*) FROM emails WHERE rfq_id IN ({marks}) '
+                                         'GROUP BY state', authorized).fetchall())
+                quotes_total = db.execute(f'SELECT COUNT(*) FROM quotations WHERE rfq_id IN ({marks})',
+                                          authorized).fetchone()[0]
+            else:
+                emails, quotes_total = {}, 0
         suppliers_total = len(directory.suppliers(None, allowed_platforms()))
         email_summary = ', '.join(f'{state}: {total}' for state, total in sorted(emails.items())) or '0'
         report = {
             'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-            'stats': [len(_master_entries(lang)), suppliers_total, quotes_total, email_summary],
+            'stats': [len(entries), suppliers_total, quotes_total, email_summary],
             'rfqs': entries,
             'links': [entry['link'] for entry in entries if entry['link'] != NOT_PROVIDED],
         }
@@ -851,6 +888,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         if client.get('kind') != 'owner' or client.get('platform_mode') != 'all':
             raise BridgeError(403, 'backup_owner_only: a full database copy requires an owner '
                                    'credential with an explicit all-platform grant')
+        if owner_gateway.authoritative:
+            # An owner-kind API key is still a credential held by the backend. In authoritative
+            # mode the independent gateway must have approved this exact copy.
+            approvals.consume(client, 'download_backup', 'database', {'format': 'sqlite'},
+                              exempt_owner=False)
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
         folder = store.directory / 'backups'
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1556,7 +1598,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     # Deleting stored bytes is destructive: a client needs a single-use owner
                     # approval bound to this record, while the owner acting in their own
                     # console does not.
-                    approval_gate('delete_attachment', params['rfq'])
+                    approvals.consume(client, 'delete_attachment', params['rfq'],
+                                      attachment_approval_params(params['rfq'], params['language'],
+                                                                 int(params['slot'])))
                 removed = attachments_store.get(params['rfq'], params['language'], int(params['slot']))
                 attachments_store.delete(params['rfq'], params['language'], int(params['slot']))
                 gateway.audit(client['id'], 'attachment_delete', 'attachments.delete', True,

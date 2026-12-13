@@ -1,10 +1,22 @@
 # DEPLOYMENT_GUIDE — v19
 
 ## Local (engineer server)
+The archive you were given contains no launcher script; these are the actual commands, run from
+the extracted folder with the project's Python on `PATH`:
+
 ```bash
-python launch_local.py            # UI 8797, bridge 8798, loopback only
+pnpm install --frozen-lockfile
+node node_modules/vite/bin/vite.js --port 8788 --strictPort --host 127.0.0.1   # UI
+python -m ai_bridge --port 8798 --ui-origin http://127.0.0.1:8788 \
+       --data-dir /srv/rfq-data                                               # bridge
 ```
-Open `private-v19/owner-access.html` once to mint the owner session. Data lives in `private-v19/`.
+
+Open the single-use link written to `/srv/rfq-data/owner-access.html` once to mint the owner
+session; the data directory must live outside the project tree.
+
+For the production same-origin layout (TLS, `/api/ai` proxied, unbuffered 25 MiB streams) follow
+`docs/security/PRODUCTION_PROXY.md`, including the nginx `Host`, `Origin`, body-size and buffering
+directives and the verification commands in that document.
 
 ## Public gateway (needed for ChatGPT)
 The app is loopback-only. Expose it over HTTPS with an owner-controlled edge:

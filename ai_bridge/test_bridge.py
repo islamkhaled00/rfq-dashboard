@@ -117,6 +117,18 @@ class ValidationTests(StoreTests):
 
 
 class HTTPTests(unittest.TestCase):
+    def grant_export(self, token, fmt, rfq_id='', platforms='all'):
+        """A sensitive export needs one consumed approval per run, bound to this exact export."""
+        c = self.client
+        requested = c.post('/api/ai/approvals', json={
+            'tool': 'export_sensitive', 'target': 'export:' + fmt,
+            'params': {'format': fmt, 'rfq_id': rfq_id, 'platforms': platforms},
+            'reason': 'qa export'}, headers={'Authorization': 'Bearer ' + token})
+        self.assertEqual(requested.status_code, 200, requested.text[:200])
+        decided = c.post(f"/api/ai/approvals/{requested.json()['id']}/decision",
+                         json={'decision': 'approve'}, headers=self.headers)
+        self.assertEqual(decided.status_code, 200, decided.text[:200])
+
     @classmethod
     def setUpClass(cls):
         import socket
@@ -363,6 +375,8 @@ class HTTPTests(unittest.TestCase):
                         delete = await session.call_tool('delete_attachment', {'rfq_id': item['id'], 'language': 'ar', 'slot': 0})
                         self.assertTrue(delete.is_error)
 
+                        for fmt in ('json', 'csv', 'zip', 'xlsx', 'pdf'):
+                            self.grant_export(token, fmt)
                         exported = payload(await session.call_tool('export_json', {}))
                         self.assertIn(item['id'], exported['content'])
                         rows = json.loads(exported['content'])
@@ -584,6 +598,7 @@ class HTTPTests(unittest.TestCase):
                             'id': 'QA-XLSX-QUOTE-1', 'rfq_id': 'QA-XLSX-1',
                             'supplier_id': 'QA-XLSX-SUP-1', 'amount': '9000'})
                         self.assertFalse(quote.is_error, str(quote))
+                        self.grant_export(token, 'xlsx')
                         exported = await session.call_tool('export_excel', {'language': 'ar'})
                         self.assertFalse(exported.is_error, str(exported))
                         provisioned['export'] = payload(exported)
@@ -615,6 +630,7 @@ class HTTPTests(unittest.TestCase):
                         self.assertFalse(result.is_error, str(result))
                         return result.structured_content or json.loads(result.content[0].text)
 
+        self.grant_export(token2, 'xlsx')
         exported = asyncio.run(reexport())
         path = Path(exported['path'])
         self.assertEqual(path.name, 'RFQ_Master_Report.xlsx')
@@ -720,9 +736,11 @@ class HTTPTests(unittest.TestCase):
                         quote = await session.call_tool('add_quotation', {'id': 'QA-PDF-QUOTE-1', 'rfq_id': 'QA-PDF-1',
                                                                           'supplier_id': 'QA-PDF-SUP-1', 'amount': '4200'})
                         self.assertFalse(quote.is_error, str(quote))
+                        self.grant_export(token, 'pdf')
                         arabic = await session.call_tool('export_pdf', {'language': 'ar'})
                         self.assertFalse(arabic.is_error, str(arabic))
                         out['ar'] = payload(arabic)
+                        self.grant_export(token, 'pdf', rfq_id='QA-PDF-1')
                         english = await session.call_tool('export_pdf', {'language': 'en', 'rfq_id': 'QA-PDF-1'})
                         self.assertFalse(english.is_error, str(english))
                         out['en'] = payload(english)
@@ -820,7 +838,11 @@ class HTTPTests(unittest.TestCase):
 
                         created = await session.call_tool('create_rfq', {'record': record})
                         self.assertFalse(created.is_error, str(created))
+                        # Both exports are sensitive for an unrestricted credential: one
+                        # consumed approval each, bound to the format.
+                        self.grant_export(token, 'xlsx')
                         workbook = payload(await session.call_tool('export_excel', {'language': 'ar'}))
+                        self.grant_export(token, 'pdf')
                         document = payload(await session.call_tool('export_pdf', {'language': 'en'}))
                         sources['xlsx'] = Path(workbook['path']).read_bytes()
                         sources['pdf'] = Path(document['path']).read_bytes()
@@ -849,6 +871,7 @@ class HTTPTests(unittest.TestCase):
                             stored = base64.b64decode(body['content_base64'])
                             self.assertEqual(stored, sources[key], key + ' bytes changed in storage')
                             self.assertEqual(body['sha256'], hashlib.sha256(sources[key]).hexdigest())
+                        self.grant_export(token, 'zip')
                         results['archive'] = payload(await session.call_tool('export_archive', {}))
 
         asyncio.run(protocol())

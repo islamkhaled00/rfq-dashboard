@@ -92,6 +92,16 @@ def registry_markdown(names, registry, tool_scopes):
     return '\n'.join(lines) + '\n'
 
 
+EXTRA = {
+    # The engineering review wants a self-contained handoff: the SDK and the actual proxy
+    # configuration travel with the contracts.
+    ROOT / 'connector_sdk': 'connector_sdk',
+    ROOT / 'docs' / 'security' / 'PRODUCTION_PROXY.md': 'docs/PRODUCTION_PROXY.md',
+    ROOT / 'SECURITY_TEST_REPORT.md': 'docs/SECURITY_TEST_REPORT.md',
+    ROOT / 'PRODUCTION_READINESS_CHECKLIST.md': 'docs/PRODUCTION_READINESS_CHECKLIST.md',
+}
+
+
 def collect():
     """Every file that goes into the archive, as (archive path, bytes)."""
     files = {}
@@ -99,6 +109,13 @@ def collect():
         if path.is_dir() or '__pycache__' in path.parts:
             continue
         files[str(path.relative_to(ENGINEER)).replace('\\', '/')] = path.read_bytes()
+    for source, prefix in EXTRA.items():
+        if source.is_dir():
+            for path in sorted(source.rglob('*')):
+                if path.is_file() and '__pycache__' not in path.parts:
+                    files[f'{prefix}/{path.relative_to(source)}'.replace('\\', '/')] = path.read_bytes()
+        elif source.is_file():
+            files[prefix] = source.read_bytes()
     return files
 
 

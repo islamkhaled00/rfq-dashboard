@@ -226,9 +226,10 @@ class BackupRestoreTests(unittest.TestCase):
         writer = self.fixtures['writer']
         owner = self.fixtures['owner']
         # An unrestricted caller's export is sensitive by policy: obtain the owner's grant.
-        for _ in range(2):
+        for fmt in ('csv', 'zip'):
             requested = self.http.post('/api/ai/approvals', json={
-                'tool': 'export_sensitive', 'target': 'export', 'params': {'id': 'export'},
+                'tool': 'export_sensitive', 'target': 'export:' + fmt,
+                'params': {'format': fmt, 'rfq_id': '', 'platforms': 'all'},
                 'reason': 'qa'}, headers={'Authorization': 'Bearer ' + writer['token']})
             self.assertEqual(requested.status_code, 200, requested.text)
             decided = self.http.post(f"/api/ai/approvals/{requested.json()['id']}/decision",

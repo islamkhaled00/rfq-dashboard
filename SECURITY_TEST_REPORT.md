@@ -1,4 +1,4 @@
-# Security test report — Beta.2 (local evidence)
+# Security test report — Beta.2.1 (local evidence)
 
 Every number below came from a command run in this working tree. Nothing is a projection, and
 "not run" is written as "not run".
@@ -6,7 +6,7 @@ Every number below came from a command run in this working tree. Nothing is a pr
 ## Commands
 
 ```bash
-python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # backend, 178 tests
+python -m unittest discover -s ai_bridge -p "test_*.py" -t .     # backend, 197 tests
 python -m unittest ai_bridge.test_owner_gateway                   # 22, real workerd + local D1
 ./node_modules/.bin/vitest run --config vitest.rfq.config.ts      # 88
 ./node_modules/.bin/tsc -b                                        # clean
@@ -14,20 +14,21 @@ python -m unittest ai_bridge.test_owner_gateway                   # 22, real wor
 bash tools/run-attachment-idb-check.sh                            # 11 Playwright checks
 ```
 
-## Backend suites (178 tests, all passing)
+## Backend suites (197 tests, all passing)
 
 | Area | File | Tests | What is actually asserted |
 |---|---|---|---|
 | Platform authorization | `test_authz.py` | 18 | cross-platform reads/writes/exports/archives/attachments over real HTTP + MCP; default deny |
 | Authentication | `test_authn.py` | 15 | scrypt, activation, sessions, CSRF, lockout, revocation |
 | Outbound policy | `test_netguard.py` | 16 | rebinding, mixed DNS answers, redirects, port allow-list, dev switch |
-| Owner gateway | `test_owner_gateway.py` | 22 | real workerd + D1: issuance, scope/platform denial, revocation, kill switch, replay, shared rate limiter |
+| Owner gateway | `test_owner_gateway.py` | 28 | real workerd + D1: issuance, scope/platform denial, revocation, kill switch, replay, shared rate limiter |
 | Attachments | `test_transfers.py` | 29 | 4 KiB–25 MiB roundtrip, oversize, single-use, expiry, quota race, revocation mid-stream, delete, ZIP integrity |
 | Production safety | `test_production_safety.py` | 8 | no devtools/mock markers in `dist`, no credentials in tracked files, production refuses unsafe starts |
 | Backup / restore | `test_backup_restore.py` | 5 | owner-only backup, blob-carrying archive, restore into a fresh store, credential-free exports, tamper |
 | Approvals | `test_approvals.py` | 10 | refusal, embedded-instruction attack, owner exemption, single use, target binding, expiry |
 | Suppliers | `test_suppliers.py` | 12 | shared vs platform-private, probing, contacts, legacy rows, reclassification, aggregates/exports |
 | Rate limits | `test_rate_limits.py` | 5 | sliding boundary, structured 429 + Retry-After, 8-way concurrency, stored buckets |
+| Review corrections | `test_review_corrections.py` | 9 | MCP deletion gate, attachment digest binding, export policy for all five formats, replay refusal, PDF statistics scope |
 | Bridge protocol | `test_bridge.py` | remainder | tool surface, idempotency, Excel 12 columns, email state machine, PDF/CSV/JSON/ZIP |
 
 ## Browser evidence

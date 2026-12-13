@@ -17,11 +17,20 @@ only. Nothing in the dashboard claims a live ChatGPT connection.
 - `GET /api/ai/openapi` describes scopes and tools.
 - Credential kind `chatgpt` with its own scopes and rate limit (never the owner token).
 
-## What is still missing for OpenAI OAuth
-`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`,
-`/authorize` (with PKCE S256), `/token` (code + refresh rotation), dynamic client registration.
-These are **not implemented** in v19; until they are, connect through a bearer token issued by the
-owner (private/testing path) or wait for the OAuth phase.
+## OAuth status in this build
+Implemented and tested locally against real workerd + D1:
+
+- metadata discovery (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`);
+- authorization code flow with **PKCE S256**, exact registered redirect URIs and single-use codes;
+- token exchange and refresh **rotation**, with reuse detection revoking the whole family;
+- dynamic client registration that creates an **inactive** client and mirrors the exact redirect
+  URIs into the Worker;
+- owner consent at the **Worker origin** (`/owner/consent`), which is the only place a grant is
+  created; the backend cannot approve its own transaction;
+- immediate revocation of a single token, a family or a client, enforced at the Worker.
+
+What is **not** verified: an actual eligible ChatGPT account connecting end to end. That is an
+RC.1 activity and is not claimed here.
 
 ## Recommended tool surface for ChatGPT
 Read: `get_dashboard`, `list_rfqs`, `get_rfq`, `search_rfqs`, `get_published_links`.
