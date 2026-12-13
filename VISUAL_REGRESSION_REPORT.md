@@ -45,3 +45,19 @@ page errors. Two earlier runs produced findings that were fixed rather than waiv
   over the 170 files is still worthwhile before a stable release.
 - Charts (recharts) and the embedded editor are covered by the measurement pass only where
   they render text; visual chart rendering is not diffed.
+
+## Beta.2 P2 refinements (this release)
+
+Recorded against the approved Beta.1.1 Neumorphic baseline; nothing was redesigned.
+
+| Refinement | What changed | Where |
+|---|---|---|
+| Login localisation | The sign-in card and the recovery face follow one language (`?lang=`, `rfq-lang`, or `<html lang>`), defaulting to Arabic. Titles, switch labels, notes, field labels, submit and "forgot password" all come from one copy map. | `src/features/auth/sign-in/index.tsx`, `components/user-auth-form.tsx` |
+| Mobile vertical density | One `max-width: 640px` block tightens card padding, note leading, attachment spacing and the progress bar height. Surfaces, shadows and typography are untouched. | `src/styles/neumorphic.css` |
+| Rejection/unavailable states | The editor uploader now distinguishes 503 from a generic failure and shows a bilingual "service temporarily unavailable" message; 401/403/413/429/422 were already distinct. | `public/rfq-module/editor.html` |
+| Credential-source indicator | The API key screen reads `authorization.mode` from `/status` and labels the source instead of assuming one. | `src/features/rfq/admin/api-keys.tsx` (already present; verified) |
+| Attachment panel | Progress, cancel, retry, preview link and per-slot status, in Arabic and English. | `public/rfq-module/editor.html` |
+
+Screenshots: the browser evidence from this release lives in `qa/beta2-evidence/`
+(`browser-attachment-panel.png`, `idb-migration.png`). No visual diff tooling was run in this
+environment; the window is documented rather than claimed.

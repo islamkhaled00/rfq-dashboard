@@ -258,3 +258,21 @@
   border-radius: var(--nm-r-lg);
   box-shadow: var(--nm-raise-sm);
 }
+
+/* Beta.2 P2: mobile vertical density. Same surfaces and shadows, less dead space between
+   rows so a page of cards fits a phone screen without changing the design language. */
+@media (max-width: 640px) {
+  .nm-card,
+  .nm-panel {
+    padding: 12px;
+  }
+  .nm-login__note {
+    line-height: 1.35;
+  }
+  .file + .file {
+    margin-top: 8px;
+  }
+  .xfer progress {
+    height: 6px;
+  }
+}

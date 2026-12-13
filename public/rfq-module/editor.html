@@ -989,11 +989,13 @@
       ? { queued: 'بانتظار الرفع', sending: 'جارٍ الرفع', done: 'تم الحفظ في الخادم', cancel: 'إلغاء',
           retry: 'إعادة المحاولة', tooBig: 'حجم الملف يتجاوز حد الخادم', quota: 'تجاوزت حصة النقل اليومية',
           expired: 'انتهت صلاحية التذكرة؛ أعد المحاولة', integrity: 'فشل التحقق من البصمة',
-          denied: 'غير مصرّح بهذا المرفق', failed: 'فشل الرفع', hash: 'بصمة' }
+          denied: 'غير مصرّح بهذا المرفق', failed: 'فشل الرفع', hash: 'بصمة',
+          unavailable: 'الخدمة غير متاحة مؤقتًا؛ أعد المحاولة بعد قليل' }
       : { queued: 'Queued', sending: 'Uploading', done: 'Stored on the server', cancel: 'Cancel',
           retry: 'Retry', tooBig: 'File exceeds the server limit', quota: 'Daily transfer quota exceeded',
           expired: 'Ticket expired; retry', integrity: 'Integrity check failed',
-          denied: 'Not authorized for this attachment', failed: 'Upload failed', hash: 'SHA-256' };
+          denied: 'Not authorized for this attachment', failed: 'Upload failed', hash: 'SHA-256',
+          unavailable: 'Service temporarily unavailable; retry shortly' };
     if (!rfqId) return;
     var serverState = (window.__rfqServerAttachments = {});
 
@@ -1003,6 +1005,7 @@
       if (status === 401) return 'denied';
       if (status === 403) return /expired/.test(message) ? 'expired' : 'denied';
       if (status === 422) return /sha256/.test(message) ? 'integrity' : 'failed';
+      if (status === 503) return 'unavailable';
       return 'failed';
     }
 

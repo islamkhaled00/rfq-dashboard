@@ -30,13 +30,30 @@ const formSchema = z.object({
 
 const API_HEADERS = { 'Content-Type': 'application/json', 'X-RFQ-Review': '1' }
 
+export interface SignInLabels {
+  email: string
+  password: string
+  signIn: string
+  forgot: string
+}
+
+const DEFAULT_LABELS: SignInLabels = {
+  email: 'Email',
+  password: 'Password',
+  signIn: 'Sign in',
+  forgot: 'Forgot password?',
+}
+
 interface UserAuthFormProps extends React.HTMLAttributes<HTMLFormElement> {
   redirectTo?: string
+  /** Localised labels; the sign-in page passes Arabic or English to match the rest of Desk. */
+  labels?: SignInLabels
 }
 
 export function UserAuthForm({
   className,
   redirectTo,
+  labels = DEFAULT_LABELS,
   ...props
 }: UserAuthFormProps) {
   const [isLoading, setIsLoading] = useState(false)
@@ -102,7 +119,7 @@ export function UserAuthForm({
           name='email'
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Email</FormLabel>
+              <FormLabel>{labels.email}</FormLabel>
               <FormControl>
                 <Input placeholder='name@example.com' {...field} />
               </FormControl>
@@ -115,7 +132,7 @@ export function UserAuthForm({
           name='password'
           render={({ field }) => (
             <FormItem className='relative'>
-              <FormLabel>Password</FormLabel>
+              <FormLabel>{labels.password}</FormLabel>
               <FormControl>
                 <PasswordInput placeholder='********' {...field} />
               </FormControl>
@@ -124,14 +141,14 @@ export function UserAuthForm({
                 to='/forgot-password'
                 className='absolute inset-e-0 -top-0.5 text-sm font-medium text-muted-foreground hover:opacity-75'
               >
-                Forgot password?
+                {labels.forgot}
               </Link>
             </FormItem>
           )}
         />
         <Button className='mt-2' disabled={isLoading}>
           {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}
-          Sign in
+          {labels.signIn}
         </Button>
 
       </form>
