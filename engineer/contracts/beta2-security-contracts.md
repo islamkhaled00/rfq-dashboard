@@ -42,9 +42,29 @@ payload. Owner credentials (`kind=owner` + explicit all-platform grant) are exem
 A refusal is `428 approval_required: <tool> on <target> ...` with the params digest prefix, so a
 caller can request exactly the approval it needs.
 
-**Known limitation (release blocker B1):** the decision is currently taken by the backend's own
-owner session. The Owner Gateway does not yet sign approvals, so a compromised backend could
-approve itself. Do not treat this as independent owner authorization.
+### Independent decisions (B1, closed)
+
+When the bridge runs in authoritative mode the approval lives in the Owner Gateway:
+
+| Route | Auth | Behaviour |
+|---|---|---|
+| `POST /v1/approvals/request` | service key | creates the pending row in D1 for `{client_id, tool, target, params_hash, platform, reason, ttl}`; refuses an unknown/disabled client and any tool outside the sensitive list |
+| `GET /v1/owner/approvals` | owner session on the gateway origin | pending list with the actual client, operation, target, parameters digest and reason |
+| `POST /v1/owner/approvals/decide` | owner session on the gateway origin | `{id, decision}` — the only place a decision can be made |
+| `POST /v1/approvals/verify` | service key | matches `client+tool+target+params digest`, re-reads the client's enabled/revoked state and the kill switch **at that moment**, and consumes the row in one UPDATE that can succeed only once |
+
+Consequences an integrator must plan for:
+
+- The backend service credential cannot approve anything (`401`), and the backend's own owner
+  session is refused with `owner_gateway_decision_required`.
+- `consume` fails closed: if the Worker cannot answer, the operation is refused (`503`), never
+  allowed.
+- The approval is single-use and bound to the exact parameters, so a caller cannot reuse it for
+  a different record or a modified payload; a rejection keeps the operation locked.
+- Expired approvals return `410`; revocation after approval still blocks execution.
+
+Local (SQLite) approvals exist only for isolated development, where `OWNER_GATEWAY_*` is unset.
+They are never consulted in authoritative mode.
 
 ## 3. Supplier directory isolation
 

@@ -1279,7 +1279,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     raise BridgeError(422, 'decision must be approve or reject')
                 return JSONResponse(approvals.decide(request.path_params['id'], decision == 'approve',
                                                      owner='owner-ui'))
-            if not owner(request):
+            # Binary transfer routes authenticate the credential themselves (bearer, or an
+            # owner session with the CSRF header), so they are not behind the console gate.
+            if not owner(request) and not (request.method == 'DELETE'
+                                           and path.startswith('/api/ai/attachments/blob/')):
                 raise BridgeError(401, 'Owner session required')
             if path == '/api/ai/accounts':
                 if request.method == 'POST':
@@ -1496,6 +1499,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     raise BridgeError(404, 'unknown_rfq')
                 if not is_owner:
                     transfer_authorize(client, 'delete_attachment', record)
+                    # Deleting stored bytes is destructive: a client needs a single-use owner
+                    # approval bound to this record, while the owner acting in their own
+                    # console does not.
+                    approval_gate('delete_attachment', params['rfq'])
                 removed = attachments_store.get(params['rfq'], params['language'], int(params['slot']))
                 attachments_store.delete(params['rfq'], params['language'], int(params['slot']))
                 gateway.audit(client['id'], 'attachment_delete', 'attachments.delete', True,

@@ -29,6 +29,7 @@ SENSITIVE = {
     'send_rfq_email': 'external email sending',
     'resume_email_sending': 'resuming external email sending',
     'download_backup': 'full database backup',
+    'delete_attachment': 'attachment deletion',
 }
 
 

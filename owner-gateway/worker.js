@@ -616,8 +616,8 @@ export default {
         const payload = await bodyOf(request)
         const tool = String(payload.tool || '')
         const allowedTools = ['delete_rfq', 'restore_rfq', 'send_email', 'send_rfq_email',
-                              'resume_email_sending', 'download_backup', 'publish_rfq',
-                              'unpublish_rfq', 'export_sensitive']
+                              'resume_email_sending', 'download_backup', 'delete_attachment',
+                              'publish_rfq', 'unpublish_rfq', 'export_sensitive']
         if (!allowedTools.includes(tool)) return json({ error: 'not_a_sensitive_operation' }, 422)
         const clientId = String(payload.client_id || '')
         const row = await env.DB.prepare('SELECT id, enabled, revoked FROM clients WHERE id=?').bind(clientId).first()

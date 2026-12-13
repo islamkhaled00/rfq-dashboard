@@ -7,7 +7,7 @@ Status legend: **PASS** (verified here), **DEPLOYMENT** (needs the owner's envir
 
 | ID | Item | Status | Evidence / why |
 |---|---|---|---|
-| B1 | Sensitive-operation approvals decided by the independent Owner Gateway, not by the backend's own owner session | **OPEN** | `ai_bridge/approvals.py` binds, expires and consumes approvals, but `POST /api/ai/approvals/{id}/decision` trusts the local owner session. The Worker has no `/v1/approvals` and no signed approval token, so a compromised backend could approve itself. This is the single remaining authorization gap. |
+| B1 | Sensitive-operation approvals decided by the independent Owner Gateway | **PASS** | The Worker owns the approval row (`/v1/approvals/request`, `/v1/owner/approvals/decide`, `/v1/approvals/verify`); the backend can only request and consume. `test_owner_gateway.py` 28/28 against workerd + D1: service key cannot decide, local session refused, fabricated id refused, exactly one execution per approval, target binding, rejection, revocation after approval, expiry 410, concurrent consumption once. |
 | B2 | Attachment transfers exercised behind a real reverse proxy | **DEPLOYMENT** | `docs/security/PRODUCTION_PROXY.md` documents the required nginx shape (Host, Origin pass-through, unbuffered streaming, body size) and the verification commands; no proxy runs in this environment. |
 | B3 | ChatGPT binary transfer verified with a real account | **DEPLOYMENT** | RC.1 activity. The HTTP transfer contract is tested; ChatGPT compatibility is not claimed. |
 | B4 | Live Cloudflare deployment (Worker + D1) | **DEPLOYMENT** | The Worker is tested locally with workerd + D1 only; `wrangler.toml` intentionally still holds `REPLACE_WITH_D1_ID`. |
@@ -31,7 +31,7 @@ Status legend: **PASS** (verified here), **DEPLOYMENT** (needs the owner's envir
 | Supplier directory: shared vs platform-private, no NULL-means-public | PASS | `test_suppliers.py` 12/12 |
 | Rate limiting: sliding window locally, shared D1 limiter via Worker, structured 429 | PASS | `test_rate_limits.py` 5/5, `test_owner_gateway` limiter test |
 | Sensitive ops gated: delete, restore, email send/resume | PASS (local session) | `test_approvals.py` 10/10 — but see B1 for who approves |
-| Publication/unpublication, mass updates, attachment deletion, sensitive exports gated | **OPEN** | publication returns `integration_unavailable` (no connector) and has no approval hook yet; attachment deletion is owner/platform-authorized but not approval-gated; exports are scope+platform filtered, not approval-gated |
+| Publication/unpublication, mass updates, attachment deletion, sensitive exports gated | **OPEN** | publication/unpublication return `integration_unavailable` (no connector) and are not approval-gated; attachment deletion is owner/platform-authorized but not approval-gated; sensitive exports are scope+platform filtered, not approval-gated. The Worker already accepts `publish_rfq`/`unpublish_rfq`/`export_sensitive` as requestable, so wiring is the remaining work |
 | Adversarial content cannot authorize anything | PASS | `test_02` in `test_approvals.py` |
 | Prompt-injection immunity | N/A | Not claimed; server-side checks are what is tested |
 
@@ -60,7 +60,8 @@ Status legend: **PASS** (verified here), **DEPLOYMENT** (needs the owner's envir
 
 ## Honest summary
 
-Beta.2 is a **hardened prerelease candidate**, not a production deployment. The two gaps that
-matter for the release gate are B1 (approvals must be decided by the independent gateway) and
-the approval coverage of publication/export/deletion paths. Everything else listed as PASS has
+Beta.2 is a **hardened prerelease candidate**, not a production deployment. B1 is closed: approvals are decided only by the independent gateway, and the trust bypass is
+gone. The remaining release-gate gap is approval **coverage** — publication/unpublication,
+mass updates, attachment deletion and sensitive exports still execute on scope + platform
+authorization alone. Everything else listed as PASS has
 a test in this tree that fails if the control regresses.

@@ -114,6 +114,12 @@ class ApprovalTests(unittest.TestCase):
     def text(self, result):
         return result.content[0].text if result.content else ''
 
+    def bearer(self, token):
+        """Cookie-free client: the shared one carries the owner session."""
+        import httpx2
+        return httpx2.Client(base_url=self.base, follow_redirects=False, timeout=60,
+                             headers={'Authorization': 'Bearer ' + token, 'Origin': self.origin})
+
     def request_approval(self, token, tool, target, params=None, reason='test'):
         return self.http.post('/api/ai/approvals', json={
             'tool': tool, 'target': target, 'params': params or {'id': target}, 'reason': reason,
@@ -222,6 +228,29 @@ class ApprovalTests(unittest.TestCase):
         result = self.mcp(self.writer['token'], 'send_email', {'id': ident})
         self.assertTrue(result.is_error)
         self.assertIn('approval_required', self.text(result))
+
+    def test_13_attachment_deletion_is_gated_for_a_client(self):
+        import hashlib
+        blob = b'approval-gate-bytes'
+        ticket = self.http.post('/api/ai/attachments/tickets', json={
+            'rfq_id': 'AP-TRAP', 'language': 'ar', 'slot': 0, 'name': 'gate.pdf',
+            'content_type': 'application/pdf', 'size': len(blob)}, headers=self.headers)
+        self.assertEqual(ticket.status_code, 200, ticket.text)
+        stored = self.http.post('/api/ai/attachments/upload', content=blob,
+                                headers={**self.headers, 'X-RFQ-Ticket': ticket.json()['ticket'],
+                                         'Content-Type': 'application/octet-stream'})
+        self.assertEqual(stored.status_code, 201, stored.text)
+
+        refused = self.bearer(self.writer['token']).delete('/api/ai/attachments/blob/AP-TRAP/ar/0')
+        self.assertEqual(refused.status_code, 428, refused.text)
+        self.assertIn('approval_required', refused.json()['error'])
+
+        requested = self.request_approval(self.writer['token'], 'delete_attachment', 'AP-TRAP').json()['id']
+        self.assertEqual(self.decide(requested, 'approve').status_code, 200)
+        allowed = self.bearer(self.writer['token']).delete('/api/ai/attachments/blob/AP-TRAP/ar/0')
+        self.assertEqual(allowed.status_code, 200, allowed.text)
+        gone = self.http.get('/api/ai/attachments/blob/AP-TRAP/ar/0', headers=self.headers)
+        self.assertEqual(gone.status_code, 404, gone.text)
 
     # ---------- expiry, at the store level ----------
     def test_10_an_expired_approval_is_refused(self):

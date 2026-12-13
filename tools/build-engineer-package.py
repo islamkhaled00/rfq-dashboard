@@ -116,7 +116,7 @@ def generated(names, registry, tool_scopes, scopes, kinds, capabilities, operati
     }
 
 
-def build(out_dir, quiet=False):
+def build(out_dir, quiet=False, version=VERSION):
     registry = tool_registry()
     tools, tool_scopes, scopes, kinds, capabilities, operations = bridge_metadata()
     missing = set(tools) - set(registry)
@@ -143,7 +143,7 @@ def build(out_dir, quiet=False):
                 raise SystemExit(f'refusing to package {name}: contains {needle!r}')
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / f'RFQ-Desk-Engineer-Integration-{VERSION}.zip'
+    target = out_dir / f'RFQ-Desk-Engineer-Integration-{version}.zip'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name in sorted(payload):
             archive.writestr(name, payload[name])
@@ -158,8 +158,10 @@ def build(out_dir, quiet=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', default=str(ROOT / 'dist'))
+    parser.add_argument('--version', default=VERSION,
+                        help='release suffix, e.g. v19-beta.2')
     args = parser.parse_args()
-    build(Path(args.out))
+    build(Path(args.out), version=args.version)
 
 
 if __name__ == '__main__':
