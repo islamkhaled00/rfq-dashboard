@@ -257,3 +257,5 @@ directory isolation, distributed rate limiting, P2 refinements, engineer package
 transfer, quotas, SHA256, byte-for-byte ZIP integrity), then data protection/backups, approvals,
 rate limits, engineer package and the full acceptance gate. The protected-path review itself is
 complete for this build: see
+
+- **Beta.2.1 (published 2026-12-13T13:52Z):** independent-review P0s closed — MCP deletion approval, exact attachment binding, export policy for all five formats, PDF statistics scope; docs corrected; engineer package self-contained. Commit `979f7c6`.
