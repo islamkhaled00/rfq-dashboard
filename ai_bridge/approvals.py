@@ -82,7 +82,7 @@ class Approvals:
                        (ident, client_id, tool, str(target), params_digest(tool, target, params),
                         str(reason or '')[:500], now, now + max(1, int(ttl))))
         return {'id': ident, 'tool': tool, 'target': target, 'expires_in': max(1, int(ttl)),
-                'status': 'pending'}
+                'status': 'pending', 'params': params or {}}
 
     def pending(self, limit=100):
         with self.store.tx() as db:

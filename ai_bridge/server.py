@@ -130,6 +130,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     directory = Directory(store)
     attachments_store = Attachments(store)
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
+    OP_CONTEXT = contextvars.ContextVar('rfq_operation_context', default={})
     RAW_TOKEN = contextvars.ContextVar('rfq_raw_token', default=None)
 
     def zscope():
@@ -166,6 +167,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         CURRENT.set(OwnerGateway.client_from(decision))
         return decision
 
+    # Route-backed operations that are not MCP tools still declare their scope here.
+    INTERNAL_SCOPES = {'request_approval': 'mcp.access'}
+
     def bearer_client(request, tool):
         """Resolve a bearer credential for a non-/mcp route and apply the tool's scope."""
         header = request.headers.get('authorization', '')
@@ -174,7 +178,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         token = header[7:]
         RAW_TOKEN.set(token)
         if owner_gateway.authoritative:
-            decision = owner_gateway.authorize(token, tool, TOOL_SCOPES.get(tool, ''))
+            decision = owner_gateway.authorize(
+                token, tool, TOOL_SCOPES.get(tool) or INTERNAL_SCOPES.get(tool, ''))
             client = OwnerGateway.client_from(decision)
         else:
             try:
@@ -182,8 +187,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             except BridgeError:
                 client = oauth.verify(token, audience=issuer)
             gateway.ensure_enabled()
-            if 'mcp.access' not in client['scopes'] or TOOL_SCOPES.get(tool, '') not in client['scopes']:
-                raise BridgeError(403, f'Missing scope {TOOL_SCOPES.get(tool, tool)}')
+            needed = TOOL_SCOPES.get(tool) or INTERNAL_SCOPES.get(tool, '')
+            if 'mcp.access' not in client['scopes'] or needed not in client['scopes']:
+                raise BridgeError(403, f'Missing scope {needed or tool}')
             gateway.rate_check(client['id'])
         CURRENT.set(client)
         return client
@@ -267,6 +273,28 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             scope.require_record(record, tool)
         return mail
 
+    def operation_context(kwargs):
+        """The record and platform this call actually touches, resolved from stored data.
+
+        The caller never supplies its own authorisation context: the platform comes from the
+        stored record (or an explicit record payload), which is what makes "omitted platform" a
+        denial rather than an unrestricted grant.
+        """
+        record, platform = '', ''
+        candidate = kwargs.get('record')
+        if isinstance(candidate, dict):
+            record = str(candidate.get('id') or '')
+            platform = canonical_target(candidate.get('platform') or '') or record_target(candidate) or ''
+        ident = kwargs.get('id') or kwargs.get('rfq_id')
+        if ident:
+            record = record or str(ident)
+            if not platform:
+                try:
+                    platform = record_target(central.get(str(ident)).get('record') or {}) or ''
+                except BridgeError:
+                    platform = ''
+        return {'record': record, 'platform': platform}
+
     def require(name, control=None):
         client = CURRENT.get() or {'id': 'legacy', 'scopes': list(SCOPES),
                                    'platforms': [], 'platform_mode': 'none'}
@@ -274,7 +302,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         try:
             if owner_gateway.authoritative:
                 # One direct decision per protected operation: no cache, no fallback.
-                decision = owner_gateway.authorize(RAW_TOKEN.get(), name, scope, control)
+                context = OP_CONTEXT.get() or {}
+                decision = owner_gateway.authorize(RAW_TOKEN.get(), name, scope, control,
+                                                   context.get('platform') or None,
+                                                   context.get('record') or None)
                 client = OwnerGateway.client_from(decision)
                 CURRENT.set(client)
                 if control and not gateway.controls().get(control, True):
@@ -309,10 +340,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         def decorate(function):
             @functools.wraps(function)
             def guarded(*args, **kwargs):
+                token = OP_CONTEXT.set(operation_context(kwargs))
                 try:
                     return function(*args, **kwargs)
                 except BridgeError as failure:
                     raise ToolError(f'{failure} (refused {failure.status})') from None
+                finally:
+                    OP_CONTEXT.reset(token)
             return server.tool()(guarded)
         return decorate
 
@@ -394,7 +428,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         zscope().require_new_record(record, 'publish_rfq')
         # Authorisation is enforced before the transport is even considered: without a granted
         # owner approval this refuses, whatever the connector state is.
-        approvals.assert_granted(CURRENT.get() or {}, 'publish_rfq', record.get('id') or '')
+        approvals.assert_granted(CURRENT.get() or {}, 'publish_rfq', record.get('id') or '',
+                                 publish_payload(record, 'publish'))
         raise BridgeError(503, 'integration_unavailable: publish requires a connected platform')
 
     @tool()
@@ -462,6 +497,44 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         scoped_mail(zscope(), id, 'approve_email')
         return mailer.transition(id, 'approved', 'agent')
 
+    def _stored_record(ident):
+        return central.get(ident).get('record') or {}
+
+    def email_payload(ident):
+        """Everything that defines *this* email send, canonicalised for the approval digest.
+
+        The approval is bound to the recipients, subject, body and the exact attachment digests,
+        so editing any of them - or replacing a stored attachment - invalidates it.
+        """
+        mail = mailer.get(ident)
+        files = attachments_store.list(mail['rfq_id'])
+        body = mail.get('body') or ''
+        return {
+            'email_id': mail['id'], 'rfq_id': mail['rfq_id'],
+            'recipients': sorted(mail.get('recipients') or []),
+            'cc': sorted(mail.get('cc') or []), 'bcc': sorted(mail.get('bcc') or []),
+            'subject': mail.get('subject') or '',
+            'body_sha256': hashlib.sha256(body.encode('utf-8')).hexdigest(),
+            'body_bytes': len(body.encode('utf-8')),
+            'updated_at': mail.get('updated_at') or '',
+            'attachments': [{'language': item['language'], 'slot': item['slot'],
+                             'name': item['name'], 'sha256': item['sha256']}
+                            for item in files],
+        }
+
+    def publish_payload(record, operation, platform=None):
+        """The exact publication intent: target platform, record revision and attachment set."""
+        canonical = json.dumps(record, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+        files = attachments_store.list(record.get('id') or '')
+        return {
+            'rfq_id': record.get('id') or '',
+            'operation': operation,
+            'platform': platform or record.get('platform') or '',
+            'revision_sha256': hashlib.sha256(canonical.encode('utf-8')).hexdigest(),
+            'attachments': [{'language': item['language'], 'slot': item['slot'],
+                             'name': item['name'], 'sha256': item['sha256']} for item in files],
+        }
+
     def _dispatch_email(tool, id):
         """Queue and send one stored email through the configured Mailer provider.
 
@@ -488,7 +561,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         if state in ('approved', 'held', 'failed'):
             # The preconditions are satisfied and this sends for real: spend the owner's
             # single-use approval now, immediately before the provider call.
-            approval_gate(tool, id)
+            approval_gate(tool, id, email_payload(id))
             mailer.transition(id, 'queued', 'agent')
         return mailer.send(id)
 
@@ -588,8 +661,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def unpublish_rfq(id: str) -> dict:
         """Nothing was ever published by this bridge, so there is nothing to unpublish."""
         require('unpublish_rfq', 'enable_publish')
-        zscope().require_record(central.get(id).get('record') or {}, 'unpublish_rfq')
-        approvals.assert_granted(CURRENT.get() or {}, 'unpublish_rfq', id)
+        stored = central.get(id).get('record') or {}
+        zscope().require_record(stored, 'unpublish_rfq')
+        approvals.assert_granted(CURRENT.get() or {}, 'unpublish_rfq', id,
+                                 publish_payload(stored, 'unpublish'))
         raise BridgeError(503, 'integration_unavailable: no publication exists to withdraw')
 
     @tool()
@@ -833,7 +908,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 raise BridgeError(404, 'Draft not found')
         # Statistics must describe the caller's authorized set, not the whole database: the
         # previous queries aggregated every email and quotation regardless of platform.
-        authorized = [item['id'] for item in zscope().visible_drafts(central.list())]
+        authorized = ([rfq_id] if rfq_id else
+                      [item['id'] for item in zscope().visible_drafts(central.list())])
         with store.tx() as db:
             if authorized:
                 marks = ','.join('?' for _ in authorized)
@@ -1357,13 +1433,23 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     raise BridgeError(422, f'not_a_sensitive_operation: {tool}')
                 # Sensitive tools do not all have a scope of their own; request the approval
                 # under the scope that the operation itself requires.
-                scope_tool = tool if tool in TOOL_SCOPES else {
-                    'export_sensitive': 'export_archive',
-                    'delete_attachment': 'delete_attachment',
-                }.get(tool, tool)
-                client, _is_owner = transfer_client(request, scope_tool)
+                # Asking for an approval is its own operation: the sensitive tool's scope is
+                # enforced when it actually runs, not when the request is filed.
+                client, _is_owner = transfer_client(request, 'request_approval')
                 if _is_owner:
                     raise BridgeError(403, 'a client credential must request its own approval')
+                # The bridge builds the payload itself: an approval always names the operation as
+                # it will actually be executed, never what the caller claims it will be.
+                target = str(data['target'])
+                builders = {
+                    'send_email': lambda: email_payload(target),
+                    'send_rfq_email': lambda: email_payload(target),
+                    'resume_email_sending': lambda: email_payload(target),
+                    'publish_rfq': lambda: publish_payload(_stored_record(target), 'publish'),
+                    'unpublish_rfq': lambda: publish_payload(_stored_record(target), 'unpublish'),
+                }
+                if tool in builders:
+                    data['params'] = builders[tool]()
                 return JSONResponse(approvals.request(client['id'], tool, str(data['target']),
                                                       data.get('params') or {}, data.get('reason') or ''))
             if path.startswith('/api/ai/approvals/') and path.endswith('/decision'):
@@ -1407,8 +1493,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 raise BridgeError(404,'Unknown central operation')
             if path == '/api/ai/emails':
                 if request.method == 'POST':
-                    data = await body(request, ['rfq_id', 'subject', 'body', 'recipients'])
-                    return JSONResponse(mailer.create('mail-' + __import__('secrets').token_hex(6), data['rfq_id'], data['subject'], data['body'], data['recipients']))
+                    data = await body(request, ['rfq_id', 'subject', 'body', 'recipients'],
+                                      optional=('cc', 'bcc'))
+                    return JSONResponse(mailer.create('mail-' + __import__('secrets').token_hex(6), data['rfq_id'], data['subject'], data['body'], data['recipients'], data.get('cc') or [], data.get('bcc') or []))
                 return JSONResponse({'items': [mailer.get(row) for row in _email_ids(store)]})
             if path.startswith('/api/ai/emails/'):
                 ident = request.path_params['id']

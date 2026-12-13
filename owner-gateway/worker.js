@@ -4,6 +4,7 @@
  * Commercial records stay on the engineer's server; this Worker stores no RFQ data.
  */
 import { consoleHtml, consoleHeaders, consentHtml } from './owner-console.js'
+import { OPERATION_POLICY } from './operation-policy.js'
 
 const enc = new TextEncoder()
 const ADMIN_TTL_MS = 15 * 60 * 1000
@@ -196,6 +197,26 @@ async function authorize(env, body) {
   }
   if (!operation || operation.length > 80 || !audience) return json({ ok: false, error: 'invalid_request' }, 422)
   if (body.platform && !platform) return json({ ok: false, error: 'invalid_platform' }, 422)
+  // The operation decides what context is mandatory; the caller cannot omit its way to a wider
+  // decision, and an unknown operation is refused instead of falling through.
+  const policy = OPERATION_POLICY[operation]
+  if (!policy) {
+    await audit(env, 'service', operation, scope, false, 'unknown_operation')
+    return json({ ok: false, error: 'unknown_operation', operation }, 403)
+  }
+  if (!scope) return json({ ok: false, error: 'scope_required', operation }, 403)
+  if (scope !== policy.scope) {
+    await audit(env, 'service', operation, scope, false, `scope_mismatch:${policy.scope}`)
+    return json({ ok: false, error: 'scope_mismatch', expected: policy.scope }, 403)
+  }
+  if (policy.platform === 'required' && !platform) {
+    await audit(env, 'service', operation, scope, false, 'platform_required')
+    return json({ ok: false, error: 'platform_required', operation }, 403)
+  }
+  if (policy.record === 'required' && !record) {
+    await audit(env, 'service', operation, scope, false, 'record_required')
+    return json({ ok: false, error: 'record_required', operation }, 403)
+  }
   if (!Number.isFinite(issuedAt) || Math.abs(now - issuedAt) > 30) {
     return json({ ok: false, error: 'stale_request' }, 401)
   }
@@ -210,6 +231,13 @@ async function authorize(env, body) {
   if (!row) {
     await audit(env, claims.clientId, operation, scope, false, 'revoked_or_disabled')
     return json({ ok: false, error: 'revoked_or_disabled' }, 403)
+  }
+  // Rotation issues a new jti and stores it on the row; any earlier API token is superseded even
+  // though its signature is still valid. OAuth access tokens carry their own family and are
+  // validated against oauth_tokens instead.
+  if (claims.fam === 'api' && String(row.token_jti || '') !== claims.jti) {
+    await audit(env, row.id, operation, scope, false, 'superseded_token')
+    return json({ ok: false, error: 'superseded_token' }, 401)
   }
   const client = clientView(row)
   if (!client.scopes.includes('mcp.access')) {
@@ -392,10 +420,12 @@ async function issue(env, payload) {
   if (mode === 'selected' && !grants.length) return json({ error: 'selected mode needs at least one platform' }, 422)
   if (mode !== 'selected') grants = []
   const id = 'cli_' + b64url(crypto.getRandomValues(new Uint8Array(9)))
-  const token = await signToken(env.SIGNING_KEY, id, Number(env.TOKEN_TTL_SECONDS || 3600))
+  const jti = 'j_' + b64url(crypto.getRandomValues(new Uint8Array(9)))
+  const token = await signToken(env.SIGNING_KEY, id, Number(env.TOKEN_TTL_SECONDS || 3600),
+                                undefined, { jti })
   const expires = expires_in_hours ? Date.now() + expires_in_hours * 3600 * 1000 : null
-  await env.DB.prepare('INSERT INTO clients (id,name,kind,scopes,platforms,created_at,expires_at,revoked,enabled,last_used,request_count,error_count,platform_mode) VALUES (?,?,?,?,?,?,?,0,1,NULL,0,0,?)')
-    .bind(id, name.slice(0, 60), kind, JSON.stringify(scopesList), JSON.stringify(grants), new Date().toISOString(), expires, mode).run()
+  await env.DB.prepare('INSERT INTO clients (id,name,kind,scopes,platforms,created_at,expires_at,revoked,enabled,last_used,request_count,error_count,platform_mode,token_jti) VALUES (?,?,?,?,?,?,?,0,1,NULL,0,0,?,?)')
+    .bind(id, name.slice(0, 60), kind, JSON.stringify(scopesList), JSON.stringify(grants), new Date().toISOString(), expires, mode, jti).run()
   await audit(env, id, 'client.create', '', true, `kind=${kind} mode=${mode}`)
   return json({ id, token, token_type: 'Bearer', kind, scopes: scopesList, platforms: grants,
     platform_mode: mode, expires_at: expires, rate_limit }, 201)
@@ -671,6 +701,10 @@ export default {
         if (!claims) return json({ ok: false, error: 'invalid_token' }, 401)
         const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0 AND enabled=1').bind(claims.clientId).first()
         if (!row) return json({ ok: false, error: 'revoked_or_disabled' }, 401)
+        if (claims.fam === 'api' && String(row.token_jti || '') !== claims.jti) {
+          await audit(env, claims.clientId, 'verify', scope || '', false, 'superseded_token')
+          return json({ ok: false, error: 'superseded_token' }, 401)
+        }
         const scopes = readList(row.scopes)
         if (scope && !scopes.includes(scope)) {
           await audit(env, claims.clientId, 'verify', scope, false, 'missing scope')
@@ -878,7 +912,12 @@ export default {
         const id = path.split('/')[3]
         const row = await env.DB.prepare('SELECT id FROM clients WHERE id=? AND revoked=0').bind(id).first()
         if (!row) return json({ error: 'not_found' }, 404)
-        const token = await signToken(env.SIGNING_KEY, id, Number(env.TOKEN_TTL_SECONDS || 3600))
+        // Rotation replaces the credential: the previous token stops working the moment the new
+        // jti is stored, because /v1/verify and /v1/authorize compare the presented jti to it.
+        const jti = 'j_' + b64url(crypto.getRandomValues(new Uint8Array(9)))
+        await env.DB.prepare('UPDATE clients SET token_jti=? WHERE id=?').bind(jti, id).run()
+        const token = await signToken(env.SIGNING_KEY, id, Number(env.TOKEN_TTL_SECONDS || 3600),
+                                      undefined, { jti })
         await audit(env, 'owner', 'client.rotate', '', true, id)
         return json({ id, token, token_type: 'Bearer' })
       }

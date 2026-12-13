@@ -65,19 +65,25 @@ class Mailer:
         self.store = store
         self.provider = provider or TestProvider()
         with store.tx() as db:
-            db.execute('CREATE TABLE IF NOT EXISTS emails (id TEXT PRIMARY KEY, rfq_id TEXT, state TEXT, subject TEXT, body TEXT, recipients TEXT, dedupe TEXT UNIQUE, created_at TEXT, updated_at TEXT, provider TEXT, provider_id TEXT, error TEXT, events TEXT)')
+            db.execute('CREATE TABLE IF NOT EXISTS emails (id TEXT PRIMARY KEY, rfq_id TEXT, state TEXT, subject TEXT, body TEXT, recipients TEXT, dedupe TEXT UNIQUE, created_at TEXT, updated_at TEXT, provider TEXT, provider_id TEXT, error TEXT, events TEXT, cc TEXT, bcc TEXT)')
 
-    def create(self, ident, rfq_id, subject, body, recipients):
+    def create(self, ident, rfq_id, subject, body, recipients, cc=None, bcc=None):
         if not recipients:
             raise BridgeError(422, 'At least one recipient is required')
-        dedupe = hashlib.sha256((ident + rfq_id + subject + ','.join(sorted(recipients))).encode()).hexdigest()
+        dedupe = hashlib.sha256((ident + rfq_id + subject + ','.join(sorted(recipients)) +
+                                 '|' + ','.join(sorted(cc or [])) + '|' +
+                                 ','.join(sorted(bcc or []))).encode()).hexdigest()
         stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
         with self.store.tx() as db:
             if db.execute('SELECT 1 FROM emails WHERE dedupe=?', (dedupe,)).fetchone():
                 raise BridgeError(409, 'duplicate_email')
-            db.execute('INSERT INTO emails VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO emails (id,rfq_id,state,subject,body,recipients,dedupe,'
+                       'created_at,updated_at,provider,provider_id,error,events,cc,bcc) '
+                       'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                        (ident, rfq_id, 'draft', subject, body, json.dumps(recipients), dedupe,
-                        stamp, stamp, None, None, None, json.dumps([{'at': stamp, 'event': 'created'}])))
+                        stamp, stamp, None, None, None,
+                        json.dumps([{'at': stamp, 'event': 'created'}]),
+                        json.dumps(cc or []), json.dumps(bcc or [])))
         return self.get(ident)
 
     def get(self, ident):
@@ -85,9 +91,12 @@ class Mailer:
             row = db.execute('SELECT * FROM emails WHERE id=?', (ident,)).fetchone()
         if not row:
             raise BridgeError(404, 'Email not found')
+        cc = json.loads(row[13]) if len(row) > 13 and row[13] else []
+        bcc = json.loads(row[14]) if len(row) > 14 and row[14] else []
         return dict(id=row[0], rfq_id=row[1], state=row[2], subject=row[3], body=row[4],
                     recipients=json.loads(row[5]), created_at=row[7], updated_at=row[8],
-                    provider=row[9], provider_id=row[10], error=row[11], events=json.loads(row[12]))
+                    provider=row[9], provider_id=row[10], error=row[11],
+                    events=json.loads(row[12]), cc=cc, bcc=bcc)
 
     def transition(self, ident, target, actor='owner'):
         email = self.get(ident)
