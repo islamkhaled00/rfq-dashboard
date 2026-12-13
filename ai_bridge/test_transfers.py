@@ -549,5 +549,21 @@ class AttachmentTransferTests(unittest.TestCase):
         self.assertEqual(codes, [201, 429], codes)
 
 
+    def test_29_the_manifest_ceiling_follows_the_configured_limit(self):
+        """One authorized number: the validator must not disagree with the transfer routes."""
+        from ai_bridge.central import attachment_ceiling
+        original = os.environ.get('RFQ_ATTACHMENT_MAX_BYTES')
+        try:
+            os.environ['RFQ_ATTACHMENT_MAX_BYTES'] = str(1024 * 1024)
+            self.assertEqual(attachment_ceiling(), 1024 * 1024)
+            os.environ['RFQ_ATTACHMENT_MAX_BYTES'] = str(30 * 1024 * 1024)
+            self.assertEqual(attachment_ceiling(), 30 * 1024 * 1024)
+        finally:
+            if original is None:
+                os.environ.pop('RFQ_ATTACHMENT_MAX_BYTES', None)
+            else:
+                os.environ['RFQ_ATTACHMENT_MAX_BYTES'] = original
+
+
 if __name__ == '__main__':
     unittest.main()
