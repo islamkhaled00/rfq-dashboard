@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+
 import { Link, useSearch } from '@tanstack/react-router'
 
 import { NeumorphicLoginForm } from '@/components/neumorphic/neumorphic-login-form'
@@ -11,8 +13,18 @@ function useLang(): 'ar' | 'en' {
   const requested = new URLSearchParams(window.location.search).get('lang')
   if (requested === 'ar' || requested === 'en') return requested
   const stored = window.localStorage.getItem('rfq-lang')
-  if (stored === 'ar' || stored === 'en') return stored
+  const chosen = stored === 'ar' || stored === 'en' ? stored : null
+  if (chosen) return chosen
   return document.documentElement.lang === 'en' ? 'en' : 'ar'
+}
+
+/** Keep <html lang> and dir in step with the language actually rendered on this page. */
+function useDocumentLanguage(lang: 'ar' | 'en') {
+  useEffect(() => {
+    const root = document.documentElement
+    root.lang = lang
+    root.dir = lang === 'ar' ? 'rtl' : 'ltr'
+  }, [lang])
 }
 
 const COPY = {
@@ -49,6 +61,7 @@ const COPY = {
 export function SignIn() {
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
   const lang = useLang()
+  useDocumentLanguage(lang)
   const copy = COPY[lang]
 
   return (

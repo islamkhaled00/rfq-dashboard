@@ -1,3 +1,19 @@
+## Beta.2.1 corrections
+
+The independent review of the Beta.2 archives found four P0 defects; all are fixed and
+covered by `ai_bridge/test_review_corrections.py` (9 tests):
+
+1. the MCP `delete_attachment` tool did not require the approval the REST route required;
+2. deletion approvals were bound to the RFQ only, not to the language, slot and digest;
+3. sensitive exports used non-consuming checks and three formats had none, so exports
+   could be repeated and CSV/ZIP approvals were reusable;
+4. PDF statistics aggregated every email and quotation in the database instead of the
+   caller's authorized RFQs.
+
+Documentation drift (10 MiB limits, 60 s caching advice, `launch_local.py`, "OAuth not
+implemented", stale test counts) is corrected in the same commit. Detail:
+`INDEPENDENT_REVIEW_CORRECTIONS.md`.
+
 # SECURITY HARDENING REPORT — RFQ Desk v19.0.0-beta.2 (in progress)
 
 **Status: partial.** Only the modules marked *done* below are implemented and tested. This

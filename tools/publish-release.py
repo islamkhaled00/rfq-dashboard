@@ -16,8 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = 'islamkhaled00/rfq-dashboard'
-TAG = 'v19.0.0-beta.2'
-NAME = 'RFQ Desk v19.0.0-beta.2 — security-hardened prerelease'
+TAG = os.environ.get('TAG', 'v19.0.0-beta.2')
+NAME = os.environ.get('NAME', 'RFQ Desk ' + TAG)
 TOKEN = os.environ.get('GH_TOKEN', '')
 if not TOKEN:
     sys.exit('GH_TOKEN is not set')
@@ -32,6 +32,8 @@ ASSETS = [
     'PRODUCTION_READINESS_CHECKLIST.md',
 ]
 
+ASSETS = [x.strip() for x in os.environ.get('PUBLISH_ASSETS', '').splitlines() if x.strip()] or ASSETS
+
 BODY = """Beta.2 security-hardening prerelease.
 
 Local acceptance (commands and outcomes in SECURITY_TEST_REPORT.md):
@@ -45,6 +47,9 @@ Local acceptance (commands and outcomes in SECURITY_TEST_REPORT.md):
 Not claimed: independent security certification, live platform publication, actual ChatGPT
 connectivity (RC.1), and any Cloudflare deployment.
 """
+
+if os.environ.get('BODY_FILE'):
+    BODY = Path(os.environ['BODY_FILE']).read_text(encoding='utf-8')
 
 
 def api(path, method='GET', payload=None, raw=None, content_type='application/json'):
