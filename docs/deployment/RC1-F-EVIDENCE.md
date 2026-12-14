@@ -10,11 +10,11 @@ the artifact.
 | | |
 |---|---|
 | Path | `dist/RFQ-Desk-Engineer-RC1-v19.zip` (`dist/` is git-ignored; rebuild with the command in §7) |
-| Size | **4,493,252 bytes** (4,405,972 compressed payload) |
-| SHA-256 | `77d499fff61c0a01d8159f7a098635a2b0371f6e98a08d8879509a5488c6489a` |
+| Size | **4,493,265 bytes** (4,405,985 compressed payload) |
+| SHA-256 | `a81eac653a066eacc8ecd3115c8f3e14c29b3d9dda1ecb517bbe00450c165120` |
 | Entries | **523** (521 listed in `manifest.json` + `manifest.json` + `SHA256SUMS-engineer.txt`) |
-| Uncompressed | 9,926,593 bytes in the archive; 9,687,804 bytes across the 521 listed files |
-| Source commit | `bc9646e63b01fb45f64e2df5c65cdd3687d0d7e7` (branch `rc1/session-f-package`) |
+| Uncompressed | 9,926,596 bytes in the archive; 9,688,699 bytes across the 521 listed files |
+| Source commit | `c1be73503e0fd549773a1c19417381f157e7e249` (branch `rc1/session-f-package`) |
 | Source base | v19 @ `7673e4c` |
 | Bridge tools / scopes | 55 / 29 (generated from source, not copied) |
 | Bridge schema | 27 tables, 1 index (dumped from a live application instance) |
@@ -22,7 +22,9 @@ the artifact.
 | Secret-scan findings | 0 high severity, 399 low (see §3) |
 
 The previous artifact (`d1c92254…848c87`, 2,026,256 bytes, source-only frontend) is superseded
-and must not be used: it contained no built UI.
+and must not be used: it contained no built UI. An interim build (`77d499ff…`, 4,493,252
+bytes) carried the same 521 packaged files but was stamped by the builder revision before the
+`--out dist` self-packaging fix below; `a81eac65…` is the artifact to ship.
 
 ## 2. What the package now contains
 
@@ -96,14 +98,14 @@ The archive is extracted into a fresh OS temporary directory outside the reposit
 | 6 | forbidden material | none |
 | 7 | secret scan (builder scanner re-run on the extracted tree) | 0 high, 399 low |
 | 8 | `scripts/verify-package.py` | `verified: 521 files, 9,689,216 bytes` |
-| 9 | `scripts/install.sh --offline --skip-deps --no-venv` | exit 0 in 1.48 s; env file written, data dir created, health check green |
+| 9 | `scripts/install.sh --offline --skip-deps --no-venv` | exit 0 in 1.02 s; env file written, data dir created, health check green |
 | 10 | `scripts/start-bridge.sh --check` | exit 0 (config + port + health validated, nothing started) |
 | 11 | `scripts/health-check.py --json` | `status ok`, 1 warning (no `env/bridge.env` in the throwaway run); the old "no dist" warning is gone |
 | 12 | `db/init-db.py --schema-only` | 27 tables, integrity ok — **standard library only** (runs before `pip install`) |
 | 13 | schema snapshot vs applied | 27 `CREATE TABLE` statements, 27 tables |
 | 14 | `db/init-db.py --check` | exit 0 |
 | 15 | `scripts/smoke-test.py` | 11/11: bridge starts, `/api/ai/status` 200 with the frozen v19 shape, forged `Host` → 403, unknown route → 404, `owner-access.html` written, 27 tables, intake `enabled=false`, process stopped, bootstrap code absent from the log |
-| 16 | `scripts/backup.py` | 2 files, 5,057 bytes, 27 tables, integrity ok |
+| 16 | `scripts/backup.py` | 2 files, ~5.1 kB, 27 tables, integrity ok |
 | 17 | `scripts/restore.py` | 1 verified member, 27 tables, integrity ok |
 | 18 | restore content | `settings` row counts match |
 | 19 | connector contract vs shipped mock | `OK` (full create→publish→unpublish→delete→restore→sync→export suite) |
@@ -122,7 +124,7 @@ bootstrap code is never echoed into the process output.
 ```bash
 python tools/build-engineer-package.py --out dist --deterministic
 # → dist/RFQ-Desk-Engineer-RC1-v19.zip
-#   77d499fff61c0a01d8159f7a098635a2b0371f6e98a08d8879509a5488c6489a  (4,493,252 bytes)
+#    a81eac653a066eacc8ecd3115c8f3e14c29b3d9dda1ecb517bbe00450c165120  (4,493,265 bytes)
 ```
 
 `--deterministic` (or `SOURCE_DATE_EPOCH`) pins `built_at` to the source commit date and the
@@ -132,10 +134,11 @@ applies to the packaged `dist/` too: 23 copied text assets (the `rfq-module/` fi
 `index.html`, the favicon SVG, the font licence) differ from the working tree in line
 endings only. None of vite's own bundles contain CRLF, so no generated chunk is altered.
 
-Two consecutive builds from `bc9646e` produced this SHA-256 byte-for-byte. The archive is
-stamped with `bc9646e`, the commit that contains every packaged file and the builder that
-produced it. Commits that only touch `docs/` change nothing inside the archive, so rebuilding
-from `bc9646e` reproduces the hash above exactly.
+Two consecutive builds from `c1be735` produced this SHA-256 byte-for-byte. The archive is
+stamped with `c1be735`, the commit that contains every packaged file and the builder that
+produced it. Commits that only touch `docs/` (including the one that lands this report) change
+nothing inside the archive apart from the stamped commit; rebuilding from `c1be735` reproduces
+the hash above exactly.
 
 ## 6. Decision 4: the built frontend, and how it was proven
 
@@ -208,9 +211,11 @@ bytes. An empty payload fails all five floors at once.
 One real footgun was found and fixed while doing this: `--out dist` is the documented
 invocation and `dist/` is also where vite writes, so on the second run the builder found its
 own previous archive inside the frontend tree and the deny-list refused it
-(`forbidden extension in app/frontend/dist/RFQ-Desk-Engineer-RC1-v19.zip`). The builder's own
-output file is now excluded by exact name; anything else unexpected under `app/frontend/dist`
-still fails the build.
+(`forbidden extension in app/frontend/dist/RFQ-Desk-Engineer-RC1-v19.zip`). Any file named
+`RFQ-Desk-Engineer-*.zip` inside `app/frontend/dist` is now skipped as the builder's own
+output, whichever `--out` directory is used. Everything else still fails: planting an
+`unexpected-archive.zip` in the tree aborts the build with
+`refusing to package app/frontend/dist/unexpected-archive.zip: forbidden extension`.
 
 ### 6.4 Remaining gap
 

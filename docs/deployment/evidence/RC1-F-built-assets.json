@@ -1,5 +1,5 @@
 {
-  "dist": "C:/Users/lenovo/AppData/Local/hermes/cache/scratch/artifact/app/frontend/dist",
+  "dist": "C:/Users/lenovo/AppData/Local/hermes/cache/scratch/artifact2/app/frontend/dist",
   "files_on_disk": 106,
   "bytes_on_disk": 5746556,
   "index": {
@@ -617,7 +617,7 @@
   "browser": {
     "status": 200,
     "title": "RFQ Desk — منصة إدارة طلبات عروض الأسعار",
-    "url": "http://127.0.0.1:50800/",
+    "url": "http://127.0.0.1:55351/",
     "root_children": 4,
     "body_text_chars": 862,
     "console_errors": [],
