@@ -1,16 +1,202 @@
-"""Connector framework: capability routing with explicit integration_unavailable errors."""
+"""Connector framework: capability routing with explicit integration_unavailable errors.
+
+Two kinds of code live here:
+
+* :class:`Connectors` - the registry and the one sanctioned outbound call (:meth:`fetch`).
+* :class:`PublicationExecutor` / :class:`PublicationTransport` - the path that turns an owner
+  approval into exactly one connector call carrying exactly the approved payload.
+
+The executor recomputes the publication intent from the **stored** record (never from the
+caller's copy), spends the single-use approval bound to that intent's digest, and only then
+talks to the platform. A caller can therefore neither redirect a publication to another
+platform nor publish a newer revision than the one that was approved.
+
+Delivery semantics (see ``engineer/mock_connector/DELIVERY-GUARANTEES.md``): the executor stops
+at-most-one *attempt* per approval. It does not claim exactly-once external delivery - a
+connector that accepts a call and then fails to answer leaves the outcome unknown, and that
+unknown is reported, never retried automatically.
+"""
 from __future__ import annotations
 
-from urllib.parse import urljoin
+import hashlib
+import json
+from urllib.parse import quote, urljoin
 
 from . import netguard
+from .attachments import Attachments
+from .authz import record_target
 from .store import BridgeError
+
+#: Publication tools are named by the approval they consume; the tool decides the operation.
+PUBLICATION_TOOLS = {'publish_rfq': 'publish', 'unpublish_rfq': 'unpublish'}
+
+#: What this build guarantees about a publication, stated once and asserted by the tests.
+DELIVERY_SEMANTICS = {
+    'external_delivery': 'at_most_one_attempt_per_approval',
+    'exactly_once_external_delivery': False,
+    'automatic_retry_after_unknown_outcome': False,
+    'approval_consumed_before_transport': True,
+    'documented_in': 'engineer/mock_connector/DELIVERY-GUARANTEES.md',
+}
 
 
 class Unavailable(BridgeError):
     def __init__(self, capability, platform=None):
         super().__init__(503, f'integration_unavailable: {capability} on {platform or "any platform"}')
         self.code = 'integration_unavailable'
+
+
+def publication_payload(record, operation, platform=None, attachments=()):
+    """The exact publication intent: target platform, record revision and attachment set.
+
+    Identical in shape to the bridge's own builder, so an approval filed through the API matches
+    the intent this module recomputes at execution time. `platform` is taken from the stored
+    record unless an explicit value is supplied, and only the executor's own code supplies one.
+    """
+    canonical = json.dumps(record, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return {
+        'rfq_id': (record or {}).get('id') or '',
+        'operation': operation,
+        'platform': platform or record_target(record) or '',
+        'revision_sha256': hashlib.sha256(canonical.encode('utf-8')).hexdigest(),
+        'attachments': [{'language': item['language'], 'slot': item['slot'],
+                         'name': item['name'], 'sha256': item['sha256']}
+                        for item in attachments],
+    }
+
+
+class PublicationTransport:
+    """POSTs one approved publication intent to the platform's connector.
+
+    The body is the approved payload plus the approval id, so the connector receives the intent
+    that was approved rather than a summary of it. `credential` is injected: a real deployment
+    resolves the platform's verified token there, and the mock connector in the test suite gets
+    a synthetic value.
+    """
+
+    def __init__(self, connectors, credential=None, allow_development=False, allowed_ports=None):
+        self.connectors = connectors
+        self.credential = credential
+        self.allow_development = allow_development
+        self.allowed_ports = allowed_ports
+
+    def request_body(self, platform_id, operation, rfq_id, payload, approval_id):
+        return {'operation': operation, 'platform': platform_id, 'rfq_id': rfq_id,
+                'revision_sha256': payload['revision_sha256'],
+                'attachments': payload['attachments'],
+                'approval_id': approval_id}
+
+    def __call__(self, platform_id, operation, rfq_id, payload, approval_id=None):
+        headers = {'content-type': 'application/json', 'accept': 'application/json'}
+        if self.credential is not None:
+            headers['authorization'] = 'Bearer ' + str(self.credential(platform_id))
+        body = json.dumps(self.request_body(platform_id, operation, rfq_id, payload, approval_id),
+                          sort_keys=True, separators=(',', ':')).encode('utf-8')
+        path = f'/v1/rfqs/{quote(str(rfq_id), safe="")}/{operation}'
+        return self.connectors.fetch(platform_id, path, method='POST', headers=headers, body=body,
+                                     allow_development=self.allow_development,
+                                     allowed_ports=self.allowed_ports)
+
+
+class PublicationExecutor:
+    """Executes exactly the approved publication, at most once per approval.
+
+    Order is deliberate: intent from stored data, approval consumed, then transport. A mismatch
+    between the approval and the stored record refuses before any socket is opened, which is why
+    "the approval no longer matches" and "no transport call happened" are the same observation.
+
+    If the connector call fails after the approval was spent, the approval is gone and the
+    outcome is reported as unknown. There is no automatic retry: a second attempt would need a
+    second owner approval, because this process cannot tell a lost response from a lost record.
+    """
+
+    def __init__(self, connectors, approvals, records, attachments=None, dispatch=None):
+        self.connectors = connectors
+        self.approvals = approvals
+        self.records = records
+        self.attachments = attachments or Attachments(connectors.store)
+        self.dispatch = dispatch or PublicationTransport(connectors)
+        self.calls = []
+
+    def intent(self, rfq_id, operation):
+        """Recompute the intent from stored data only; the caller supplies nothing but the id.
+
+        The record's own revision digest is recomputed here, and every attachment the record
+        claims is re-verified against its stored bytes, so a publication can never carry a
+        payload the stored data does not currently describe.
+        """
+        if operation not in ('publish', 'unpublish'):
+            raise BridgeError(422, f'unknown_publication_operation: {operation}')
+        record = self.records(rfq_id) or {}
+        if not record:
+            raise BridgeError(404, 'rfq_not_found')
+        files = self.attachments.list(rfq_id)
+        for item in files:
+            self.attachments.verify(rfq_id, item['language'], item['slot'])
+        return record, publication_payload(record, operation, attachments=files)
+
+    def execute(self, client, tool, rfq_id):
+        """Spend the approval bound to this exact publication and dispatch it once.
+
+        Order matters, and each step refuses before the next is reached:
+
+        1. the intent is recomputed from the stored record (revision + attachment bytes),
+        2. a granted approval must exist for *that* intent - nothing is spent on a refusal,
+        3. the platform must have a connector that can carry the operation - nothing is spent
+           on a missing integration either,
+        4. the approval is consumed, so a second attempt (or a second thread) has nothing left,
+        5. exactly one transport call is made.
+        """
+        operation = PUBLICATION_TOOLS.get(tool)
+        if operation is None:
+            raise BridgeError(422, f'not_a_publication_tool: {tool}')
+        record, payload = self.intent(rfq_id, operation)
+        platform_id = payload['platform']
+        if not platform_id:
+            raise BridgeError(422, 'platform_unresolved: the stored record names no platform')
+        # Peek first: a refusal must not spend the owner's approval, and a missing approval is
+        # reported before a missing connector so the caller learns the actionable reason.
+        granted = self.approvals.assert_granted(client, tool, str(rfq_id), payload)
+        self.connectors.available(platform_id, operation)
+        # Single-use, digest-bound: anything different about the stored record or the named
+        # platform means there is no approval for *this* operation. Refusal happens here,
+        # before the transport is touched.
+        approval_id = self.approvals.consume(client, tool, str(rfq_id), payload)
+        approval_id = approval_id or granted
+        call = {'tool': tool, 'operation': operation, 'rfq_id': rfq_id,
+                'platform': platform_id, 'intent': payload, 'approval_id': approval_id,
+                'outcome': 'dispatched'}
+        self.calls.append(call)
+        try:
+            response = self.dispatch(platform_id, operation, rfq_id, payload, approval_id)
+        except BridgeError as failure:
+            # The attempt was made; the approval is spent. Say so instead of retrying.
+            call['outcome'] = 'unknown'
+            call['error'] = str(failure)
+            raise
+        call['response_status'] = response.get('status')
+        call['response'] = self.response_body(response)
+        call['outcome'] = 'accepted' if 200 <= int(response.get('status') or 0) < 300 else 'refused'
+        return {'rfq_id': rfq_id, 'operation': operation, 'platform': platform_id,
+                'approval_id': approval_id, 'intent': payload,
+                'revision_sha256': payload['revision_sha256'],
+                'attachments': len(payload['attachments']),
+                'outcome': call['outcome'],
+                'response_status': response.get('status'),
+                'response': call['response'],
+                'delivery': dict(DELIVERY_SEMANTICS)}
+
+    @staticmethod
+    def response_body(response):
+        """The connector's answer as JSON-safe data (the transport returns raw bytes)."""
+        body = response.get('body')
+        if isinstance(body, (bytes, bytearray)):
+            try:
+                return json.loads(bytes(body) or b'{}')
+            except ValueError:
+                return {'bytes': len(body)}
+        return body
+
 
 
 class Connectors:
@@ -38,6 +224,22 @@ class Connectors:
             raise Unavailable(op, platform_id)
         raise Unavailable(op, platform_id)
 
+    def available(self, platform_id, operation):
+        """Refuse unless a connector for this platform can carry this operation.
+
+        Called *before* a publication approval is spent: an unregistered, disabled or
+        incapable platform is a missing integration, not a failed authorization, so it maps to
+        ``integration_unavailable`` (503) and leaves the owner's single-use approval untouched
+        for the moment the connector actually exists.
+        """
+        try:
+            platform = self.platforms.get(platform_id)
+        except BridgeError:
+            raise Unavailable(operation, platform_id) from None
+        if not platform['enabled'] or operation not in platform['capabilities']:
+            raise Unavailable(operation, platform_id)
+        return platform
+
     def run(self, platform_id, op, payload=None):
         try:
             return self.resolve(platform_id, op)
@@ -48,12 +250,18 @@ class Connectors:
                             platform_id, op, 0, 'no connector installed'))
 
     def fetch(self, platform_id, path='/', method='GET', headers=None, body=None,
-              timeout=netguard.DEFAULT_TIMEOUT, max_bytes=netguard.DEFAULT_MAX_BYTES):
+              timeout=netguard.DEFAULT_TIMEOUT, max_bytes=netguard.DEFAULT_MAX_BYTES,
+              allow_development=False, allowed_ports=None):
         """The only sanctioned outbound call: policy-checked, pinned and audited.
 
         A connector implementation must use this instead of its own HTTP client, so the
         destination policy (scheme, port, resolved address, redirects, size, timeout) is
         enforced in one place and cannot be skipped by a new connector.
+
+        `allow_development` opens *only* loopback, and only for a locally registered fixture
+        platform (the mock connector in the binding tests). Production code calls this without
+        the flag, so the policy stays https-only; `netguard` refuses loopback in production
+        regardless of what is passed here.
         """
         platform = self.platforms.get(platform_id)
         if not platform['enabled']:
@@ -61,7 +269,9 @@ class Connectors:
         target = urljoin(platform['api_base'].rstrip('/') + '/', str(path).lstrip('/'))
         try:
             result = netguard.fetch(target, method=method, headers=headers, body=body,
-                                    timeout=timeout, max_bytes=max_bytes)
+                                    timeout=timeout, max_bytes=max_bytes,
+                                    allow_development=allow_development,
+                                    allowed_ports=allowed_ports)
         except BridgeError as failure:
             with self.store.tx() as db:
                 db.execute('INSERT INTO connector_ops VALUES (?,?,?,?,?)',

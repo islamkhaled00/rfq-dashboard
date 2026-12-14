@@ -326,7 +326,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return client
     endpoint = f'http://127.0.0.1:{port}/mcp'
     private_file = store.bootstrap(endpoint, ui_origin)
-    server = MCPServer('rfq-ai-bridge', instructions='Use rfq_list_drafts/rfq_get_draft/rfq_update_draft for the central dashboard. All draft edits revoke owner approval. The four *_request tools retain the separate legacy proposal API for compatibility only. Source labels are caller-declared. Publishing, unpublishing, binary attachment transfer, Excel and PDF writing are unavailable and return integration_unavailable; approve_rfq only records an owner-scope decision and never publishes.', log_level='CRITICAL')
+    server = MCPServer('rfq-ai-bridge', instructions='Use rfq_list_drafts/rfq_get_draft/rfq_update_draft for the central dashboard. All draft edits revoke owner approval. The four *_request tools retain the separate legacy proposal API for compatibility only. Source labels are caller-declared. Publishing and unpublishing run through a connected platform connector, execute only the stored revision the owner approved, and refuse with integration_unavailable when no connector is registered; binary attachment transfer, Excel and PDF writing are unavailable and return integration_unavailable; approve_rfq only records an owner-scope decision and never publishes.', log_level='CRITICAL')
 
     def tool():
         """Register a tool whose anticipated refusals stay readable to the calling model.
@@ -423,17 +423,18 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     @tool()
     def publish_rfq(record: dict) -> dict:
-        """Publishing requires a connected platform; never faked."""
+        """Publish the stored revision of this request to the platform its record names.
+
+        The caller's `record` selects the request and is used for authorization only: the intent
+        that is actually executed - platform, revision digest and attachment set - is rebuilt
+        from the stored row, so a caller cannot redirect a publication, describe a different
+        revision, or name a platform the owner did not approve. One owner approval buys one
+        attempt, and a refusal spends nothing and opens no connection.
+        """
         require('publish_rfq', 'enable_publish')
-        zscope().require_new_record(record, 'publish_rfq')
-        # Authorisation is enforced before the transport is even considered: without a granted
-        # owner approval this refuses, whatever the connector state is.
-        # Bind to the stored record: the approval names what will be published, and the caller's
-        # copy cannot describe it differently.
-        approvals.assert_granted(CURRENT.get() or {}, 'publish_rfq', record.get('id') or '',
-                                 publish_payload(_stored_record(str(record.get('id') or '')),
-                                                 'publish'))
-        raise BridgeError(503, 'integration_unavailable: publish requires a connected platform')
+        rfq_id = str((record or {}).get('id') or '')
+        zscope().require_record(_stored_record(rfq_id), 'publish_rfq')
+        return publication_executor().execute(CURRENT.get() or {}, 'publish_rfq', rfq_id)
 
     @tool()
     def create_rfq(record: dict) -> dict:
@@ -506,37 +507,67 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def email_payload(ident):
         """Everything that defines *this* email send, canonicalised for the approval digest.
 
-        The approval is bound to the recipients, subject, body and the exact attachment digests,
-        so editing any of them - or replacing a stored attachment - invalidates it.
+        The approval is bound to the recipients, subject, body, the exact attachment digests and
+        the content revision of the RFQ the message is about (title, description, sector,
+        deadline, platform, dispatched supplier set, attachment names and hashes), so editing
+        any of them - or replacing a stored attachment - invalidates it. Bookkeeping (row
+        ``updated_at``, revisions, status and send fields) is deliberately outside the payload:
+        it cannot invalidate an approval that is still true, nor re-open one that is not.
         """
         mail = mailer.get(ident)
-        files = attachments_store.list(mail['rfq_id'])
-        body = mail.get('body') or ''
-        return {
-            'email_id': mail['id'], 'rfq_id': mail['rfq_id'],
-            'recipients': sorted(mail.get('recipients') or []),
-            'cc': sorted(mail.get('cc') or []), 'bcc': sorted(mail.get('bcc') or []),
-            'subject': mail.get('subject') or '',
-            'body_sha256': hashlib.sha256(body.encode('utf-8')).hexdigest(),
-            'body_bytes': len(body.encode('utf-8')),
-            'updated_at': mail.get('updated_at') or '',
-            'attachments': [{'language': item['language'], 'slot': item['slot'],
-                             'name': item['name'], 'sha256': item['sha256']}
-                            for item in files],
-        }
+        try:
+            record = _stored_record(mail['rfq_id'])
+        except BridgeError:
+            # A message whose request no longer exists is approved against empty content, so a
+            # request that comes back cannot silently reuse that approval.
+            record = {}
+        return mailer.approval_view(mail, record, directory.recipients(mail['rfq_id']))
+
+    def publication_transport():
+        """The connector transport publications are dispatched through.
+
+        Production default: the connector registry only - no loopback, no development switch.
+        The isolated fixture connector is reachable only when the operator names its ports *and*
+        the process is not marked production by either marker. ``netguard`` independently refuses
+        the switch and loopback under RFQ_ENV=production, so two independent guards stand between
+        a test fixture and a deployment. A deployment with a real connector supplies its own
+        platform credential resolver here.
+        """
+        production = (str(os.environ.get('RFQ_ENV') or '').strip().lower() == 'production'
+                      or str(os.environ.get('APP_ENV') or '').strip().lower()
+                      in ('production', 'prod'))
+        ports = {int(item) for item in
+                 str(os.environ.get('RFQ_PUBLICATION_DEV_PORTS') or '').split(',')
+                 if item.strip().isdigit()}
+        from .connectors import PublicationTransport
+        if not ports or production:
+            return PublicationTransport(connectors)
+        token = str(os.environ.get('RFQ_PUBLICATION_DEV_TOKEN') or '')
+        return PublicationTransport(connectors, credential=(lambda _pid: token) if token else None,
+                                    allow_development=True, allowed_ports=ports)
+
+    def publication_executor():
+        """The publication path for one call: stored record -> consumed approval -> one call.
+
+        Built per call rather than cached, so the transport's development switch is read at the
+        moment of dispatch: a process marked production cannot keep a fixture transport that an
+        earlier call happened to build. The audit trail is the connector table, not this object.
+        """
+        from .connectors import PublicationExecutor
+        return PublicationExecutor(connectors, approvals, records=_stored_record,
+                                   attachments=attachments_store,
+                                   dispatch=publication_transport())
 
     def publish_payload(record, operation, platform=None):
-        """The exact publication intent: target platform, record revision and attachment set."""
-        canonical = json.dumps(record, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
-        files = attachments_store.list(record.get('id') or '')
-        return {
-            'rfq_id': record.get('id') or '',
-            'operation': operation,
-            'platform': platform or record_target(record) or '',
-            'revision_sha256': hashlib.sha256(canonical.encode('utf-8')).hexdigest(),
-            'attachments': [{'language': item['language'], 'slot': item['slot'],
-                             'name': item['name'], 'sha256': item['sha256']} for item in files],
-        }
+        """The exact publication intent: target platform, record revision and attachment set.
+
+        Delegated to the connector module's own builder, so the approval filed here and the
+        intent the executor recomputes at execution time are the same shape by construction.
+        """
+        from .connectors import publication_payload
+        record = record or {}
+        return publication_payload(record, operation, platform=platform,
+                                   attachments=attachments_store.list(record.get('id') or ''))
 
     def _dispatch_email(tool, id):
         """Queue and send one stored email through the configured Mailer provider.
@@ -653,7 +684,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     @tool()
     def approve_rfq(id: str, revision: int, targets: list[str]) -> dict:
-        """Approve the exact current revision for the given platform targets. Publishing stays unavailable."""
+        """Approve the exact current revision for the given platform targets. Publishing is a separate operation."""
         require('approve_rfq', 'enable_crm')
         scope = zscope()
         scope.require_record(central.get(id).get('record') or {}, 'approve_rfq')
@@ -662,13 +693,15 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     @tool()
     def unpublish_rfq(id: str) -> dict:
-        """Nothing was ever published by this bridge, so there is nothing to unpublish."""
+        """Withdraw the stored revision's publication from the platform its record names.
+
+        Same binding as publishing, under its own approval: the platform and revision come from
+        the stored record, the approval must cover that exact withdrawal, and at most one
+        attempt is made.
+        """
         require('unpublish_rfq', 'enable_publish')
-        stored = central.get(id).get('record') or {}
-        zscope().require_record(stored, 'unpublish_rfq')
-        approvals.assert_granted(CURRENT.get() or {}, 'unpublish_rfq', id,
-                                 publish_payload(stored, 'unpublish'))
-        raise BridgeError(503, 'integration_unavailable: no publication exists to withdraw')
+        zscope().require_record(_stored_record(id), 'unpublish_rfq')
+        return publication_executor().execute(CURRENT.get() or {}, 'unpublish_rfq', id)
 
     @tool()
     def list_sectors() -> dict:
