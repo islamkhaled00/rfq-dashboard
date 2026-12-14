@@ -1,0 +1,76 @@
+RC.1-F — production frontend build transcript (offline, no registry access)
+================================================================================
+Host      Windows 10, git-bash (MSYS)
+Node      v24.14.0
+Deps      E:/dvp made in egypt/rfq-dashboard-repo/node_modules, reused read-only via a
+          directory junction (node_modules -> that tree). No install, no upgrade:
+          pnpm-lock.yaml in this repository was not modified and no dependency changed.
+Build     ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build   (package.json "build")
+
+1) type-check
+--------------------------------------------------------------------------------
+$ ./node_modules/.bin/tsc -b
+(no output)
+exit 0
+
+2) production bundle
+--------------------------------------------------------------------------------
+$ ./node_modules/.bin/vite build
+vite v8.1.6 building client environment for production...
+✓ 3612 modules transformed.
+rendering chunks...
+computing gzip size...
+... 106 files written to dist/
+✓ built in 27.00s                       (cold build)
+✓ built in 2.65s                        (warm rebuild)
+exit 0
+
+Build warnings (neither is a failure, both predate packaging):
+  * [vite:css] "Found 1 warning while optimizing generated CSS: @import rules must precede
+    all rules aside from @charset and @layer statements" — comes from
+    src/styles/neumorphic.css, which carries a Google Fonts @import. It is shipped inside
+    public/rfq-module/assets/neumorphic.css for the embedded editor pages only; the
+    application's own bundle (dist/assets/index-CMUSDJg1.css) contains no external font
+    request. Offline hosts fall back to the system font stack.
+  * "(!) Some chunks are larger than 500 kB after minification" — exceljs (929.90 kB),
+    en locale (429.36 kB), jspdf (399.39 kB). A size warning, not an error.
+
+3) the build is deterministic
+--------------------------------------------------------------------------------
+A second `vite build` into an empty directory produced byte-identical output:
+
+  $ ./node_modules/.bin/vite build --outDir <scratch>/dist-rebuild --emptyOutDir
+  exit 0
+  106 files, 5,751,677 bytes — every file SHA-256 equal to dist/
+
+Output shape (dist/, 106 files, 5,751,677 bytes on disk):
+  assets/         78 files  (72 .js chunks, 4 .css, 2 screenshot png)
+  rfq-module/     20 files  (embedded editor: html, js, css, INTEGRATION.md — 12 js, 5 css)
+  images/          5 files  (favicon variants, shadcn-admin.png)
+  fonts/           2 files  (Amiri-Regular.ttf, OFL.txt)
+  index.html       3,341 bytes (AR/RTL, <div id="root">, 14 asset references)
+
+Entry and largest chunks:
+  /assets/index-CxGxAwWL.js               71.2 kB    (app entry)
+  /assets/index-CMUSDJg1.css             129.9 kB
+  /assets/vendor-react-CCpY0vxT.js       296.2 kB
+  /assets/vendor-schema-BAXH5cwn.js      296.2 kB
+  /assets/vendor-router-DGmnEqSw.js      160.0 kB
+  /assets/vendor-ui-MulW0iTz.js          127.2 kB
+  /assets/exceljs.min-DqQavNEx.js        929.9 kB
+  /assets/jspdf.es.min-CqbhGJEl.js       399.4 kB
+
+4) served and rendered (evidence: RC1-F-built-assets.json)
+--------------------------------------------------------------------------------
+  $ node tools/verify-built-dist.mjs --browser --dist <extracted package>/app/frontend/dist
+  exit 0
+
+  index.html                HTTP 200  text/html; charset=utf-8   3,267 bytes
+  /assets/index-CxGxAwWL.js HTTP 200  text/javascript              (entry script)
+  /assets/index-CMUSDJg1.css HTTP 200 text/css
+  78 files fetched, 3,788,274 bytes, 0 non-200, 0 missing
+  headless chromium:  HTTP 200, title "RFQ Desk — منصة إدارة طلبات عروض الأسعار",
+  #root has 4 children, 862 characters of rendered text, no console error, no failed request
+
+The same check against dist/ in the worktree (before packaging) reported the identical
+asset list, so the comparison is of the artifact, not of the source tree.

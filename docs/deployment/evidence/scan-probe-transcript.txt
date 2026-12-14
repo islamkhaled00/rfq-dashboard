@@ -1,0 +1,36 @@
+RFQ Desk RC.1-F — build-time scanning: negative and positive probes
+Run: 2026-12-14T21:13:43Z  host: MSYS_NT-10.0-19045  python: 3.14.9  HEAD: cfa6acbd8726a9aeb850a12b775584fbb4e54ac7
+
+=== probe 1: planted owner token inside a packaged document (must fail the build) ===
+secret scan failed, refusing to build (3 finding(s)):
+  forbidden_substring _scan-probe.md:1 OWNER_TOKEN=own_
+  env_secret_value _scan-probe.md:1 OWNER_TOKEN=own_…b2 (26 chars)
+  owner_token_literal _scan-probe.md:1 own_…b2 (26 chars)
+exit=1
+
+=== probe 2: forbidden path .dev.vars (must refuse the path) ===
+refusing to package .dev.vars: forbidden filename .dev.vars
+exit=1
+
+=== probe 3: forbidden path wrangler.toml (must refuse the path) ===
+refusing to package wrangler.toml: forbidden filename wrangler.toml
+exit=1
+
+=== probe 4: scanner unit self-test — real credential shapes must fire, placeholders must not ===
+{
+ "passed": true,
+ "positives": 9,
+ "negatives": 3,
+ "failures": []
+}
+exit=0
+
+=== probe 5: a clean tree still builds, deterministically, to the shipped hash ===
+ "tools": 55,
+ "bytes": 2026256,
+ "sha256": "d1c92254a0ee3ed7b8804e34f21a65df850e9a11310577e00271f6f790848c87",
+ "source_commit": "cfa6acbd8726a9aeb850a12b775584fbb4e54ac7",
+ "secret_findings": 1
+}
+exit=0
+

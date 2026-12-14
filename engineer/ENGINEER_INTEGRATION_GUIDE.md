@@ -160,17 +160,43 @@ match the contract. Your connector is acceptable only when that suite passes unm
 
 ## 12. Package contents
 
+This RC.1 archive is the engineer-hosted half, and it is installable on its own. Start with
+`INSTALL.md`; the contracts below describe what you implement.
+
 ```
-ENGINEER_INTEGRATION_GUIDE.md      this guide
-contracts/auth-and-scopes.md       OAuth 2.1, credential kinds, scope table, gateway /v1/verify
-contracts/core-contracts.md        per-capability request/response bodies
-contracts/errors-and-webhooks.md   error codes, statuses, webhook and sync contracts
-generated/openapi.json             owner bridge API surface (paths + security)
-generated/tools.json               every MCP tool with its scope (authoritative registry)
-generated/scopes.json              scope list and platform capability list
-mock_connector/                    clearly labelled, non-production mock + README
-tests/test_connector_contract.py   the acceptance suite for a connector
-examples/platform-config.json      registration example (placeholders only)
-examples/env.example               environment variable template (placeholders only)
-SHA256SUMS.txt                     digests of every packaged file
+INSTALL.md                          install, run, health-check, uninstall
+manifest.json / VERSION.json        every file with size + SHA-256, plus the source commit
+SHA256SUMS-engineer.txt             `sha256sum -c` compatible list
+
+app/backend/ai_bridge/              the bridge: MCP + owner REST + SQLite store (source)
+app/requirements.txt                Python dependency inventory (pinned)
+app/frontend/                       frontend source, public build assets, lockfile, build config
+db/schema.sql, db/init-db.py        schema snapshot; offline init and `--check`
+scripts/                            install, start, health-check, smoke-test, build, backup,
+                                    restore, verify-package
+env/bridge.env.example              environment template, placeholders only
+deploy/systemd/, deploy/nginx/      supervision units and the reverse-proxy example
+docs/                               operations, troubleshooting, backup/restore, integration
+                                    boundary, production proxy, security test report
+
+ENGINEER_INTEGRATION_GUIDE.md       this guide
+contracts/auth-and-scopes.md        OAuth 2.1, credential kinds, scope table, gateway /v1/verify
+contracts/core-contracts.md         per-capability request/response bodies
+contracts/errors-and-webhooks.md    error codes, statuses, webhook and sync contracts
+generated/openapi.json              owner bridge API surface (paths + security)
+generated/tools.json                every MCP tool with its scope (authoritative registry)
+generated/scopes.json               scope list and platform capability list
+generated/dependencies.json         Python pins + frontend dependency inventory
+mock_connector/                     clearly labelled, non-production mock + README
+tests/test_connector_contract.py    the acceptance suite for a connector
+examples/platform-config.json       registration example (placeholders only)
+examples/env.example                connector environment template (placeholders only)
+connector_sdk/                      minimal SDK used by the mock and the contract test
 ```
+
+Deliberately **not** in this archive: the owner gateway (`owner-gateway/worker.js`,
+`schema.sql`, `migrations/`, `wrangler.toml`), owner credentials (`OWNER_TOKEN`,
+`SIGNING_KEY`), any `.dev.vars`, any database, and any private RFQ data. The build refuses to
+produce an archive that contains credential-shaped material; see
+`docs/INTEGRATION-BOUNDARY.md` for what crosses between the two halves and what never does.
+

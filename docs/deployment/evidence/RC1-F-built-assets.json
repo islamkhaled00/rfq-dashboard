@@ -1,0 +1,628 @@
+{
+  "dist": "C:/Users/lenovo/AppData/Local/hermes/cache/scratch/artifact2/app/frontend/dist",
+  "files_on_disk": 106,
+  "bytes_on_disk": 5746556,
+  "index": {
+    "status": 200,
+    "bytes": 3267,
+    "content_type": "text/html; charset=utf-8"
+  },
+  "entry_script": "/assets/index-CxGxAwWL.js",
+  "shell": {
+    "root_element": true,
+    "lang": "ar",
+    "dir": "rtl"
+  },
+  "requests": [
+    {
+      "path": "/",
+      "status": 200,
+      "bytes": 3267,
+      "content_type": "text/html; charset=utf-8"
+    },
+    {
+      "path": "/assets/_authenticated-CRXBH9xx.js",
+      "status": 200,
+      "bytes": 3493,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/_error-BPP-e6_9.js",
+      "status": 200,
+      "bytes": 757,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/401-w8qbL4PX.js",
+      "status": 200,
+      "bytes": 84,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/403-DHTebVRz.js",
+      "status": 200,
+      "bytes": 75,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/404-_rX0AeDJ.js",
+      "status": 200,
+      "bytes": 71,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/500-f1skiloX.js",
+      "status": 200,
+      "bytes": 71,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/503-G5YXn1SE.js",
+      "status": 200,
+      "bytes": 83,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/account-CctobGYb.js",
+      "status": 200,
+      "bytes": 55788,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/alert-dialog-AduhCv37.js",
+      "status": 200,
+      "bytes": 10529,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/appearance-C_j8r5j7.js",
+      "status": 200,
+      "bytes": 4449,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/apps-D2C1Df9x.js",
+      "status": 200,
+      "bytes": 5387,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/auth-layout-BlL72Rhx.js",
+      "status": 200,
+      "bytes": 750,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/badge-C--ebDEp.js",
+      "status": 200,
+      "bytes": 1270,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/brand-icons-DO9uti-3.js",
+      "status": 200,
+      "bytes": 11041,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/button-YI7b8ZVZ.js",
+      "status": 200,
+      "bytes": 29178,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/card-BY3LILwP.js",
+      "status": 200,
+      "bytes": 1149,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/chats-BMOD-TA0.js",
+      "status": 200,
+      "bytes": 15700,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/checkbox-Bvz9oybz.js",
+      "status": 200,
+      "bytes": 984,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/command-DIughtv0.js",
+      "status": 200,
+      "bytes": 2984,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/content-section-Bu5n_opi.js",
+      "status": 200,
+      "bytes": 622,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/dialog-DJZLa0Mv.js",
+      "status": 200,
+      "bytes": 2432,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/display-BYu6T9vw.js",
+      "status": 200,
+      "bytes": 1780,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/en-BeZuR7QR.js",
+      "status": 200,
+      "bytes": 429368,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/exceljs.min-DqQavNEx.js",
+      "status": 200,
+      "bytes": 929905,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/forbidden-DzZsCg8E.js",
+      "status": 200,
+      "bytes": 877,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/forgot-password-BAzCb7Ds.js",
+      "status": 200,
+      "bytes": 2095,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/form-CTCIG_Rg.js",
+      "status": 200,
+      "bytes": 1790,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/format-CexGPs8e.js",
+      "status": 200,
+      "bytes": 19357,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/help-center-8lV5gVA7.js",
+      "status": 200,
+      "bytes": 574,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/html2canvas-P2PH8bad.js",
+      "status": 200,
+      "bytes": 199565,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/index-CMUSDJg1.css",
+      "status": 200,
+      "bytes": 129862,
+      "content_type": "text/css; charset=utf-8"
+    },
+    {
+      "path": "/assets/index-CxGxAwWL.js",
+      "status": 200,
+      "bytes": 71246,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/index.es-zKPRUKfO.js",
+      "status": 200,
+      "bytes": 151502,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/input-CSOKdLAo.js",
+      "status": 200,
+      "bytes": 910,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/jspdf.es.min-CqbhGJEl.js",
+      "status": 200,
+      "bytes": 399391,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/label-BbO2jFny.js",
+      "status": 200,
+      "bytes": 514,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/logo-DJ2a3kMr.js",
+      "status": 200,
+      "bytes": 543,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/main-Kbar3xs7.js",
+      "status": 200,
+      "bytes": 359,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/maintenance-error-Dpa4hU4d.js",
+      "status": 200,
+      "bytes": 732,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/notifications-U5tV6DoB.js",
+      "status": 200,
+      "bytes": 4833,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/otp-CmFZzmbz.js",
+      "status": 200,
+      "bytes": 3748,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/password-input-DeaK933i.js",
+      "status": 200,
+      "bytes": 1125,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/popover-Cwfxw9JE.js",
+      "status": 200,
+      "bytes": 1044,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/preload-helper-Czpn1I53.js",
+      "status": 200,
+      "bytes": 1196,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/purify.es-jg6xvWd7.js",
+      "status": 200,
+      "bytes": 30537,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/radio-group-DiM_DXsf.js",
+      "status": 200,
+      "bytes": 1060,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/request-lifecycle-DTSJJubE.js",
+      "status": 200,
+      "bytes": 11013,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/rfq-BwU6ywM3.js",
+      "status": 200,
+      "bytes": 238811,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/rolldown-runtime-aKtaBQYM.js",
+      "status": 200,
+      "bytes": 1084,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/route-DDtkYw1n.js",
+      "status": 200,
+      "bytes": 8335,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/route-DLFU64kJ.js",
+      "status": 200,
+      "bytes": 2920,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/search-provider-BEpKBVlh.js",
+      "status": 200,
+      "bytes": 16857,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/select-BAOwsDk4.js",
+      "status": 200,
+      "bytes": 3747,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/separator-COcV2DsZ.js",
+      "status": 200,
+      "bytes": 500,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/settings-BH4CCrrR.js",
+      "status": 200,
+      "bytes": 3412,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/show-submitted-data-BYax9UT-.js",
+      "status": 200,
+      "bytes": 333,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/sign-in-2-CHMVY14B.js",
+      "status": 200,
+      "bytes": 2304,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/sign-in-BZG92sJF.js",
+      "status": 200,
+      "bytes": 3666,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/sign-up-BIskmijz.js",
+      "status": 200,
+      "bytes": 3863,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/switch-DZs9FPp5.js",
+      "status": 200,
+      "bytes": 1052,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/table-DGljcuGm.js",
+      "status": 200,
+      "bytes": 1248,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/tasks-BZpDwAWB.js",
+      "status": 200,
+      "bytes": 18374,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/textarea-D4W78ZjL.js",
+      "status": 200,
+      "bytes": 721,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/theme-provider-DNcYeka1.js",
+      "status": 200,
+      "bytes": 1437,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/theme-switch-D_FP98U3.js",
+      "status": 200,
+      "bytes": 26437,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/typeof-B5XbjTb1.js",
+      "status": 200,
+      "bytes": 271,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/unauthorized-error-CyD_CDZy.js",
+      "status": 200,
+      "bytes": 894,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/user-auth-form-cUnVGZWa.js",
+      "status": 200,
+      "bytes": 2490,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/users-CgsvZAOI.js",
+      "status": 200,
+      "bytes": 22482,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/vendor-react-CCpY0vxT.js",
+      "status": 200,
+      "bytes": 296240,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/vendor-router-DGmnEqSw.js",
+      "status": 200,
+      "bytes": 160022,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/vendor-schema-BAXH5cwn.js",
+      "status": 200,
+      "bytes": 296172,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/assets/vendor-ui-MulW0iTz.js",
+      "status": 200,
+      "bytes": 127238,
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "path": "/images/favicon_light.png",
+      "status": 200,
+      "bytes": 247,
+      "content_type": "image/png"
+    },
+    {
+      "path": "/images/favicon_light.svg",
+      "status": 200,
+      "bytes": 1013,
+      "content_type": "image/svg+xml"
+    },
+    {
+      "path": "/images/favicon.png",
+      "status": 200,
+      "bytes": 494,
+      "content_type": "image/png"
+    },
+    {
+      "path": "/images/favicon.svg",
+      "status": 200,
+      "bytes": 520,
+      "content_type": "image/svg+xml"
+    }
+  ],
+  "requested_files": 78,
+  "requested_bytes": 3788274,
+  "kinds": {
+    "script": 1,
+    "stylesheet": 1,
+    "import": 171,
+    "css-url": 0,
+    "link": 12,
+    "svg-ref": 0
+  },
+  "assets": [
+    "/assets/_authenticated-CRXBH9xx.js",
+    "/assets/_error-BPP-e6_9.js",
+    "/assets/401-w8qbL4PX.js",
+    "/assets/403-DHTebVRz.js",
+    "/assets/404-_rX0AeDJ.js",
+    "/assets/500-f1skiloX.js",
+    "/assets/503-G5YXn1SE.js",
+    "/assets/account-CctobGYb.js",
+    "/assets/alert-dialog-AduhCv37.js",
+    "/assets/appearance-C_j8r5j7.js",
+    "/assets/apps-D2C1Df9x.js",
+    "/assets/auth-layout-BlL72Rhx.js",
+    "/assets/badge-C--ebDEp.js",
+    "/assets/brand-icons-DO9uti-3.js",
+    "/assets/button-YI7b8ZVZ.js",
+    "/assets/card-BY3LILwP.js",
+    "/assets/chats-BMOD-TA0.js",
+    "/assets/checkbox-Bvz9oybz.js",
+    "/assets/command-DIughtv0.js",
+    "/assets/content-section-Bu5n_opi.js",
+    "/assets/dialog-DJZLa0Mv.js",
+    "/assets/display-BYu6T9vw.js",
+    "/assets/en-BeZuR7QR.js",
+    "/assets/exceljs.min-DqQavNEx.js",
+    "/assets/forbidden-DzZsCg8E.js",
+    "/assets/forgot-password-BAzCb7Ds.js",
+    "/assets/form-CTCIG_Rg.js",
+    "/assets/format-CexGPs8e.js",
+    "/assets/help-center-8lV5gVA7.js",
+    "/assets/html2canvas-P2PH8bad.js",
+    "/assets/index-CMUSDJg1.css",
+    "/assets/index-CxGxAwWL.js",
+    "/assets/index.es-zKPRUKfO.js",
+    "/assets/input-CSOKdLAo.js",
+    "/assets/jspdf.es.min-CqbhGJEl.js",
+    "/assets/label-BbO2jFny.js",
+    "/assets/logo-DJ2a3kMr.js",
+    "/assets/main-Kbar3xs7.js",
+    "/assets/maintenance-error-Dpa4hU4d.js",
+    "/assets/notifications-U5tV6DoB.js",
+    "/assets/otp-CmFZzmbz.js",
+    "/assets/password-input-DeaK933i.js",
+    "/assets/popover-Cwfxw9JE.js",
+    "/assets/preload-helper-Czpn1I53.js",
+    "/assets/purify.es-jg6xvWd7.js",
+    "/assets/radio-group-DiM_DXsf.js",
+    "/assets/request-lifecycle-DTSJJubE.js",
+    "/assets/rfq-BwU6ywM3.js",
+    "/assets/rolldown-runtime-aKtaBQYM.js",
+    "/assets/route-DDtkYw1n.js",
+    "/assets/route-DLFU64kJ.js",
+    "/assets/search-provider-BEpKBVlh.js",
+    "/assets/select-BAOwsDk4.js",
+    "/assets/separator-COcV2DsZ.js",
+    "/assets/settings-BH4CCrrR.js",
+    "/assets/show-submitted-data-BYax9UT-.js",
+    "/assets/sign-in-2-CHMVY14B.js",
+    "/assets/sign-in-BZG92sJF.js",
+    "/assets/sign-up-BIskmijz.js",
+    "/assets/switch-DZs9FPp5.js",
+    "/assets/table-DGljcuGm.js",
+    "/assets/tasks-BZpDwAWB.js",
+    "/assets/textarea-D4W78ZjL.js",
+    "/assets/theme-provider-DNcYeka1.js",
+    "/assets/theme-switch-D_FP98U3.js",
+    "/assets/typeof-B5XbjTb1.js",
+    "/assets/unauthorized-error-CyD_CDZy.js",
+    "/assets/user-auth-form-cUnVGZWa.js",
+    "/assets/users-CgsvZAOI.js",
+    "/assets/vendor-react-CCpY0vxT.js",
+    "/assets/vendor-router-DGmnEqSw.js",
+    "/assets/vendor-schema-BAXH5cwn.js",
+    "/assets/vendor-ui-MulW0iTz.js"
+  ],
+  "large_bundles": [
+    {
+      "path": "/assets/exceljs.min-DqQavNEx.js",
+      "bytes": 929905
+    },
+    {
+      "path": "/assets/en-BeZuR7QR.js",
+      "bytes": 429368
+    },
+    {
+      "path": "/assets/jspdf.es.min-CqbhGJEl.js",
+      "bytes": 399391
+    },
+    {
+      "path": "/assets/vendor-react-CCpY0vxT.js",
+      "bytes": 296240
+    },
+    {
+      "path": "/assets/vendor-schema-BAXH5cwn.js",
+      "bytes": 296172
+    },
+    {
+      "path": "/assets/rfq-BwU6ywM3.js",
+      "bytes": 238811
+    },
+    {
+      "path": "/assets/html2canvas-P2PH8bad.js",
+      "bytes": 199565
+    },
+    {
+      "path": "/assets/vendor-router-DGmnEqSw.js",
+      "bytes": 160022
+    },
+    {
+      "path": "/assets/index.es-zKPRUKfO.js",
+      "bytes": 151502
+    },
+    {
+      "path": "/assets/index-CMUSDJg1.css",
+      "bytes": 129862
+    },
+    {
+      "path": "/assets/vendor-ui-MulW0iTz.js",
+      "bytes": 127238
+    }
+  ],
+  "browser": {
+    "status": 200,
+    "title": "RFQ Desk — منصة إدارة طلبات عروض الأسعار",
+    "url": "http://127.0.0.1:55351/",
+    "root_children": 4,
+    "body_text_chars": 862,
+    "console_errors": [],
+    "request_failures": []
+  },
+  "ok": true,
+  "problems": []
+}

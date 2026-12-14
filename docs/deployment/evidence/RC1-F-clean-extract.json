@@ -1,0 +1,415 @@
+{
+  "task": "RC.1-F engineer package \u2014 clean-extraction installation evidence",
+  "started_at": "2026-12-14T21:54:34+00:00",
+  "completed_at": "2026-12-14T21:54:53+00:00",
+  "archive": {
+    "path": "E:\\dvp made in egypt\\rc1-u5\\dist\\RFQ-Desk-Engineer-RC1-v19.zip",
+    "bytes": 4493265,
+    "sha256": "a81eac653a066eacc8ecd3115c8f3e14c29b3d9dda1ecb517bbe00450c165120"
+  },
+  "extracted": {
+    "entries": 523,
+    "workdir": null
+  },
+  "manifest": {
+    "release": "RC.1",
+    "version": "v19",
+    "source_commit": "c1be73503e0fd549773a1c19417381f157e7e249",
+    "files": 521,
+    "schema_tables": 27,
+    "bridge_tools": 55
+  },
+  "environment": {
+    "python": "3.14.9",
+    "platform": "win32",
+    "offline": true,
+    "synthetic_data_only": true
+  },
+  "steps": [
+    {
+      "step": "extract",
+      "passed": true,
+      "detail": "523 entries into E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\pkg",
+      "entries": 523
+    },
+    {
+      "step": "layout",
+      "passed": true,
+      "detail": "every documented entry is present"
+    },
+    {
+      "step": "manifest_hashes",
+      "passed": true,
+      "detail": "521 files match the manifest"
+    },
+    {
+      "step": "checksums_file",
+      "passed": true,
+      "detail": "522 lines, manifest.json covered"
+    },
+    {
+      "step": "no_unlisted_files",
+      "passed": true,
+      "detail": "nothing added after signing"
+    },
+    {
+      "step": "forbidden_material",
+      "passed": true,
+      "detail": "no owner env files, databases, archives or keys"
+    },
+    {
+      "step": "secret_scan",
+      "passed": true,
+      "detail": "523 files, 399 low-severity note(s)",
+      "findings": [
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "ffff\u2026ff (192 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "ffff\u2026ff (256 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "ffff\u2026ff (384 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "ffff\u2026ff (512 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "ffff\u2026ff (768 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "ffff\u2026ff (1024 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "ffff\u2026ff (1536 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "ffff\u2026ff (2048 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "2169\u20261a (64 chars)"
+        },
+        {
+          "rule": "long_hex_secret",
+          "severity": "low",
+          "path": "app/frontend/dist/assets/exceljs.min-DqQavNEx.js",
+          "line": 8,
+          "value": "6666\u202658 (64 chars)"
+        }
+      ]
+    },
+    {
+      "step": "verify_package",
+      "passed": true,
+      "detail": "verified: 521 files, 9689216 bytes, RC.1 v19, commit c1be73503e0fd549773a1c19417381f157e7e249"
+    },
+    {
+      "step": "install_sh",
+      "passed": true,
+      "detail": "exit 0 in 1.02s (offline, deps already present, no venv)",
+      "stdout": "package root : E:/HermesWorkspace/Temp/rfq-extract-baboorz0/pkg\npython       : C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe (3.14.9)\ndependencies : not installed (--skip-deps); verifying imports\ndependencies : present\nenvironment  : wrote E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\bridge.env (mode 600) from the template\ndata dir     : E:/HermesWorkspace/Temp/rfq-extract-baboorz0/installed\nverifying install\nRFQ Desk engineer package \u2014 health check (ok)\n  root   E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\pkg\n  python 3.14.9\n  [ ok ] python_version       3.14.9\n  [ ok ] layout               24 expected files present\n  [ ok ] dependencies         9 pinned packages match\n  [ ok ] env_template         7 variables, placeholders only\n  [warn] env_file             env/bridge.env not created yet; scripts/install.sh writes it\n  [ ok ] data_dir             E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\installed writable; store not created yet (the bridge does that)\n  [ ok ] frontend_build       built UI present (78 asset files)\n  [ ok ] frontend_toolchain   node and pnpm found\n\nNext steps\n  1. build the UI (needs node 20+ and pnpm):  bash scripts/build-frontend.sh\n  2. start the bridge:                        bash scripts/start-bridge.sh\n  3. run the contract smoke test:             C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe scripts/smoke-test.py\n  4. open the single-use owner link written to:\n       E:/HermesWorkspace/Temp/rfq-extract-baboorz0/installed/owner-access.html\n     (valid 15 minutes, consumed on first use, never share the code)\n  5. read docs/OPERATIONS.md before exposing anything beyond loopback\n",
+      "stderr": ""
+    },
+    {
+      "step": "start_bridge_check",
+      "passed": true,
+      "detail": "exit 0",
+      "stdout": "bridge       : 127.0.0.1:8798\nui origin    : http://127.0.0.1:8788\ndata dir     : E:/HermesWorkspace/Temp/rfq-extract-baboorz0/installed\npython       : C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe\nRFQ Desk engineer package \u2014 health check (ok)\n  root   E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\pkg\n  python 3.14.9\n  [ ok ] python_version       3.14.9\n  [ ok ] layout               24 expected files present\n  [ ok ] dependencies         9 pinned packages match\n  [ ok ] env_template         7 variables, placeholders only\n  [warn] env_file             env/bridge.env not created yet; scripts/install.sh writes it\n  [ ok ] data_dir             E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\installed writable; store not created yet (the bridge does that)\n  [ ok ] frontend_build       built UI present (78 asset files)\n  [ ok ] frontend_toolchain   node and pnpm found\n"
+    },
+    {
+      "step": "health_check",
+      "passed": true,
+      "detail": "status ok, 1 warning(s)",
+      "checks": [
+        {
+          "check": "python_version",
+          "status": "ok",
+          "detail": "3.14.9"
+        },
+        {
+          "check": "layout",
+          "status": "ok",
+          "detail": "24 expected files present"
+        },
+        {
+          "check": "dependencies",
+          "status": "ok",
+          "detail": "9 pinned packages match",
+          "installed": {
+            "mcp": "2.3.0",
+            "starlette": "1.9.0",
+            "uvicorn": "0.54.0",
+            "openpyxl": "3.1.5",
+            "reportlab": "5.1.3",
+            "arabic-reshaper": "3.1.0",
+            "python-bidi": "0.6.12",
+            "httpx2": "2.15.1",
+            "pypdf": "7.3.1"
+          }
+        },
+        {
+          "check": "env_template",
+          "status": "ok",
+          "detail": "7 variables, placeholders only"
+        },
+        {
+          "check": "env_file",
+          "status": "warn",
+          "detail": "env/bridge.env not created yet; scripts/install.sh writes it"
+        },
+        {
+          "check": "data_dir",
+          "status": "ok",
+          "detail": "E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\data writable; store not created yet (the bridge does that)",
+          "path": "E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\data",
+          "tables": 0
+        },
+        {
+          "check": "frontend_build",
+          "status": "ok",
+          "detail": "built UI present (78 asset files)"
+        },
+        {
+          "check": "frontend_toolchain",
+          "status": "ok",
+          "detail": "node and pnpm found"
+        }
+      ]
+    },
+    {
+      "step": "schema_init",
+      "passed": true,
+      "detail": "27 tables, integrity ok",
+      "table_names": [
+        "accounts",
+        "approvals",
+        "attachments",
+        "audit",
+        "central_drafts",
+        "central_events",
+        "central_versions",
+        "clients",
+        "connector_ops",
+        "controls",
+        "dispatches",
+        "emails",
+        "idempotency",
+        "login_attempts",
+        "oauth_clients",
+        "oauth_codes",
+        "oauth_tokens",
+        "oauth_tx",
+        "platforms",
+        "proposals",
+        "quotations",
+        "sessions",
+        "settings",
+        "supplier_contacts",
+        "suppliers",
+        "transfer_tickets",
+        "transfer_usage"
+      ]
+    },
+    {
+      "step": "schema_snapshot_matches",
+      "passed": true,
+      "detail": "27 CREATE TABLE statements in schema.sql, 27 applied"
+    },
+    {
+      "step": "schema_check",
+      "passed": true,
+      "detail": "exit 0"
+    },
+    {
+      "step": "smoke_test",
+      "passed": true,
+      "detail": "11 steps, passed=True",
+      "steps": [
+        {
+          "step": "bridge_started",
+          "passed": true,
+          "detail": "listening on 127.0.0.1:55473",
+          "command": [
+            "-m",
+            "ai_bridge",
+            "--port",
+            "55473",
+            "--data-dir",
+            "E:\\HermesWorkspace\\Temp\\rfq-smoke-uw5zspo6",
+            "--ui-origin",
+            "http://127.0.0.1:8788"
+          ]
+        },
+        {
+          "step": "status_endpoint",
+          "passed": true,
+          "detail": "HTTP 200"
+        },
+        {
+          "step": "status_contract",
+          "passed": true,
+          "detail": "frozen v19 status shape"
+        },
+        {
+          "step": "status_endpoint_url",
+          "passed": true,
+          "detail": "http://127.0.0.1:55473/mcp"
+        },
+        {
+          "step": "host_guard",
+          "passed": true,
+          "detail": "forged Host answered 403",
+          "body": "{\"error\":\"Invalid Host\"}"
+        },
+        {
+          "step": "unknown_route_closed",
+          "passed": true,
+          "detail": "unknown route answered 404"
+        },
+        {
+          "step": "owner_bootstrap_file",
+          "passed": true,
+          "detail": "E:\\HermesWorkspace\\Temp\\rfq-smoke-uw5zspo6\\owner-access.html"
+        },
+        {
+          "step": "store_created",
+          "passed": true,
+          "detail": "27 tables in rfq.sqlite3"
+        },
+        {
+          "step": "intake_disabled_by_default",
+          "passed": true,
+          "detail": "settings.enabled=false"
+        },
+        {
+          "step": "clean_exit",
+          "passed": true,
+          "detail": "exit code 1"
+        },
+        {
+          "step": "bootstrap_not_logged",
+          "passed": true,
+          "detail": "startup output contains no bootstrap code"
+        }
+      ]
+    },
+    {
+      "step": "backup",
+      "passed": true,
+      "detail": "2 files, 5056 bytes, 27 tables"
+    },
+    {
+      "step": "restore",
+      "passed": true,
+      "detail": "1 verified members, 27 tables"
+    },
+    {
+      "step": "restore_content",
+      "passed": true,
+      "detail": "settings rows match after restore"
+    },
+    {
+      "step": "connector_contract",
+      "passed": true,
+      "detail": "mock on 127.0.0.1:55517; OK",
+      "stdout": "",
+      "stderr": "test_01_authentication_fails_closed (__main__.ContractTests.test_01_authentication_fails_closed) ... ok\ntest_02_sectors_and_capabilities (__main__.ContractTests.test_02_sectors_and_capabilities) ... ok\ntest_03_create_read_update (__main__.ContractTests.test_03_create_read_update) ... ok\ntest_04_publish_requires_approval_then_gives_a_public_url (__main__.ContractTests.test_04_publish_requires_approval_then_gives_a_public_url) ... ok\ntest_05_soft_delete_and_restore (__main__.ContractTests.test_05_soft_delete_and_restore) ... ok\ntest_06_attachments_are_validated_and_hashed (__main__.ContractTests.test_06_attachments_are_validated_and_hashed) ... ok\ntest_07_sync_reports_real_publications_only (__main__.ContractTests.test_07_sync_reports_real_publications_only) ... ok\ntest_08_export_is_not_empty_contract_text (__main__.ContractTests.test_08_export_is_not_empty_contract_text) ... ok\n\n----------------------------------------------------------------------\nRan 8 tests in 0.101s\n\nOK\n"
+    },
+    {
+      "step": "frontend_dist",
+      "passed": true,
+      "detail": "106 files, 5746556 bytes, 84 chunks, entry assets/index-CxGxAwWL.js, all 14 index references present",
+      "entry": "assets/index-CxGxAwWL.js",
+      "references": [
+        "/assets/index-CxGxAwWL.js",
+        "/images/favicon.svg",
+        "/images/favicon_light.svg",
+        "/images/favicon.png",
+        "/images/favicon_light.png",
+        "/assets/rolldown-runtime-aKtaBQYM.js",
+        "/assets/vendor-react-CCpY0vxT.js",
+        "/assets/vendor-router-DGmnEqSw.js",
+        "/assets/vendor-ui-MulW0iTz.js",
+        "/assets/theme-provider-DNcYeka1.js",
+        "/assets/preload-helper-Czpn1I53.js",
+        "/assets/button-YI7b8ZVZ.js",
+        "/assets/vendor-schema-BAXH5cwn.js",
+        "/assets/index-CMUSDJg1.css"
+      ]
+    },
+    {
+      "step": "serve_ui_refuses_empty_dist",
+      "passed": true,
+      "detail": "exit 2; error: no built UI at E:\\HermesWorkspace\\Temp\\rfq-extract-baboorz0\\empty-dist"
+    },
+    {
+      "step": "serve_ui_serves_dist",
+      "passed": true,
+      "detail": "index.html 200, entry script 200, stylesheet 200 from the extracted package (3 requests)",
+      "served": [
+        [
+          "/",
+          200,
+          "text/html"
+        ],
+        [
+          "/assets/index-CxGxAwWL.js",
+          200,
+          "text/javascript",
+          71246
+        ],
+        [
+          "/assets/index-CMUSDJg1.css",
+          200,
+          "text/css",
+          129862
+        ]
+      ]
+    },
+    {
+      "step": "frontend_build_fails_loudly",
+      "passed": true,
+      "detail": "exit 3 without node_modules; no half-built tree",
+      "stdout": "installing frontend dependencies (pnpm-lock.yaml is authoritative)\n\nThe offline pnpm store does not hold this lockfile's packages.\nEither run this step once on a connected host and copy node_modules/,\nor prime the store with: pnpm fetch (then retry with --offline).\n",
+      "stderr": "'\"C:\\Users\\lenovo\\AppData\\Local\\pnpm\\.tools\\pnpm\\12.23.0\\bin\\\\..\\node_modules\\pnpm\\pnpm\"' is not recognized as an internal or external command,\noperable program or batch file.\n"
+    }
+  ],
+  "passed": true,
+  "failures": []
+}

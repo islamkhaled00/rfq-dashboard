@@ -1,0 +1,33 @@
+# systemd unit — RFQ Desk static UI (engineer-hosted half)
+#
+#   sudo install -m 0644 deploy/systemd/rfq-ui.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now rfq-ui
+#
+# This is the development / single-host fallback: it serves app/frontend/dist on loopback.
+# In production nginx serves dist/ and proxies /api/ai/ to the bridge, and this unit is not
+# needed (see deploy/nginx/rfq-desk.conf and docs/PRODUCTION_PROXY.md).
+
+[Unit]
+Description=RFQ Desk static UI (loopback, dist served on 127.0.0.1:8788)
+Documentation=file:/srv/rfq-desk/docs/OPERATIONS.md
+After=network-online.target
+
+[Service]
+Type=simple
+User=rfq
+Group=rfq
+WorkingDirectory=/srv/rfq-desk
+ExecStart=/srv/rfq-desk/.venv/bin/python scripts/serve-ui.py --port 8788 \
+          --dist /srv/rfq-desk/app/frontend/dist
+Restart=on-failure
+RestartSec=5s
+UMask=0022
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+# dist/ is read-only for this unit; the build runs as the deploy user, not as the service.
+
+[Install]
+WantedBy=multi-user.target
