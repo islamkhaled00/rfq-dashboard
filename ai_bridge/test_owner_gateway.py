@@ -139,6 +139,15 @@ class WorkerIntegrationTests(unittest.TestCase):
         if schema.returncode != 0:
             cls.tearDownClass()
             raise RuntimeError('schema could not be applied: ' + schema.stderr[-400:])
+        # schema.sql is the pre-RC.1 baseline; the versioned migrations add the RC.1 columns and
+        # are part of every installation, exactly as the runbook documents.
+        migrated = subprocess.run(['node', str(WRANGLER), 'd1', 'migrations', 'apply',
+                                   cls.db_name, '--local'],
+                                  cwd=GATEWAY_DIR, env=env, capture_output=True, text=True)
+        if migrated.returncode != 0:
+            cls.tearDownClass()
+            raise RuntimeError('migrations could not be applied: '
+                               + (migrated.stdout + migrated.stderr)[-400:])
         cls.worker = subprocess.Popen(
             ['node', str(WRANGLER), 'dev', '--port', str(cls.worker_port), '--ip', '127.0.0.1']
             + cls.worker_vars,

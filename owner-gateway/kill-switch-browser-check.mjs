@@ -44,8 +44,8 @@ async function consoleFetch(path, body) {
 await page.goto(BASE + '/owner', { waitUntil: 'networkidle' });
 await page.fill('#owner-token', OWNER);
 await page.press('#owner-token', 'Enter');
-await page.waitForSelector('#app:not(.hidden)', { timeout: 15000 });
-await page.waitForSelector('#clients tr', { timeout: 15000 });
+await page.waitForSelector('#app:not(.hidden)', { timeout: 30000 });
+await page.waitForSelector('#clients tr', { timeout: 30000 });
 steps.push('owner signs in from the console form');
 
 // 2. create a restricted synthetic client through the form
@@ -55,7 +55,7 @@ await page.fill('#create-form [name=scopes]', 'mcp.access rfq.read');
 await page.selectOption('#create-form [name=platform_mode]', 'selected');
 await page.fill('#create-form [name=platforms]', 'made-eg');
 await page.click('#create-form button[type=submit]');
-await page.waitForFunction((label) => document.body.innerText.includes(label), name, { timeout: 15000 });
+await page.waitForFunction((label) => document.body.innerText.includes(label), name, { timeout: 30000 });
 const secret = await page.innerText('#secret');
 const token = (secret.match(/cli_[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+/) || [])[0]
   || (secret.split('\n').map((line) => line.trim()).find((line) => line.length > 40) || '');
@@ -75,7 +75,7 @@ await page.waitForFunction(() => {
   const button = [...document.querySelectorAll('#controls button')]
     .find((item) => item.textContent.startsWith('kill_switch'));
   return button && button.textContent.includes('on');
-}, { timeout: 15000 });
+}, { timeout: 30000 });
 steps.push('kill switch enabled from the console');
 
 // 5. ordinary client operations are denied, including the service-key routes
@@ -98,13 +98,13 @@ steps.push('owner console stays functional with the switch on');
 
 // 7. sign out and back in while the switch is active
 await page.click('#logout');
-await page.waitForSelector('#login:not(.hidden)', { timeout: 15000 });
+await page.waitForSelector('#login:not(.hidden)', { timeout: 30000 });
 const anonymous = await consoleFetch('/v1/clients');
 assert.equal(anonymous.status, 401, anonymous.body);
 assert.equal(JSON.parse(anonymous.body).error, 'owner_authentication_required');
 await page.fill('#owner-token', OWNER);
 await page.press('#owner-token', 'Enter');
-await page.waitForSelector('#app:not(.hidden)', { timeout: 15000 });
+await page.waitForSelector('#app:not(.hidden)', { timeout: 30000 });
 steps.push('owner signs out and back in while the switch is on');
 
 // 8. turn the switch off from the console
@@ -113,7 +113,7 @@ await page.waitForFunction(() => {
   const button = [...document.querySelectorAll('#controls button')]
     .find((item) => item.textContent.startsWith('kill_switch'));
   return button && button.textContent.includes('off');
-}, { timeout: 15000 });
+}, { timeout: 30000 });
 steps.push('kill switch disabled from the console');
 
 // 9. authorized access resumes

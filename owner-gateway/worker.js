@@ -60,13 +60,21 @@ export async function verifyToken(signingKey, token, now = Math.floor(Date.now()
  */
 export const CREDENTIAL_FAMILIES = new Set(['api', 'oauth'])
 
-export function credentialProblem(row, claims) {
+export async function credentialProblem(env, row, claims) {
   const fam = String((claims && claims.fam) || '')
-  if (!CREDENTIAL_FAMILIES.has(fam)) return 'unknown_credential_family'
-  if (fam !== 'api') return null
-  const stored = String((row && row.token_jti) || '')
-  if (!stored) return 'superseded_token'
-  return stored === claims.jti ? null : 'superseded_token'
+  if (!fam) return 'unknown_credential_family'
+  if (fam === 'api') {
+    const stored = String((row && row.token_jti) || '')
+    if (!stored) return 'superseded_token'
+    return stored === claims.jti ? null : 'superseded_token'
+  }
+  // Any other family must be a live OAuth grant issued to this very client. A token that merely
+  // *claims* a non-API family therefore proves nothing and is refused.
+  const grant = await env.DB.prepare(
+    'SELECT id, expires_at FROM oauth_grants WHERE id=? AND client_id=?').bind(fam, row.id).first()
+  if (!grant) return 'unknown_credential_family'
+  if (Number(grant.expires_at) < Date.now()) return 'grant_expired'
+  return null
 }
 
 async function tokenDead(env, claims, now) {
@@ -244,18 +252,21 @@ async function authorize(env, body) {
   if (!claims) return json({ ok: false, error: 'invalid_token' }, 401)
   const dead = await tokenDead(env, claims, now)
   if (dead) {
+    // Same condition, same status as /v1/verify: a revoked credential is an authentication
+    // failure, not a permission decision, and both endpoints must agree.
     await audit(env, claims.clientId, operation, scope, false, dead)
-    return json({ ok: false, error: dead }, 403)
+    return json({ ok: false, error: dead }, 401)
   }
   const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0 AND enabled=1').bind(claims.clientId).first()
   if (!row) {
+    // Same condition, same status as /v1/verify: a dead credential is an authentication failure.
     await audit(env, claims.clientId, operation, scope, false, 'revoked_or_disabled')
-    return json({ ok: false, error: 'revoked_or_disabled' }, 403)
+    return json({ ok: false, error: 'revoked_or_disabled' }, 401)
   }
   // Rotation issues a new jti and stores it on the row; any earlier API token is superseded even
   // though its signature is still valid. OAuth access tokens carry their own family and are
   // validated against oauth_tokens instead.
-  const credential = credentialProblem(row, claims)
+  const credential = await credentialProblem(env, row, claims)
   if (credential) {
     await audit(env, row.id, operation, scope, false, credential)
     return json({ ok: false, error: credential }, 401)
@@ -741,9 +752,16 @@ export default {
         const { token, scope } = await bodyOf(request)
         const claims = await verifyToken(env.SIGNING_KEY, token)
         if (!claims) return json({ ok: false, error: 'invalid_token' }, 401)
+        // Token- and family-level revocation is checked here exactly as in /v1/authorize: a live
+        // grant must never paper over a revoked token or a revoked OAuth family.
+        const dead = await tokenDead(env, claims, Math.floor(Date.now() / 1000))
+        if (dead) {
+          await audit(env, claims.clientId, 'verify', scope || '', false, dead)
+          return json({ ok: false, error: dead }, 401)
+        }
         const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0 AND enabled=1').bind(claims.clientId).first()
         if (!row) return json({ ok: false, error: 'revoked_or_disabled' }, 401)
-        const credential = credentialProblem(row, claims)
+        const credential = await credentialProblem(env, row, claims)
         if (credential) {
           await audit(env, claims.clientId, 'verify', scope || '', false, credential)
           return json({ ok: false, error: credential }, 401)

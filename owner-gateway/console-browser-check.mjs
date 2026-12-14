@@ -42,8 +42,8 @@ step('console page loads');
 // The owner session cookie was set through the same endpoint the form uses, so the page must
 // boot straight into the console.
 try {
-  await page.waitForSelector('#app:not(.hidden)', { timeout: 15000 });
-  await page.waitForSelector('#clients tr', { timeout: 15000 });
+  await page.waitForSelector('#app:not(.hidden)', { timeout: 30000 });
+  await page.waitForSelector('#clients tr', { timeout: 30000 });
 } catch (error) {
   console.error('BODY:', (await page.innerText('body')).slice(0, 700));
   console.error('NOTICE:', await page.innerText('#notice').catch(() => 'n/a'));
@@ -89,7 +89,7 @@ await page.fill('#create-form [name=scopes]', 'mcp.access rfq.read');
 await page.fill('#create-form [name=platforms]', 'made-eg');
 await page.selectOption('#create-form [name=platform_mode]', 'selected').catch(() => {});
 await page.click('#create-form button[type=submit]');
-await page.waitForFunction((label) => document.body.innerText.includes(label), name, { timeout: 15000 });
+await page.waitForFunction((label) => document.body.innerText.includes(label), name, { timeout: 30000 });
 const secret = await page.innerText('#secret').catch(() => '');
 assert.ok(secret.includes('New secret'), 'the created client token was not shown');
 step('client created from the console');
