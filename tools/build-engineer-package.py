@@ -520,16 +520,21 @@ def git(*args):
 
 
 def source_metadata():
-    commit = git('rev-parse', 'HEAD') or 'unknown'
+    """Provenance that only depends on committed content.
+
+    Worktree dirtiness is deliberately *not* recorded: it changes every time a file is
+    touched, which would make two builds of the same tree differ. Content is already
+    identified by the per-file hashes in manifest.json, so a recipient can rebuild from the
+    commit and compare SHA256SUMS-engineer.txt; the builder warns on stderr when the tree
+    being packaged differs from HEAD.
+    """
     return {
         'repository': 'rfq-desk',
         'worktree': ROOT.name,
         'branch': git('rev-parse', '--abbrev-ref', 'HEAD') or 'unknown',
-        'commit': commit,
+        'commit': git('rev-parse', 'HEAD') or 'unknown',
         'commit_subject': git('log', '-1', '--format=%s'),
         'commit_date': git('log', '-1', '--format=%cI'),
-        'dirty': bool(git('status', '--porcelain')),
-        'dirty_files': len([line for line in git('status', '--porcelain').splitlines() if line.strip()]),
     }
 
 
@@ -597,7 +602,7 @@ def build(out_dir, quiet=False, version=VERSION, deterministic=False):
         'release': RELEASE,
         'version': version,
         'built_at': built_at,
-        'source': {key: source[key] for key in ('branch', 'commit', 'commit_date', 'dirty')},
+        'source': {key: source[key] for key in ('branch', 'commit', 'commit_date')},
         'manifest': 'manifest.json',
         'checksums': 'SHA256SUMS-engineer.txt',
     }
@@ -654,6 +659,11 @@ def build(out_dir, quiet=False, version=VERSION, deterministic=False):
     absent = [name for name in required if name not in payload]
     if absent:
         raise SystemExit(f'package is incomplete, missing: {absent}')
+
+    if git('status', '--porcelain'):
+        print('warning: the worktree has uncommitted changes; the archive is stamped with '
+              'HEAD, so its per-file hashes are the provenance, not the commit alone',
+              file=sys.stderr)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f'{PACKAGE_NAME}-{version}.zip'
