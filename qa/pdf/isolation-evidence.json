@@ -1,0 +1,370 @@
+{
+  "suite": "RC.1-E single-RFQ PDF isolation",
+  "generated_at": "2026-12-14T20:43:47Z",
+  "fixtures": [
+    {
+      "id": "ISO-EG-1",
+      "platform": "made-eg",
+      "reference": "REF-ISO-EG-1",
+      "deadline": "2027-01-31",
+      "attachments": [
+        "iso-eg-1-spec.pdf"
+      ],
+      "suppliers": 3,
+      "quotations": 3,
+      "emails": 1,
+      "amounts": [
+        "1111.11",
+        "2222.22",
+        "3333.33"
+      ]
+    },
+    {
+      "id": "ISO-EG-2",
+      "platform": "made-eg",
+      "reference": "REF-ISO-EG-2",
+      "deadline": "2027-03-31",
+      "attachments": [
+        "iso-eg-2-brief.pdf",
+        "iso-eg-2-terms.pdf"
+      ],
+      "suppliers": 1,
+      "quotations": 1,
+      "emails": 2,
+      "amounts": [
+        "4444.44"
+      ]
+    },
+    {
+      "id": "ISO-SA-3",
+      "platform": "tenders-sa",
+      "reference": "REF-ISO-SA-3",
+      "deadline": "2027-05-31",
+      "attachments": [],
+      "suppliers": 2,
+      "quotations": 0,
+      "emails": 3,
+      "amounts": []
+    }
+  ],
+  "artifacts": [
+    {
+      "file": "iso-eg-1-en.pdf",
+      "rfq_id": "ISO-EG-1",
+      "language": "en",
+      "requests": 1,
+      "bytes": 17411,
+      "sha256": "b7b852359fb91516da182767a64e07b798f0cf4f6c9fa5a1ae0688c3fa5af266",
+      "pages": 1,
+      "present": [
+        "REF-ISO-EG-1",
+        "ISO-EG-1",
+        "Bulk cement for the Delta line",
+        "Delta Cement Works",
+        "Cement",
+        "Alexandria",
+        "2027-01-31",
+        "made-eg",
+        "draft: 1",
+        "Suppliers 3",
+        "Quotations 3",
+        "Priced quotations 3",
+        "1111.11",
+        "3333.33",
+        "Lowest quotation 1111.11",
+        "Highest quotation 3333.33"
+      ],
+      "absent": [
+        "REF-ISO-EG-2",
+        "ISO-EG-2",
+        "Carton packaging for the Cairo plant",
+        "Nile Packaging",
+        "Packaging",
+        "Cairo",
+        "2027-03-31",
+        "draft: 2",
+        "Suppliers 1",
+        "Quotations 1",
+        "Priced quotations 1",
+        "iso-eg-2-brief.pdf",
+        "iso-eg-2-terms.pdf",
+        "4444.44",
+        "REF-ISO-SA-3",
+        "ISO-SA-3",
+        "Steel rebar for the Riyadh tower",
+        "Riyadh Steel",
+        "Steel",
+        "Riyadh",
+        "2027-05-31",
+        "draft: 3",
+        "Suppliers 2",
+        "Quotations 0",
+        "Priced quotations 0",
+        "tenders-sa"
+      ],
+      "references": [
+        "REF-ISO-EG-1"
+      ],
+      "amounts": [
+        "1111.11",
+        "3333.33"
+      ],
+      "fonts": [
+        "/AAAAAA+Amiri-Regular",
+        "/Helvetica"
+      ]
+    },
+    {
+      "file": "iso-eg-2-en.pdf",
+      "rfq_id": "ISO-EG-2",
+      "language": "en",
+      "requests": 1,
+      "bytes": 17397,
+      "sha256": "5a7fc9b39155bc37f447f4039c420162371abd34c907685be761a921056bf1b4",
+      "pages": 1,
+      "present": [
+        "REF-ISO-EG-2",
+        "ISO-EG-2",
+        "Carton packaging for the Cairo plant",
+        "Nile Packaging",
+        "Packaging",
+        "Cairo",
+        "2027-03-31",
+        "made-eg",
+        "draft: 2",
+        "Suppliers 1",
+        "Quotations 1",
+        "Priced quotations 1",
+        "4444.44",
+        "4444.44",
+        "Lowest quotation 4444.44",
+        "Highest quotation 4444.44"
+      ],
+      "absent": [
+        "REF-ISO-EG-1",
+        "ISO-EG-1",
+        "Bulk cement for the Delta line",
+        "Delta Cement Works",
+        "Cement",
+        "Alexandria",
+        "2027-01-31",
+        "draft: 1",
+        "Suppliers 3",
+        "Quotations 3",
+        "Priced quotations 3",
+        "iso-eg-1-spec.pdf",
+        "1111.11",
+        "2222.22",
+        "3333.33",
+        "REF-ISO-SA-3",
+        "ISO-SA-3",
+        "Steel rebar for the Riyadh tower",
+        "Riyadh Steel",
+        "Steel",
+        "Riyadh",
+        "2027-05-31",
+        "draft: 3",
+        "Suppliers 2",
+        "Quotations 0",
+        "Priced quotations 0",
+        "tenders-sa"
+      ],
+      "references": [
+        "REF-ISO-EG-2"
+      ],
+      "amounts": [
+        "4444.44"
+      ],
+      "fonts": [
+        "/AAAAAA+Amiri-Regular",
+        "/Helvetica"
+      ]
+    },
+    {
+      "file": "iso-sa-3-en.pdf",
+      "rfq_id": "ISO-SA-3",
+      "language": "en",
+      "requests": 1,
+      "bytes": 17392,
+      "sha256": "d4f37d9c2e67049ca12566175f765cc94888ff484e7c428c2a56b8b69a816c48",
+      "pages": 1,
+      "present": [
+        "REF-ISO-SA-3",
+        "ISO-SA-3",
+        "Steel rebar for the Riyadh tower",
+        "Riyadh Steel",
+        "Steel",
+        "Riyadh",
+        "2027-05-31",
+        "tenders-sa",
+        "draft: 3",
+        "Suppliers 2",
+        "Quotations 0",
+        "Priced quotations 0"
+      ],
+      "absent": [
+        "REF-ISO-EG-1",
+        "ISO-EG-1",
+        "Bulk cement for the Delta line",
+        "Delta Cement Works",
+        "Cement",
+        "Alexandria",
+        "2027-01-31",
+        "draft: 1",
+        "Suppliers 3",
+        "Quotations 3",
+        "Priced quotations 3",
+        "iso-eg-1-spec.pdf",
+        "1111.11",
+        "2222.22",
+        "3333.33",
+        "made-eg",
+        "REF-ISO-EG-2",
+        "ISO-EG-2",
+        "Carton packaging for the Cairo plant",
+        "Nile Packaging",
+        "Packaging",
+        "Cairo",
+        "2027-03-31",
+        "draft: 2",
+        "Suppliers 1",
+        "Quotations 1",
+        "Priced quotations 1",
+        "iso-eg-2-brief.pdf",
+        "iso-eg-2-terms.pdf",
+        "4444.44",
+        "made-eg"
+      ],
+      "references": [
+        "REF-ISO-SA-3"
+      ],
+      "amounts": [],
+      "fonts": [
+        "/AAAAAA+Amiri-Regular",
+        "/Helvetica"
+      ]
+    },
+    {
+      "file": "iso-eg-2-ar.pdf",
+      "rfq_id": "ISO-EG-2",
+      "language": "ar",
+      "requests": 1,
+      "bytes": 26120,
+      "sha256": "5f2994e4432b79a86315762dd5e66e14497d4ebc75325e44580d37671d48a994",
+      "pages": 1,
+      "present": [
+        "REF-ISO-EG-2",
+        "ISO-EG-2",
+        "2027-03-31",
+        "made-eg",
+        "4444.44"
+      ],
+      "absent": [
+        "REF-ISO-EG-1",
+        "ISO-EG-1",
+        "2027-01-31",
+        "iso-eg-1-spec.pdf",
+        "1111.11",
+        "2222.22",
+        "3333.33",
+        "REF-ISO-SA-3",
+        "ISO-SA-3",
+        "2027-05-31",
+        "tenders-sa"
+      ],
+      "references": [
+        "REF-ISO-EG-2"
+      ],
+      "amounts": [
+        "4444.44"
+      ],
+      "fonts": [
+        "/AAAAAA+Amiri-Regular",
+        "/Helvetica"
+      ]
+    },
+    {
+      "file": "all-rfqs-en.pdf",
+      "rfq_id": null,
+      "language": "en",
+      "requests": 3,
+      "bytes": 17041,
+      "sha256": "75de05f89de5ac475dfe93a36f06aa8af82233a5988328cfea38761c74dccd86",
+      "pages": 1,
+      "present": [
+        "REF-ISO-EG-1",
+        "REF-ISO-EG-2",
+        "REF-ISO-SA-3"
+      ],
+      "absent": [],
+      "references": [
+        "REF-ISO-EG-1",
+        "REF-ISO-EG-2",
+        "REF-ISO-SA-3"
+      ],
+      "amounts": [],
+      "fonts": [
+        "/AAAAAA+Amiri-Regular",
+        "/Helvetica"
+      ]
+    },
+    {
+      "file": "made-eg-tenant-en.pdf",
+      "rfq_id": null,
+      "language": "en",
+      "requests": 2,
+      "bytes": 16934,
+      "sha256": "0a82eadf092b7b5bd3cb5c4be723fe8b394b160f179bf43ad2b77b75c87b69e2",
+      "pages": 1,
+      "present": [
+        "REF-ISO-EG-1",
+        "REF-ISO-EG-2"
+      ],
+      "absent": [
+        "REF-ISO-SA-3",
+        "Steel rebar for the Riyadh tower",
+        "tenders-sa"
+      ],
+      "references": [
+        "REF-ISO-EG-1",
+        "REF-ISO-EG-2"
+      ],
+      "amounts": [],
+      "fonts": [
+        "/AAAAAA+Amiri-Regular",
+        "/Helvetica"
+      ]
+    }
+  ],
+  "excel": {
+    "columns": [
+      "Name",
+      "Link",
+      "RFQ-number",
+      "RFQ last date",
+      "Country",
+      "Sector",
+      "Description",
+      "Received Date",
+      "Email Status",
+      "Suppliers Count",
+      "Quotations Count",
+      "Attachments"
+    ],
+    "sheet_titles": {
+      "ar": "تقرير الطلبات",
+      "en": "RFQ master"
+    },
+    "rows": 3,
+    "right_to_left": {
+      "ar": true,
+      "en": false
+    },
+    "freeze_panes": "A2",
+    "attachments_by_rfq": {
+      "REF-ISO-EG-1": "iso-eg-1-spec.pdf",
+      "REF-ISO-EG-2": "iso-eg-2-brief.pdf | iso-eg-2-terms.pdf",
+      "REF-ISO-SA-3": "Not provided"
+    }
+  }
+}

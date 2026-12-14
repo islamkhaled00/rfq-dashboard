@@ -1,0 +1,117 @@
+# RC.1 acceptance - the local, secret-free half of the gate.
+#
+# What runs here:
+#   * the bridge's own unittest suite, including the RC.1-E single-RFQ PDF isolation test
+#     (three synthetic RFQs, two tenants, the generated PDF reopened and read) and the
+#     twelve-column Excel master contract;
+#   * a re-check of the committed PDF evidence under qa/pdf/ that does not need the bridge;
+#   * the dependency-free frontend checks (node --check), plus vitest when the workspace
+#     happens to be installed.
+#
+# What deliberately does NOT run here: any deploy, any Cloudflare/wrangler call, any
+# production credential or repository variable. Nothing in this file reads a secret, no
+# service is started, and every test builds its own store under $RUNNER_TEMP. The
+# workerd/D1 runtime suites belong to the orchestrator that owns that environment.
+name: RC1 acceptance
+
+on:
+  push:
+    branches: ['rc1/**', 'main']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rc1-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  PYTHONUNBUFFERED: '1'
+  TMPDIR: ${{ runner.temp }}
+  TEMP: ${{ runner.temp }}
+  TMP: ${{ runner.temp }}
+
+jobs:
+  bridge-acceptance:
+    name: bridge unit tests (no network, no secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install the bridge dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Show the interpreter and the pinned writers
+        run: |
+          python -V
+          python - <<'PY'
+          import openpyxl, reportlab, pypdf
+          print('openpyxl', openpyxl.__version__, '| reportlab', reportlab.Version, '| pypdf', pypdf.__version__)
+          PY
+
+      # The whole bridge suite. The RC.1-E isolation test seeds three RFQs in two tenants,
+      # exports one of them and reads the PDF back; nothing here touches a network service.
+      - name: Bridge unittest suite
+        run: python -m unittest discover -s ai_bridge -p 'test_*.py' -t . -v
+
+      # Evidence is only evidence if it still parses to the same claim: reopen every committed
+      # artifact, re-extract its text, and re-assert what it may and may not contain.
+      - name: Re-verify the committed PDF evidence
+        run: python tools/pdf/verify_isolation.py --evidence qa/pdf/isolation-evidence.json
+
+  frontend-checks:
+    name: frontend checks (dependency-free)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # `node --check` needs no install: it parses each standalone tool script as written.
+      - name: Syntax-check the standalone Node tools
+        run: |
+          set -euo pipefail
+          checked=0
+          for file in tools/*.mjs tools/*.cjs; do
+            [ -e "$file" ] || continue
+            node --check "$file"
+            checked=$((checked + 1))
+          done
+          echo "node --check passed on ${checked} file(s)"
+
+      # Best effort: a runner that cannot reach the registry must not turn this job red,
+      # because the vitest config needs the whole workspace installed. When it is installed
+      # (locally, or here after this step) the suite really runs.
+      - name: Install workspace dependencies (best effort)
+        run: |
+          set -uo pipefail
+          if [ ! -f pnpm-lock.yaml ]; then
+            echo "::notice::no pnpm-lock.yaml; skipping the install"
+            exit 0
+          fi
+          corepack enable || true
+          pnpm install --frozen-lockfile --prefer-offline || \
+            echo "::notice::workspace install unavailable in this job; vitest will be reported as not installed"
+
+      - name: vitest (only when the workspace is installed)
+        run: |
+          set -uo pipefail
+          if [ -x node_modules/.bin/vitest ]; then
+            node_modules/.bin/vitest run --config vitest.rfq.config.ts
+          else
+            echo "::notice::node_modules/.bin/vitest is absent; the RFQ vitest suite is dependency-installed and did not run here"
+          fi
