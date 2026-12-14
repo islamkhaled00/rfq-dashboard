@@ -459,20 +459,15 @@ def frontend_dist_source():
         '  node tools/verify-built-dist.mjs --browser        # proves the shell renders')
 
 
-def frontend_dist_skip(out_dir, version):
-    """Names inside the dist tree that are *not* part of the UI.
+def frontend_dist_skip(relative):
+    """True when a file inside the frontend tree is this builder's own output.
 
-    `--out dist` is the documented invocation, and `dist/` is also where vite writes its
-    build, so a previous archive sits inside the frontend tree on the second run. The
-    builder's own output is excluded by exact name; anything else unexpected still trips the
-    deny-list (a `.zip` would otherwise be refused as a forbidden extension).
+    `--out dist` is the documented invocation and `dist/` is also where vite writes, so a
+    previous archive sits inside the frontend tree on every rebuild — whichever directory the
+    new archive is written to. Its name is the one thing this builder itself creates, so it
+    is excluded by pattern; any other archive still trips the deny-list.
     """
-    target = (Path(out_dir) / f'{PACKAGE_NAME}-{version}.zip').resolve()
-    try:
-        relative = target.relative_to(frontend_dist_source().resolve())
-    except ValueError:
-        return set()
-    return {relative.as_posix()}
+    return relative.startswith(f'{PACKAGE_NAME}-') and relative.endswith('.zip')
 
 
 def _reject(path: str):
@@ -522,7 +517,7 @@ def normalise(name, blob):
     return blob.replace(b'\r\n', b'\n')
 
 
-def collect(frontend_dist_skip=()):
+def collect():
     files = {}
     # 1. All hand-written engineer material: contracts, examples, mock connector, contract
     #    test, and the install/operate tree (INSTALL.md, scripts/, deploy/, env/, db/, docs/).
@@ -546,7 +541,7 @@ def collect(frontend_dist_skip=()):
             files[f'app/frontend/{name}'] = path.read_bytes()
     # 4b. the real build output; failing here is the point (decision 4)
     add_tree(files, frontend_dist_source(), FRONTEND_DIST_PREFIX,
-             include=lambda relative: relative not in frontend_dist_skip)
+             include=lambda relative: not frontend_dist_skip(relative))
     # 5. deployment material this package owns
     for source, target in EXTRA_FILES.items():
         if source.is_file():
@@ -687,7 +682,7 @@ def build(out_dir, quiet=False, version=VERSION, deterministic=False):
         raise SystemExit(f'decorated functions missing from TOOLS: {sorted(extra)}')
     names = list(tools)  # TOOLS order is the published registry order
 
-    payload = collect(frontend_dist_skip=frontend_dist_skip(out_dir, version))
+    payload = collect()
 
     schema_text, table_count, index_count = bridge_schema(source['commit'])
     payload['db/schema.sql'] = schema_text.encode('utf-8')
