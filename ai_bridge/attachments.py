@@ -173,6 +173,26 @@ class Attachments:
             raise BridgeError(500, 'attachment_corrupt: stored bytes do not match their digest')
         return record, blob
 
+    def verify(self, rfq_id, language, slot):
+        """Check that the stored bytes still hash to the recorded digest, without returning them.
+
+        A publication approval names an attachment set by name and digest; this is what makes
+        "the bytes behind that digest are still the approved ones" a checked fact rather than an
+        assumption, and it refuses (410/500) before any connector is called.
+        """
+        record = self.get(rfq_id, language, slot)
+        path = self.path_for(record['sha256'])
+        if not path.is_file():
+            raise BridgeError(410, 'attachment_bytes_missing')
+        digest, size = hashlib.sha256(), 0
+        with open(path, 'rb') as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+                digest.update(chunk)
+                size += len(chunk)
+        if size != record['size'] or digest.hexdigest() != record['sha256']:
+            raise BridgeError(500, 'attachment_corrupt: stored bytes do not match their digest')
+        return record
+
     def delete(self, rfq_id, language, slot):
         """Remove the metadata row and, if nothing else references it, the stored bytes."""
         record = self.get(rfq_id, language, slot)

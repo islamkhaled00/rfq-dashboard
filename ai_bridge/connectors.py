@@ -119,17 +119,34 @@ class PublicationExecutor:
         self.calls = []
 
     def intent(self, rfq_id, operation):
-        """Recompute the intent from stored data only; the caller supplies nothing but the id."""
+        """Recompute the intent from stored data only; the caller supplies nothing but the id.
+
+        The record's own revision digest is recomputed here, and every attachment the record
+        claims is re-verified against its stored bytes, so a publication can never carry a
+        payload the stored data does not currently describe.
+        """
         if operation not in ('publish', 'unpublish'):
             raise BridgeError(422, f'unknown_publication_operation: {operation}')
         record = self.records(rfq_id) or {}
         if not record:
             raise BridgeError(404, 'rfq_not_found')
         files = self.attachments.list(rfq_id)
+        for item in files:
+            self.attachments.verify(rfq_id, item['language'], item['slot'])
         return record, publication_payload(record, operation, attachments=files)
 
     def execute(self, client, tool, rfq_id):
-        """Spend the approval bound to this exact publication and dispatch it once."""
+        """Spend the approval bound to this exact publication and dispatch it once.
+
+        Order matters, and each step refuses before the next is reached:
+
+        1. the intent is recomputed from the stored record (revision + attachment bytes),
+        2. a granted approval must exist for *that* intent - nothing is spent on a refusal,
+        3. the platform must have a connector that can carry the operation - nothing is spent
+           on a missing integration either,
+        4. the approval is consumed, so a second attempt (or a second thread) has nothing left,
+        5. exactly one transport call is made.
+        """
         operation = PUBLICATION_TOOLS.get(tool)
         if operation is None:
             raise BridgeError(422, f'not_a_publication_tool: {tool}')
@@ -137,10 +154,15 @@ class PublicationExecutor:
         platform_id = payload['platform']
         if not platform_id:
             raise BridgeError(422, 'platform_unresolved: the stored record names no platform')
+        # Peek first: a refusal must not spend the owner's approval, and a missing approval is
+        # reported before a missing connector so the caller learns the actionable reason.
+        granted = self.approvals.assert_granted(client, tool, str(rfq_id), payload)
+        self.connectors.available(platform_id, operation)
         # Single-use, digest-bound: anything different about the stored record or the named
         # platform means there is no approval for *this* operation. Refusal happens here,
         # before the transport is touched.
         approval_id = self.approvals.consume(client, tool, str(rfq_id), payload)
+        approval_id = approval_id or granted
         call = {'tool': tool, 'operation': operation, 'rfq_id': rfq_id,
                 'platform': platform_id, 'intent': payload, 'approval_id': approval_id,
                 'outcome': 'dispatched'}
@@ -153,13 +175,28 @@ class PublicationExecutor:
             call['error'] = str(failure)
             raise
         call['response_status'] = response.get('status')
-        call['response'] = response.get('body')
+        call['response'] = self.response_body(response)
         call['outcome'] = 'accepted' if 200 <= int(response.get('status') or 0) < 300 else 'refused'
         return {'rfq_id': rfq_id, 'operation': operation, 'platform': platform_id,
                 'approval_id': approval_id, 'intent': payload,
+                'revision_sha256': payload['revision_sha256'],
+                'attachments': len(payload['attachments']),
+                'outcome': call['outcome'],
                 'response_status': response.get('status'),
-                'response': response.get('body'),
+                'response': call['response'],
                 'delivery': dict(DELIVERY_SEMANTICS)}
+
+    @staticmethod
+    def response_body(response):
+        """The connector's answer as JSON-safe data (the transport returns raw bytes)."""
+        body = response.get('body')
+        if isinstance(body, (bytes, bytearray)):
+            try:
+                return json.loads(bytes(body) or b'{}')
+            except ValueError:
+                return {'bytes': len(body)}
+        return body
+
 
 
 class Connectors:
@@ -186,6 +223,22 @@ class Connectors:
         if op not in platform['capabilities']:
             raise Unavailable(op, platform_id)
         raise Unavailable(op, platform_id)
+
+    def available(self, platform_id, operation):
+        """Refuse unless a connector for this platform can carry this operation.
+
+        Called *before* a publication approval is spent: an unregistered, disabled or
+        incapable platform is a missing integration, not a failed authorization, so it maps to
+        ``integration_unavailable`` (503) and leaves the owner's single-use approval untouched
+        for the moment the connector actually exists.
+        """
+        try:
+            platform = self.platforms.get(platform_id)
+        except BridgeError:
+            raise Unavailable(operation, platform_id) from None
+        if not platform['enabled'] or operation not in platform['capabilities']:
+            raise Unavailable(operation, platform_id)
+        return platform
 
     def run(self, platform_id, op, payload=None):
         try:

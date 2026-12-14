@@ -38,13 +38,54 @@ def sha256_text(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
-def approval_payload(email, attachments=()):
-    """Canonical form of one send, derived from the stored row and its stored attachments.
+def _bilingual(value):
+    """One bilingual field, canonicalised: both languages, always present, never reordered."""
+    value = value if isinstance(value, dict) else {}
+    return {'ar': str(value.get('ar') or ''), 'en': str(value.get('en') or '')}
+
+
+def rfq_content_digest(rfq=None, attachments=(), recipients=()):
+    """Canonical digest of the RFQ content an email approval is bound to.
+
+    The digest covers content only: the request's identity, its bilingual title, description and
+    sector, its deadline, both platform fields (the tenant the record belongs to and the
+    ``platform`` taxonomy), the dispatched supplier/recipient set, and every attachment's name
+    and digest.
+
+    Bookkeeping is deliberately outside it - ``updated_at`` stamps, revisions, review/status
+    counters, delivery rows and the email row's own send fields. A state change therefore cannot
+    silently re-open an approval, and an unrelated counter bump cannot invalidate one that is
+    still true. What *does* invalidate it is any change to what the recipient would read.
+    """
+    from .authz import record_target
+    rfq = rfq if isinstance(rfq, dict) else {}
+    content = {
+        'id': str(rfq.get('id') or ''),
+        'title': _bilingual(rfq.get('title')),
+        'description': _bilingual(rfq.get('description')),
+        'sector': _bilingual(rfq.get('sector')),
+        'deadline': str(rfq.get('deadline') or rfq.get('expiry') or ''),
+        'platform': str(rfq.get('platform') or ''),
+        'tenant': record_target(rfq) or '',
+        'recipients': sorted(str(item) for item in (recipients or ())),
+        'attachments': sorted(
+            ({'language': str(item.get('language') or ''), 'slot': int(item.get('slot') or 0),
+              'name': str(item.get('name') or ''), 'sha256': str(item.get('sha256') or '')}
+             for item in (attachments or ())),
+            key=lambda entry: (entry['language'], entry['slot'], entry['name'], entry['sha256'])),
+    }
+    canonical = json.dumps(content, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+
+
+def approval_payload(email, attachments=(), rfq=None, recipients=()):
+    """Canonical form of one send, derived from the stored row, its RFQ and its stored files.
 
     This mirrors the bridge's own payload builder, so the digest an owner approves is computed
     over exactly these fields, and the transport view (:func:`transport_view`) can be compared
-    to it field by field. `updated_at` is the approval's freshness stamp: any state change
-    after the approval rewrites it and therefore invalidates the approval.
+    to it field by field. ``rfq_content_sha256`` binds the approval to the content revision of
+    the request the email is about; the email row's own bookkeeping (``updated_at``, state,
+    provider fields) is not part of the payload.
     """
     body = email.get('body') or ''
     return {
@@ -53,11 +94,12 @@ def approval_payload(email, attachments=()):
         'cc': sorted(email.get('cc') or []), 'bcc': sorted(email.get('bcc') or []),
         'subject': email.get('subject') or '',
         'body_sha256': sha256_text(body), 'body_bytes': len(body.encode('utf-8')),
-        'updated_at': email.get('updated_at') or '',
+        'rfq_content_sha256': rfq_content_digest(rfq, attachments, recipients),
         'attachments': [{'language': item['language'], 'slot': item['slot'],
                          'name': item['name'], 'sha256': item['sha256']}
                         for item in attachments],
     }
+
 
 
 def render_message(message):
@@ -89,19 +131,40 @@ def transport_view(message):
 
     Attachment digests are recomputed from the bytes the provider received, and the body digest
     from the body it received, so the comparison is against the payload on the wire - never
-    against the row the engine read. `updated_at` is excluded: it is the approval's freshness
-    stamp, not a message field.
+    against the row the engine read.
+
+    The RFQ content digest cannot be recomputed here: a provider holds a message, not the
+    request record. The engine stamps the digest it computed at send time onto the message, and
+    the comparison with the approved payload is what proves the send used the approved revision.
     """
     files = message.get('attachments') or []
     payload = approval_payload(
         {'id': message.get('email_id'), 'rfq_id': message.get('rfq_id'),
          'recipients': message['to'], 'cc': message.get('cc'), 'bcc': message.get('bcc'),
-         'subject': message['subject'], 'body': message.get('body') or '',
-         'updated_at': ''},
+         'subject': message['subject'], 'body': message.get('body') or ''},
         [{'language': item.get('language'), 'slot': item.get('slot'), 'name': item['name'],
           'sha256': hashlib.sha256(item['content']).hexdigest()} for item in files])
-    payload.pop('updated_at')
+    payload['rfq_content_sha256'] = message.get('rfq_sha256') or ''
     return payload
+
+
+def content_source(store):
+    """(stored record, dispatched recipient set) for one RFQ - the content an approval covers.
+
+    Read through the store that owns the row so the send path and the approval path see the same
+    data. A missing record is not an error here: the digest then covers an empty content block,
+    and a request that is restored later no longer matches the approval that was granted.
+    """
+    def source(rfq_id):
+        from .central import Central
+        from .directory import Directory
+        try:
+            record = Central(store).get(rfq_id).get('record') or {}
+        except BridgeError:
+            record = {}
+        return record, Directory(store).recipients(rfq_id)
+    return source
+
 
 
 class TestProvider:
@@ -174,11 +237,13 @@ class SMTPProvider:
 
 
 class Mailer:
-    def __init__(self, store, provider=None, attachments=None):
+    def __init__(self, store, provider=None, attachments=None, content=None):
         self.store = store
         self.provider = provider or TestProvider()
         # The attachment set is the one the approval covers; sending must use the same source.
         self.attachments = attachments or Attachments(store)
+        # The RFQ content the approval is bound to, read from the store at send time.
+        self.content = content or content_source(store)
         with store.tx() as db:
             db.execute('CREATE TABLE IF NOT EXISTS emails (id TEXT PRIMARY KEY, rfq_id TEXT, state TEXT, subject TEXT, body TEXT, recipients TEXT, dedupe TEXT UNIQUE, created_at TEXT, updated_at TEXT, provider TEXT, provider_id TEXT, error TEXT, events TEXT, cc TEXT, bcc TEXT)')
 
@@ -236,20 +301,30 @@ class Mailer:
             files.append({**record, 'content': blob})
         return files
 
-    def transport_message(self, email, files):
+    def transport_message(self, email, files, rfq=None, recipients=()):
         """The message a provider receives: exactly the approved fields, nothing more."""
-        intent = approval_payload(email, files)
+        intent = approval_payload(email, files, rfq=rfq, recipients=recipients)
         return {
             'from': FROM_ADDRESS,
             'to': list(intent['recipients']), 'cc': list(intent['cc']),
             'bcc': list(intent['bcc']), 'subject': intent['subject'],
             'body': email.get('body') or '',
             'email_id': intent['email_id'], 'rfq_id': intent['rfq_id'],
+            'rfq_sha256': intent['rfq_content_sha256'],
             'attachments': [{'language': item['language'], 'slot': item['slot'],
                              'name': item['name'], 'sha256': item['sha256'],
                              'content_type': item.get('type') or 'application/octet-stream',
                              'content': item['content']} for item in files],
         }
+
+    def approval_view(self, email, rfq=None, recipients=()):
+        """The exact payload an owner approval must cover for this stored row.
+
+        One builder, exposed on the engine, so the bridge that files the approval and the send
+        that spends it cannot drift apart.
+        """
+        return approval_payload(email, self.attachments.list(email['rfq_id']), rfq=rfq,
+                                recipients=recipients)
 
     def send(self, ident):
         email = self.get(ident)
@@ -258,7 +333,8 @@ class Mailer:
         # Build the whole message before the row leaves 'queued': a missing or corrupted
         # attachment must refuse the send, never produce a partial external email.
         files = self.attachment_set(email['rfq_id'])
-        message = self.transport_message(email, files)
+        rfq, recipients = self.content(email['rfq_id'])
+        message = self.transport_message(email, files, rfq=rfq, recipients=recipients)
         self.transition(ident, 'sending', 'engine')
         result = self.provider.send(message)
         stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())

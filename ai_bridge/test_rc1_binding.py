@@ -29,6 +29,7 @@ most one attempt per approval*. Exactly-once external delivery is NOT claimed - 
 """
 import importlib.util
 import json
+import os
 import re
 import socket
 import sqlite3
@@ -72,7 +73,22 @@ def load_module(name, path):
 
 
 class BridgeCase(unittest.TestCase):
-    """A live bridge in local development mode with a recording email provider."""
+    """A live bridge in local development mode with a recording email provider.
+
+    Subclasses that need fixtures which must exist *before* the bridge starts (a mock connector
+    and its port, say) override :meth:`prepare`; subclasses that must write to the store the
+    bridge reads override :meth:`ready`.
+    """
+
+    @classmethod
+    def prepare(cls):
+        """Steps that must run before ``create_app`` (fixture servers, environment switches)."""
+        return None
+
+    @classmethod
+    def ready(cls):
+        """Steps that run once the store exists (platform registration, seed rows)."""
+        return None
 
     @classmethod
     def setUpClass(cls):
@@ -85,6 +101,7 @@ class BridgeCase(unittest.TestCase):
         SCRATCH.mkdir(exist_ok=True)
         cls.tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
         cls.provider = RecordingProvider()
+        cls.prepare()
 
         # The provider is injected, not edited into the server: the engine already takes a
         # provider, and this is the same seam a deployment uses for SMTP.
@@ -130,6 +147,7 @@ class BridgeCase(unittest.TestCase):
         cls.actor = {'id': cls.client['id'], 'kind': 'engineer', 'platform_mode': 'all',
                      'scopes': list(SCOPES)}
         cls.store = Store(Path(cls.tmp.name))
+        cls.ready()
 
     @classmethod
     def tearDownClass(cls):
@@ -203,6 +221,52 @@ class BridgeCase(unittest.TestCase):
         db.commit()
         db.close()
 
+    def change_rfq_record(self, rfq_id, mutate):
+        """Rewrite the *stored* RFQ content behind the API's back.
+
+        No revision bump, no status change, no updated_at - only the content field the caller
+        mutates. That isolates the content digest from every bookkeeping field the approval must
+        be indifferent to.
+        """
+        db = sqlite3.connect(Path(self.tmp.name) / 'rfq.sqlite3')
+        row = db.execute('SELECT payload FROM central_drafts WHERE id=?', (rfq_id,)).fetchone()
+        self.assertIsNotNone(row, f'{rfq_id} is not a stored draft')
+        item = json.loads(row[0])
+        mutate(item['record'])
+        db.execute('UPDATE central_drafts SET payload=? WHERE id=?',
+                   (json.dumps(item, ensure_ascii=False), rfq_id))
+        db.commit()
+        db.close()
+
+    def store_record(self, rfq_id):
+        from ai_bridge.central import Central
+        return Central(self.store).get(rfq_id).get('record') or {}
+
+    def store_recipients(self, rfq_id):
+        from ai_bridge.directory import Directory
+        return Directory(self.store).recipients(rfq_id)
+
+    def store_mail(self, ident):
+        from ai_bridge.mailer import Mailer
+        return Mailer(self.store).get(ident)
+
+    def store_files(self, rfq_id):
+        from ai_bridge.attachments import Attachments
+        return Attachments(self.store).list(rfq_id)
+
+    def assert_transport_equals_approval(self, capture, approved):
+        """The transport capture is field-for-field the payload the owner approved."""
+        self.assertEqual(capture['transport'], approved)
+        self.assertEqual(sorted(capture['envelope']),
+                         sorted(approved['recipients'] + approved['cc'] + approved['bcc']))
+
+    def dispatched_to(self, rfq_id, supplier_ids):
+        """Record a supplier dispatch for an RFQ (the RFQ's own recipient set)."""
+        response = self.http.post('/api/ai/dispatches', json={
+            'rfq_id': rfq_id, 'supplier_ids': list(supplier_ids)}, headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
     def attach(self, rfq_id, slot=0, language='ar', name='spec.pdf',
                blob=b'approved attachment bytes'):
         from ai_bridge.attachments import Attachments
@@ -245,10 +309,12 @@ class Rc1BindingTests(BridgeCase):
         payload = self.mcp('send_email', {'id': ident})
         self.assertTrue(payload.is_error)
         self.assertIn('approval_required', self.text(payload))
-        # The bridge computed the payload: recipients, subject, body digest and attachments.
+        # The bridge computed the payload: recipients, subject, body digest, the RFQ content
+        # revision and the attachment set.
         detail = self.request_approval('send_email', ident, {'probe': 1})
         shown = detail['params']
-        for field in ('email_id', 'rfq_id', 'recipients', 'subject', 'body_sha256', 'attachments'):
+        for field in ('email_id', 'rfq_id', 'recipients', 'subject', 'body_sha256',
+                      'rfq_content_sha256', 'attachments'):
             self.assertIn(field, shown)
         self.assertNotIn('probe', shown)
 
@@ -309,14 +375,6 @@ class Rc1BindingTests(BridgeCase):
 class EmailTransportTests(BridgeCase):
     """The approved email payload is exactly what the transport receives."""
 
-    def assert_transport_equals_approval(self, capture, approved):
-        # `updated_at` is the approval's freshness stamp, never a message field.
-        self.assertEqual(set(approved) - set(capture['transport']), {'updated_at'})
-        self.assertEqual(capture['transport'], {key: value for key, value in approved.items()
-                                                if key != 'updated_at'})
-        self.assertEqual(sorted(capture['envelope']),
-                         sorted(approved['recipients'] + approved['cc'] + approved['bcc']))
-
     def test_01_send_email_transport_carries_the_approved_payload(self):
         self.make_rfq('MT-1')
         self.attach('MT-1', 0, 'ar', 'spec-ar.pdf', b'ar bytes')
@@ -329,7 +387,10 @@ class EmailTransportTests(BridgeCase):
         # The two payload builders must agree, or the approval would cover something else.
         from ai_bridge.mailer import approval_payload
         mail = self.store_mail(ident)
-        self.assertEqual(approval_payload(mail, self.store_files('MT-1')), approved)
+        self.assertEqual(approval_payload(mail, self.store_files('MT-1'),
+                                          rfq=self.store_record('MT-1'),
+                                          recipients=self.store_recipients('MT-1')), approved)
+        self.assertIn('rfq_content_sha256', approved)
 
         before = len(self.provider.calls)
         sent = self.mcp('send_email', {'id': ident}, expect='ok')
@@ -473,13 +534,13 @@ class EmailTransportTests(BridgeCase):
             'cc': approved['cc'], 'bcc': approved['bcc'], 'subject': approved['subject'],
             'body': mail['body'], 'email_id': approved['email_id'],
             'rfq_id': approved['rfq_id'],
+            'rfq_sha256': approved['rfq_content_sha256'],
             'attachments': [{'language': item['language'], 'slot': item['slot'],
                              'name': item['name'], 'sha256': item['sha256'],
                              'content_type': item['type'], 'content': blob}
                             for item, blob in files],
         }
-        self.assertEqual(transport_view(message),
-                         {key: value for key, value in approved.items() if key != 'updated_at'})
+        self.assertEqual(transport_view(message), approved)
 
         sink = SMTPSink()
         try:
@@ -496,15 +557,6 @@ class EmailTransportTests(BridgeCase):
         self.assertIn(b'wire.pdf', wire['raw'])
         # The blind copy is on the envelope and never in the headers.
         self.assertNotIn(b'secret@example.invalid', wire['raw'])
-
-    # ---------- helpers ----------
-    def store_mail(self, ident):
-        from ai_bridge.mailer import Mailer
-        return Mailer(self.store).get(ident)
-
-    def store_files(self, rfq_id):
-        from ai_bridge.attachments import Attachments
-        return Attachments(self.store).list(rfq_id)
 
 
 class SMTPSink:
@@ -669,9 +721,11 @@ class PublicationTransportTests(BridgeCase):
         self.assertEqual(body, approved, 'the connector did not receive the approved payload')
         self.assertEqual(received[0]['status'], 202)
         self.assertEqual(self.publications('tenders-sa', 'PT-1'), [])
-        # The tool itself is still unwired in this build: it refuses before any transport.
+        # The tool is wired to the same executor now; this approval is already spent, so the
+        # call refuses and opens no second connection.
         tool = self.mcp('publish_rfq', {'record': record('PT-1', 'made-eg')})
         self.assertIn('approval_required', self.text(tool))
+        self.assertEqual(len(self.publications('made-eg', 'PT-1')), 1)
 
     def test_02_unpublish_uses_its_own_approval_and_reaches_the_connector(self):
         self.make_rfq('PT-2', 'made-eg')
@@ -809,6 +863,484 @@ class PublicationTransportTests(BridgeCase):
         text = DELIVERY_DOC.read_text(encoding='utf-8')
         self.assertIn('Exactly-once external delivery is NOT claimed', text)
         self.assertIn('at most one transport attempt per approval', text.lower())
+
+
+class RfqContentDigestTests(unittest.TestCase):
+    """The RFQ content digest covers what a recipient would read, and nothing else.
+
+    Pure functions only: this is the definition the approval binding rests on, asserted field by
+    field so a field that silently stops being covered is a failing test rather than a surprise.
+    """
+
+    def baseline(self):
+        return {
+            'id': 'CD-1',
+            'title': {'ar': 'عنوان', 'en': 'Title'},
+            'company': {'ar': 'شركة', 'en': 'Company'},
+            'sector': {'ar': 'قطاع', 'en': 'Sector'},
+            'description': {'ar': 'وصف', 'en': 'Description'},
+            'location': {'ar': 'مصر', 'en': 'Egypt'},
+            'platform': 'supply', 'status': 'pending', 'expiry': '2027-12-31',
+            'reference': 'REF-CD-1', 'collection': 'active',
+            'reporting': {'platformId': 'made-eg', 'reference': 'P-CD-1'},
+            'offers': [{'id': 'o1', 'company': {'ar': 'أ', 'en': 'A'},
+                        'note': {'ar': 'ب', 'en': 'B'}}],
+            'activity': [],
+        }
+
+    @staticmethod
+    def files(name='spec.pdf', sha='a' * 64):
+        return [{'language': 'ar', 'slot': 0, 'name': name, 'sha256': sha}]
+
+    def digest(self, rfq=None, files=None, recipients=None):
+        from ai_bridge.mailer import rfq_content_digest
+        return rfq_content_digest(self.baseline() if rfq is None else rfq,
+                                  self.files() if files is None else files,
+                                  ['sup-1', 'sup-2'] if recipients is None else recipients)
+
+    def test_01_the_same_content_has_one_digest_whatever_the_key_order(self):
+        baseline = self.baseline()
+        reordered = dict(reversed(list(baseline.items())))
+        self.assertEqual(self.digest(), self.digest(reordered))
+        self.assertEqual(len(self.digest()), 64)
+
+    def test_02_each_content_field_changes_the_digest_on_its_own(self):
+        original = self.digest()
+        mutations = {
+            'title': lambda r: r.update(title={'ar': 'عنوان آخر', 'en': 'Title'}),
+            'description': lambda r: r.update(description={'ar': 'وصف آخر', 'en': 'Description'}),
+            'sector': lambda r: r.update(sector={'ar': 'قطاع آخر', 'en': 'Sector'}),
+            'deadline': lambda r: r.update(expiry='2028-01-31'),
+            'platform-taxonomy': lambda r: r.update(platform='build'),
+            'tenant': lambda r: r.update(reporting={'platformId': 'tenders-sa'}),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(field=label):
+                changed = self.baseline()
+                mutate(changed)
+                self.assertNotEqual(self.digest(changed), original, label)
+
+    def test_03_the_supplier_and_recipient_set_changes_the_digest(self):
+        original = self.digest()
+        self.assertNotEqual(self.digest(recipients=['sup-1']), original)
+        self.assertNotEqual(self.digest(recipients=['sup-1', 'sup-2', 'sup-3']), original)
+        # Order is not content: the same set is the same digest.
+        self.assertEqual(self.digest(recipients=['sup-2', 'sup-1']), original)
+
+    def test_04_each_attachment_name_and_digest_changes_the_content_digest(self):
+        original = self.digest()
+        self.assertNotEqual(self.digest(files=self.files(name='other.pdf')), original)
+        self.assertNotEqual(self.digest(files=self.files(sha='b' * 64)), original)
+        self.assertNotEqual(self.digest(files=self.files() + [
+            {'language': 'en', 'slot': 1, 'name': 'x.pdf', 'sha256': 'c' * 64}]), original)
+
+    def test_05_bookkeeping_does_not_change_the_digest(self):
+        original = self.digest()
+        changed = self.baseline()
+        changed.update(status='approved', collection='archived', updated_at='2030-01-01',
+                       revision=7, content_hash='f' * 64, approved_hash='e' * 64,
+                       targets=['made-eg'], delivery=[{'platformId': 'made-eg',
+                                                      'status': 'published',
+                                                      'published': True}],
+                       activity=[{'ar': 'أ', 'en': 'A'}])
+        changed['reporting'] = {'platformId': 'made-eg', 'reference': 'P-CD-9',
+                                'publishedAt': '2030-01-01T00:00:00Z'}
+        self.assertEqual(self.digest(changed), original)
+
+
+class EmailContentBindingTests(BridgeCase):
+    """DECISION 5: the email approval is bound to the RFQ content revision.
+
+    One material field at a time. Each case approves a real send through the bridge, changes the
+    *stored* request behind the API's back (no revision bump, no bookkeeping), and makes exactly
+    one send attempt: it must refuse, and the recording provider must stay empty. The last case
+    is the control: bookkeeping-only changes must leave the approval valid and the send must
+    carry the approved payload.
+    """
+
+    def assert_content_change_refused(self, label, mutate):
+        from ai_bridge.mailer import rfq_content_digest
+        rfq = 'CR-' + label
+        self.make_rfq(rfq)
+        ident = self.make_email(rfq, 'Content ' + label, 'approved body')
+        approved = self.approve('send_email', ident)
+        self.assertTrue(approved['rfq_content_sha256'], label)
+        before = len(self.provider.calls)
+        mutate(rfq)
+        refused = self.mcp('send_email', {'id': ident})            # single shot, no retry
+        self.assertTrue(refused.is_error, f'{label}: the send succeeded after the content changed')
+        self.assertIn('approval_required', self.text(refused), label)
+        self.assertEqual(len(self.provider.calls), before,
+                         f'{label}: a changed request reached the email transport')
+        self.assertEqual(self.email_state(ident), 'approved',
+                         f'{label}: the refusal changed the email state')
+        # The digest the bridge now computes is a different one: the approval cannot match.
+        record = self.store_record(rfq)
+        self.assertNotEqual(
+            rfq_content_digest(record, self.store_files(rfq), self.store_recipients(rfq)),
+            approved['rfq_content_sha256'], f'{label}: the content digest did not change')
+        return approved
+
+    def test_01_a_title_change_after_approval_is_refused_and_never_transported(self):
+        self.assert_content_change_refused(
+            'title', lambda rfq: self.change_rfq_record(
+                rfq, lambda record: record['title'].update(en='Rewritten title')))
+
+    def test_02_a_description_change_after_approval_is_refused_and_never_transported(self):
+        self.assert_content_change_refused(
+            'description', lambda rfq: self.change_rfq_record(
+                rfq, lambda record: record['description'].update(ar='وصف معدل')))
+
+    def test_03_a_sector_change_after_approval_is_refused_and_never_transported(self):
+        self.assert_content_change_refused(
+            'sector', lambda rfq: self.change_rfq_record(
+                rfq, lambda record: record['sector'].update(en='Other sector')))
+
+    def test_04_a_deadline_change_after_approval_is_refused_and_never_transported(self):
+        self.assert_content_change_refused(
+            'deadline', lambda rfq: self.change_rfq_record(
+                rfq, lambda record: record.update(expiry='2029-01-31')))
+
+    def test_05_a_platform_change_after_approval_is_refused_and_never_transported(self):
+        self.assert_content_change_refused(
+            'platform', lambda rfq: self.change_rfq_record(
+                rfq, lambda record: record.update(platform='build')))
+
+    def test_06_a_tenant_change_after_approval_is_refused_and_never_transported(self):
+        self.assert_content_change_refused(
+            'tenant', lambda rfq: self.change_rfq_record(
+                rfq, lambda record: record['reporting'].update(platformId='tenders-sa')))
+
+    def test_07_a_new_supplier_dispatch_after_approval_is_refused_and_never_transported(self):
+        def mutate(rfq):
+            self.dispatched_to(rfq, ['sup-1', 'sup-2'])
+
+        self.assert_content_change_refused('recipients', mutate)
+
+    def test_08_a_replaced_attachment_after_approval_is_refused_and_never_transported(self):
+        def mutate(rfq):
+            self.attach(rfq, 0, 'ar', 'swapped.pdf', b'swapped bytes')
+
+        self.assert_content_change_refused('attachment', mutate)
+
+    def test_09_bookkeeping_only_changes_keep_the_approval_valid(self):
+        self.make_rfq('CR-book')
+        ident = self.make_email('CR-book', 'Bookkeeping', 'bookkeeping body')
+        approved = self.approve('send_email', ident)
+
+        # 1. Re-save the request with identical content: revision, status and updated_at all move.
+        self.edit_rfq('CR-book', 1, {})
+        # 2. Bump the email row's own bookkeeping, exactly as a state change would.
+        self.edit_email(ident, updated_at='2030-01-01T00:00:00Z')
+
+        before = len(self.provider.calls)
+        sent = self.mcp('send_email', {'id': ident}, expect='ok')
+        self.assertEqual(json.loads(self.text(sent))['state'], 'sent', self.text(sent))
+        self.assertEqual(len(self.provider.calls), before + 1,
+                         'bookkeeping invalidated an approval that was still true')
+        self.assert_transport_equals_approval(self.provider.calls[-1], approved)
+
+    def test_10_a_content_change_is_carried_by_a_fresh_approval(self):
+        """The guard binds to the content, it is not a blanket refusal."""
+        rfq = 'CR-fresh'
+        self.make_rfq(rfq)
+        ident = self.make_email(rfq, 'Fresh', 'fresh body')
+        first = self.approve('send_email', ident)
+        self.change_rfq_record(rfq, lambda record: record['title'].update(en='Corrected title'))
+        again = self.approve('send_email', ident)
+        self.assertNotEqual(again['rfq_content_sha256'], first['rfq_content_sha256'])
+        before = len(self.provider.calls)
+        sent = self.mcp('send_email', {'id': ident}, expect='ok')
+        self.assertEqual(json.loads(self.text(sent))['state'], 'sent', self.text(sent))
+        self.assertEqual(len(self.provider.calls), before + 1)
+        self.assert_transport_equals_approval(self.provider.calls[-1], again)
+
+
+class McpPublicationTests(BridgeCase):
+    """DECISION 1: the MCP publish/unpublish tools execute through the approved executor.
+
+    The bridge is started with the fixture connector switch (`RFQ_PUBLICATION_DEV_PORTS`), which
+    ``netguard`` refuses in production, and two in-process instances of the existing mock
+    connector are registered as platforms. Every call below is the MCP tool itself - not the
+    executor - so what is proved is the path a client actually reaches.
+    """
+
+    TARGETS = ('made-eg', 'tenders-sa')
+
+    @classmethod
+    def prepare(cls):
+        from http.server import ThreadingHTTPServer
+        cls.mocks, cls.servers = {}, {}
+        for target in cls.TARGETS:
+            module = load_module('mcp_mock_' + target.replace('-', '_'), MOCK_CONNECTOR)
+            module.seed()
+            httpd = ThreadingHTTPServer(('127.0.0.1', 0), module.Handler)
+            cls.mocks[target] = module
+            cls.servers[target] = (httpd, threading.Thread(target=httpd.serve_forever,
+                                                           daemon=True))
+            cls.servers[target][1].start()
+        cls.env = {key: os.environ.get(key) for key in
+                   ('RFQ_PUBLICATION_DEV_PORTS', 'RFQ_PUBLICATION_DEV_TOKEN')}
+        os.environ['RFQ_PUBLICATION_DEV_PORTS'] = ','.join(
+            str(httpd.server_address[1]) for httpd, _ in cls.servers.values())
+        os.environ['RFQ_PUBLICATION_DEV_TOKEN'] = MOCK_TOKEN
+
+    @classmethod
+    def ready(cls):
+        with cls.store.tx() as db:
+            for target, (httpd, _) in cls.servers.items():
+                db.execute('INSERT OR REPLACE INTO platforms VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                           (target, target, None,
+                            f'http://127.0.0.1:{httpd.server_address[1]}', 'api_key',
+                            json.dumps(['publish', 'unpublish', 'read', 'create', 'approve']),
+                            1, 'never_tested', None, None, '2026-01-01T00:00:00Z'))
+
+    @classmethod
+    def tearDownClass(cls):
+        for httpd, thread in cls.servers.values():
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(5)
+        for key, value in cls.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        super().tearDownClass()
+
+    # --- mock connector plumbing -------------------------------------------
+    def mock(self, target, path, method='GET', body=None):
+        import urllib.request
+        data = None if body is None else json.dumps(body).encode('utf-8')
+        request = urllib.request.Request(
+            f'http://127.0.0.1:{self.servers[target][0].server_address[1]}{path}',
+            data=data, method=method)
+        request.add_header('content-type', 'application/json')
+        request.add_header('authorization', 'Bearer ' + MOCK_TOKEN)
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, json.loads(response.read() or b'{}')
+
+    def mock_registers(self, target, ident):
+        self.mock(target, '/v1/rfqs', 'POST', {'record': record(ident, target)})
+        self.mock(target, f'/v1/rfqs/{ident}/approve', 'POST', {'revision': 1})
+
+    def publications(self, target, rfq_id=None):
+        items = self.mock(target, '/v1/publications')[1]['items']
+        return [item for item in items if rfq_id is None or item['rfq_id'] == rfq_id]
+
+    def body_of(self, result):
+        return json.loads(self.text(result))
+
+    # --- the positive path --------------------------------------------------
+    def test_01_the_publish_tool_sends_the_approved_payload_to_the_named_connector(self):
+        self.make_rfq('MC-1', 'made-eg')
+        self.attach('MC-1', 0, 'ar', 'spec-ar.pdf', b'published ar bytes')
+        self.mock_registers('made-eg', 'MC-1')
+        approved = self.approve('publish_rfq', 'MC-1')
+        self.assertEqual(approved['platform'], 'made-eg')
+        self.assertEqual([item['name'] for item in approved['attachments']], ['spec-ar.pdf'])
+
+        result = self.mcp('publish_rfq', {'record': record('MC-1', 'made-eg')}, expect='ok')
+        body = self.body_of(result)
+        self.assertEqual(body['platform'], 'made-eg')
+        self.assertEqual(body['intent'], approved, 'the tool executed a different intent')
+        self.assertEqual(body['revision_sha256'], approved['revision_sha256'])
+        self.assertEqual(body['attachments'], 1)
+        self.assertEqual(body['outcome'], 'accepted', body)
+        self.assertEqual(body['response_status'], 202)
+        self.assertTrue(body['approval_id'])
+
+        received = self.publications('made-eg', 'MC-1')
+        self.assertEqual(len(received), 1, received)          # exactly one connector call
+        sent = dict(received[0]['request'])
+        self.assertEqual(sent.pop('approval_id'), body['approval_id'])
+        self.assertEqual(sent, approved, 'the connector did not receive the approved payload')
+        self.assertEqual(self.publications('tenders-sa', 'MC-1'), [])
+
+    def test_02_the_caller_cannot_redirect_the_publication_platform(self):
+        self.make_rfq('MC-2', 'made-eg')
+        self.mock_registers('made-eg', 'MC-2')
+        self.mock_registers('tenders-sa', 'MC-2')
+        approved = self.approve('publish_rfq', 'MC-2')
+
+        # The caller claims another tenant; the stored record is the authority.
+        result = self.mcp('publish_rfq', {'record': record('MC-2', 'tenders-sa')}, expect='ok')
+        body = self.body_of(result)
+        self.assertEqual(body['platform'], 'made-eg')
+        self.assertEqual(body['intent'], approved)
+        published = self.publications('made-eg', 'MC-2')
+        self.assertEqual(len(published), 1, published)
+        self.assertEqual(published[0]['request']['platform'], 'made-eg')
+        self.assertEqual(self.publications('tenders-sa', 'MC-2'), [])
+
+    def test_03_unpublish_uses_its_own_approval_and_reaches_the_connector(self):
+        self.make_rfq('MC-3', 'made-eg')
+        self.mock_registers('made-eg', 'MC-3')
+        self.approve('publish_rfq', 'MC-3')
+        first = self.body_of(self.mcp('publish_rfq', {'record': record('MC-3', 'made-eg')},
+                                      expect='ok'))
+        self.assertEqual(first['outcome'], 'accepted', first)
+
+        approved = self.approve('unpublish_rfq', 'MC-3')
+        self.assertEqual(approved['operation'], 'unpublish')
+        result = self.mcp('unpublish_rfq', {'id': 'MC-3'}, expect='ok')
+        body = self.body_of(result)
+        self.assertEqual(body['intent'], approved)
+        self.assertEqual(body['outcome'], 'accepted', body)
+        self.assertEqual(body['response_status'], 200)
+        entries = self.publications('made-eg', 'MC-3')
+        self.assertEqual([item['operation'] for item in entries], ['publish', 'unpublish'],
+                         'a repeated operation would mean a duplicated connector call')
+
+    # --- denials: one shot each, and an empty capture log --------------------
+    def assert_refused_without_transport(self, result, message, rfq_id=None):
+        self.assertTrue(result.is_error, self.text(result))
+        self.assertIn(message, self.text(result))
+        for target in self.TARGETS:
+            self.assertEqual(self.publications(target, rfq_id), [],
+                             f'{target} received a publication for a refused call')
+
+    def test_04_without_an_approval_nothing_is_sent(self):
+        self.make_rfq('MC-4', 'made-eg')
+        self.mock_registers('made-eg', 'MC-4')
+        refused = self.mcp('publish_rfq', {'record': record('MC-4', 'made-eg')})
+        self.assert_refused_without_transport(refused, 'approval_required', 'MC-4')
+
+    def test_05_an_approval_for_another_request_cannot_publish_this_one(self):
+        self.make_rfq('MC-5A', 'made-eg')
+        self.make_rfq('MC-5B', 'made-eg')
+        self.mock_registers('made-eg', 'MC-5B')
+        self.approve('publish_rfq', 'MC-5A')
+        refused = self.mcp('publish_rfq', {'record': record('MC-5B', 'made-eg')})
+        self.assert_refused_without_transport(refused, 'approval_required', 'MC-5B')
+
+    def test_06_editing_the_stored_revision_after_approval_refuses_before_transport(self):
+        self.make_rfq('MC-6', 'made-eg')
+        self.mock_registers('made-eg', 'MC-6')
+        approved = self.approve('publish_rfq', 'MC-6')
+        self.edit_rfq('MC-6', 1, {'title': {'ar': 'عنوان معدل', 'en': 'Edited after approval'}})
+        refused = self.mcp('publish_rfq', {'record': record('MC-6', 'made-eg')})
+        self.assert_refused_without_transport(refused, 'approval_required', 'MC-6')
+        # What the executor would send no longer carries the approved revision digest.
+        from ai_bridge.connectors import publication_payload
+        payload = publication_payload(self.store_record('MC-6'), 'publish',
+                                      attachments=self.store_files('MC-6'))
+        self.assertNotEqual(payload['revision_sha256'], approved['revision_sha256'])
+
+    def test_07_a_changed_stored_platform_after_approval_refuses_before_transport(self):
+        self.make_rfq('MC-7', 'made-eg')
+        self.mock_registers('made-eg', 'MC-7')
+        self.mock_registers('tenders-sa', 'MC-7')
+        self.approve('publish_rfq', 'MC-7')
+        self.edit_rfq('MC-7', 1, {'reporting': {'platformId': 'tenders-sa'}})
+        refused = self.mcp('publish_rfq', {'record': record('MC-7', 'made-eg')})
+        self.assert_refused_without_transport(refused, 'approval_required', 'MC-7')
+
+    def test_08_an_attachment_added_after_approval_refuses_before_transport(self):
+        self.make_rfq('MC-8', 'made-eg')
+        self.mock_registers('made-eg', 'MC-8')
+        self.approve('publish_rfq', 'MC-8')
+        self.attach('MC-8', 1, 'en', 'late.pdf', b'late bytes')
+        refused = self.mcp('publish_rfq', {'record': record('MC-8', 'made-eg')})
+        self.assert_refused_without_transport(refused, 'approval_required', 'MC-8')
+
+    def test_09_corrupted_attachment_bytes_refuse_before_transport(self):
+        from ai_bridge.attachments import Attachments
+        self.make_rfq('MC-9', 'made-eg')
+        self.mock_registers('made-eg', 'MC-9')
+        meta = self.attach('MC-9', 0, 'ar', 'corrupt.pdf', b'attachment bytes MC-9 unique')
+        self.approve('publish_rfq', 'MC-9')
+        blob = Attachments(self.store).path_for(meta['sha256'])
+        blob.write_bytes(b'#' * meta['size'])          # same length, different bytes
+        refused = self.mcp('publish_rfq', {'record': record('MC-9', 'made-eg')})
+        self.assert_refused_without_transport(refused, 'attachment_corrupt', 'MC-9')
+
+    def test_10_replaying_a_spent_approval_refuses_and_sends_nothing(self):
+        self.make_rfq('MC-10', 'made-eg')
+        self.mock_registers('made-eg', 'MC-10')
+        self.approve('publish_rfq', 'MC-10')
+        first = self.mcp('publish_rfq', {'record': record('MC-10', 'made-eg')}, expect='ok')
+        self.assertEqual(self.body_of(first)['outcome'], 'accepted')
+        replay = self.mcp('publish_rfq', {'record': record('MC-10', 'made-eg')})
+        self.assertTrue(replay.is_error, self.text(replay))
+        self.assertIn('approval_required', self.text(replay))
+        self.assertEqual(len(self.publications('made-eg', 'MC-10')), 1)
+
+    def test_11_two_concurrent_calls_spend_one_approval_and_send_once(self):
+        self.make_rfq('MC-11', 'made-eg')
+        self.mock_registers('made-eg', 'MC-11')
+        self.approve('publish_rfq', 'MC-11')
+        barrier = threading.Barrier(2, timeout=30)
+        outcome = []
+
+        def attempt():
+            barrier.wait()
+            result = self.mcp('publish_rfq', {'record': record('MC-11', 'made-eg')})
+            outcome.append(('refused' if result.is_error else 'sent', self.text(result)))
+
+        threads = [threading.Thread(target=attempt) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual(len(outcome), 2, outcome)
+        self.assertEqual([item[0] for item in outcome].count('sent'), 1, outcome)
+        self.assertEqual([item[0] for item in outcome].count('refused'), 1, outcome)
+        self.assertEqual(len(self.publications('made-eg', 'MC-11')), 1)
+
+    def test_12_another_credentials_approval_cannot_authorise_this_call(self):
+        other = self.http.post('/api/ai/clients', json={
+            'name': 'rc1-other', 'scopes': SCOPES, 'platforms': [], 'platform_mode': 'all',
+            'expires_in_hours': None, 'kind': 'engineer', 'rate_limit': 5000},
+            headers=self.headers).json()
+        self.make_rfq('MC-12', 'made-eg')
+        self.mock_registers('made-eg', 'MC-12')
+        requested = self.http.post('/api/ai/approvals', json={
+            'tool': 'publish_rfq', 'target': 'MC-12', 'params': {}, 'reason': 'rc1'},
+            headers=self.bearer(other['token'])).json()
+        self.assertEqual(self.http.post(f"/api/ai/approvals/{requested['id']}/decision",
+                                        json={'decision': 'approve'},
+                                        headers=self.headers).status_code, 200)
+        refused = self.mcp('publish_rfq', {'record': record('MC-12', 'made-eg')})
+        self.assert_refused_without_transport(refused, 'approval_required', 'MC-12')
+
+    def test_13_a_missing_connector_is_integration_unavailable_and_spends_nothing(self):
+        """A genuine missing integration still maps to 503 - and is not the unconditional answer."""
+        self.make_rfq('MC-13', 'made-ae')       # a real tenant with no registered platform row
+        approved = self.approve('publish_rfq', 'MC-13')
+        self.assertEqual(approved['platform'], 'made-ae')
+        first = self.mcp('publish_rfq', {'record': record('MC-13', 'made-ae')})
+        self.assertTrue(first.is_error, self.text(first))
+        self.assertIn('integration_unavailable', self.text(first))
+        # The approval was not spent on a call that could not complete.
+        second = self.mcp('publish_rfq', {'record': record('MC-13', 'made-ae')})
+        self.assertIn('integration_unavailable', self.text(second))
+
+    def test_14_the_fixture_switch_cannot_open_loopback_under_rfq_env_production(self):
+        self.make_rfq('MC-14', 'made-eg')
+        self.mock_registers('made-eg', 'MC-14')
+        self.approve('publish_rfq', 'MC-14')
+        os.environ['RFQ_ENV'] = 'production'
+        try:
+            refused = self.mcp('publish_rfq', {'record': record('MC-14', 'made-eg')})
+        finally:
+            os.environ.pop('RFQ_ENV', None)
+        self.assertTrue(refused.is_error, self.text(refused))
+        self.assertIn('outbound_refused', self.text(refused))
+        self.assertEqual(self.publications('made-eg', 'MC-14'), [])
+
+    def test_15_the_fixture_switch_is_inert_under_app_env_production(self):
+        self.make_rfq('MC-15', 'made-eg')
+        self.mock_registers('made-eg', 'MC-15')
+        self.approve('publish_rfq', 'MC-15')
+        os.environ['APP_ENV'] = 'production'
+        try:
+            refused = self.mcp('publish_rfq', {'record': record('MC-15', 'made-eg')})
+        finally:
+            os.environ.pop('APP_ENV', None)
+        self.assertTrue(refused.is_error, self.text(refused))
+        self.assertIn('outbound_refused', self.text(refused))
+        self.assertEqual(self.publications('made-eg', 'MC-15'), [])
 
 
 if __name__ == '__main__':
