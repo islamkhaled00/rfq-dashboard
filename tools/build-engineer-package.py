@@ -493,6 +493,11 @@ def collect():
         path = ROOT / name
         if path.is_file():
             files[f'app/frontend/{name}'] = path.read_bytes()
+    # A prebuilt UI is packaged when it exists. The RC.1 candidate was built on an offline
+    # host without node_modules, so it ships source + public assets instead; nothing is faked.
+    dist = ROOT / 'app' / 'frontend' / 'dist'
+    if (dist / 'index.html').is_file():
+        add_tree(files, dist, 'app/frontend/dist')
     # 5. deployment material this package owns
     for source, target in EXTRA_FILES.items():
         if source.is_file():
