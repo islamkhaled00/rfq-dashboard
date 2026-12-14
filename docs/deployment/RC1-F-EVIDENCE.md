@@ -120,6 +120,10 @@ Windows `core.autocrlf=true` checkout cannot ship CRLF shell scripts. Provenance
 manifest is derived only from committed content (commit, branch, commit date); a dirty
 worktree prints a warning instead of changing the archive bytes.
 
+The archive is stamped with `cfa6acb`, the commit that contains every packaged file and the
+builder that produced it. The commit that adds this evidence report changes nothing inside
+the archive, so rebuilding from `cfa6acb` reproduces the SHA-256 above exactly.
+
 ## 6. Limitation: no prebuilt frontend `dist/` (blocker for a "just unzip and open" UI)
 
 * The packaging host has no `node_modules`, no pnpm, and the run is offline by policy, so

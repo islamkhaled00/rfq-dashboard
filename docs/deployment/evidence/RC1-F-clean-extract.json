@@ -1,7 +1,7 @@
 {
   "task": "RC.1-F engineer package \u2014 clean-extraction installation evidence",
-  "started_at": "2026-12-14T21:12:22+00:00",
-  "completed_at": "2026-12-14T21:12:37+00:00",
+  "started_at": "2026-12-14T21:14:57+00:00",
+  "completed_at": "2026-12-14T21:15:12+00:00",
   "archive": {
     "path": "E:\\dvp made in egypt\\rc1-u5\\dist\\RFQ-Desk-Engineer-RC1-v19.zip",
     "bytes": 2026256,
@@ -29,7 +29,7 @@
     {
       "step": "extract",
       "passed": true,
-      "detail": "417 entries into E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\pkg",
+      "detail": "417 entries into E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\pkg",
       "entries": 417
     },
     {
@@ -79,15 +79,15 @@
     {
       "step": "install_sh",
       "passed": true,
-      "detail": "exit 0 in 1.25s (offline, deps already present, no venv)",
-      "stdout": "package root : E:/HermesWorkspace/Temp/rfq-extract-u4xorc8f/pkg\npython       : C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe (3.14.9)\ndependencies : not installed (--skip-deps); verifying imports\ndependencies : present\nenvironment  : wrote E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\bridge.env (mode 600) from the template\ndata dir     : E:/HermesWorkspace/Temp/rfq-extract-u4xorc8f/installed\nverifying install\nRFQ Desk engineer package \u2014 health check (ok)\n  root   E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\pkg\n  python 3.14.9\n  [ ok ] python_version       3.14.9\n  [ ok ] layout               24 expected files present\n  [ ok ] dependencies         9 pinned packages match\n  [ ok ] env_template         7 variables, placeholders only\n  [warn] env_file             env/bridge.env not created yet; scripts/install.sh writes it\n  [ ok ] data_dir             E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\installed writable; store not created yet (the bridge does that)\n  [warn] frontend_build       app/frontend/dist is not built; run scripts/build-frontend.sh (needs node 20+ and pnpm)\n  [ ok ] frontend_toolchain   node and pnpm found\n\nNext steps\n  1. build the UI (needs node 20+ and pnpm):  bash scripts/build-frontend.sh\n  2. start the bridge:                        bash scripts/start-bridge.sh\n  3. run the contract smoke test:             C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe scripts/smoke-test.py\n  4. open the single-use owner link written to:\n       E:/HermesWorkspace/Temp/rfq-extract-u4xorc8f/installed/owner-access.html\n     (valid 15 minutes, consumed on first use, never share the code)\n  5. read docs/OPERATIONS.md before exposing anything beyond loopback\n",
+      "detail": "exit 0 in 1.07s (offline, deps already present, no venv)",
+      "stdout": "package root : E:/HermesWorkspace/Temp/rfq-extract-c49s0jf7/pkg\npython       : C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe (3.14.9)\ndependencies : not installed (--skip-deps); verifying imports\ndependencies : present\nenvironment  : wrote E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\bridge.env (mode 600) from the template\ndata dir     : E:/HermesWorkspace/Temp/rfq-extract-c49s0jf7/installed\nverifying install\nRFQ Desk engineer package \u2014 health check (ok)\n  root   E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\pkg\n  python 3.14.9\n  [ ok ] python_version       3.14.9\n  [ ok ] layout               24 expected files present\n  [ ok ] dependencies         9 pinned packages match\n  [ ok ] env_template         7 variables, placeholders only\n  [warn] env_file             env/bridge.env not created yet; scripts/install.sh writes it\n  [ ok ] data_dir             E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\installed writable; store not created yet (the bridge does that)\n  [warn] frontend_build       app/frontend/dist is not built; run scripts/build-frontend.sh (needs node 20+ and pnpm)\n  [ ok ] frontend_toolchain   node and pnpm found\n\nNext steps\n  1. build the UI (needs node 20+ and pnpm):  bash scripts/build-frontend.sh\n  2. start the bridge:                        bash scripts/start-bridge.sh\n  3. run the contract smoke test:             C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe scripts/smoke-test.py\n  4. open the single-use owner link written to:\n       E:/HermesWorkspace/Temp/rfq-extract-c49s0jf7/installed/owner-access.html\n     (valid 15 minutes, consumed on first use, never share the code)\n  5. read docs/OPERATIONS.md before exposing anything beyond loopback\n",
       "stderr": ""
     },
     {
       "step": "start_bridge_check",
       "passed": true,
       "detail": "exit 0",
-      "stdout": "bridge       : 127.0.0.1:8798\nui origin    : http://127.0.0.1:8788\ndata dir     : E:/HermesWorkspace/Temp/rfq-extract-u4xorc8f/installed\npython       : C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe\nRFQ Desk engineer package \u2014 health check (ok)\n  root   E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\pkg\n  python 3.14.9\n  [ ok ] python_version       3.14.9\n  [ ok ] layout               24 expected files present\n  [ ok ] dependencies         9 pinned packages match\n  [ ok ] env_template         7 variables, placeholders only\n  [warn] env_file             env/bridge.env not created yet; scripts/install.sh writes it\n  [ ok ] data_dir             E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\installed writable; store not created yet (the bridge does that)\n  [warn] frontend_build       app/frontend/dist is not built; run scripts/build-frontend.sh (needs node 20+ and pnpm)\n  [ ok ] frontend_toolchain   node and pnpm found\n"
+      "stdout": "bridge       : 127.0.0.1:8798\nui origin    : http://127.0.0.1:8788\ndata dir     : E:/HermesWorkspace/Temp/rfq-extract-c49s0jf7/installed\npython       : C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe\nRFQ Desk engineer package \u2014 health check (ok)\n  root   E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\pkg\n  python 3.14.9\n  [ ok ] python_version       3.14.9\n  [ ok ] layout               24 expected files present\n  [ ok ] dependencies         9 pinned packages match\n  [ ok ] env_template         7 variables, placeholders only\n  [warn] env_file             env/bridge.env not created yet; scripts/install.sh writes it\n  [ ok ] data_dir             E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\installed writable; store not created yet (the bridge does that)\n  [warn] frontend_build       app/frontend/dist is not built; run scripts/build-frontend.sh (needs node 20+ and pnpm)\n  [ ok ] frontend_toolchain   node and pnpm found\n"
     },
     {
       "step": "health_check",
@@ -133,8 +133,8 @@
         {
           "check": "data_dir",
           "status": "ok",
-          "detail": "E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\data writable; store not created yet (the bridge does that)",
-          "path": "E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\data",
+          "detail": "E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\data writable; store not created yet (the bridge does that)",
+          "path": "E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\data",
           "tables": 0
         },
         {
@@ -201,14 +201,14 @@
         {
           "step": "bridge_started",
           "passed": true,
-          "detail": "listening on 127.0.0.1:55431",
+          "detail": "listening on 127.0.0.1:56240",
           "command": [
             "-m",
             "ai_bridge",
             "--port",
-            "55431",
+            "56240",
             "--data-dir",
-            "E:\\HermesWorkspace\\Temp\\rfq-smoke-rf_te8wj",
+            "E:\\HermesWorkspace\\Temp\\rfq-smoke-ovyeswwg",
             "--ui-origin",
             "http://127.0.0.1:8788"
           ]
@@ -226,7 +226,7 @@
         {
           "step": "status_endpoint_url",
           "passed": true,
-          "detail": "http://127.0.0.1:55431/mcp"
+          "detail": "http://127.0.0.1:56240/mcp"
         },
         {
           "step": "host_guard",
@@ -242,7 +242,7 @@
         {
           "step": "owner_bootstrap_file",
           "passed": true,
-          "detail": "E:\\HermesWorkspace\\Temp\\rfq-smoke-rf_te8wj\\owner-access.html"
+          "detail": "E:\\HermesWorkspace\\Temp\\rfq-smoke-ovyeswwg\\owner-access.html"
         },
         {
           "step": "store_created",
@@ -269,7 +269,7 @@
     {
       "step": "backup",
       "passed": true,
-      "detail": "2 files, 5057 bytes, 27 tables"
+      "detail": "2 files, 5056 bytes, 27 tables"
     },
     {
       "step": "restore",
@@ -284,14 +284,14 @@
     {
       "step": "connector_contract",
       "passed": true,
-      "detail": "mock on 127.0.0.1:55458; OK",
+      "detail": "mock on 127.0.0.1:56264; OK",
       "stdout": "",
-      "stderr": "test_01_authentication_fails_closed (__main__.ContractTests.test_01_authentication_fails_closed) ... ok\ntest_02_sectors_and_capabilities (__main__.ContractTests.test_02_sectors_and_capabilities) ... ok\ntest_03_create_read_update (__main__.ContractTests.test_03_create_read_update) ... ok\ntest_04_publish_requires_approval_then_gives_a_public_url (__main__.ContractTests.test_04_publish_requires_approval_then_gives_a_public_url) ... ok\ntest_05_soft_delete_and_restore (__main__.ContractTests.test_05_soft_delete_and_restore) ... ok\ntest_06_attachments_are_validated_and_hashed (__main__.ContractTests.test_06_attachments_are_validated_and_hashed) ... ok\ntest_07_sync_reports_real_publications_only (__main__.ContractTests.test_07_sync_reports_real_publications_only) ... ok\ntest_08_export_is_not_empty_contract_text (__main__.ContractTests.test_08_export_is_not_empty_contract_text) ... ok\n\n----------------------------------------------------------------------\nRan 8 tests in 0.078s\n\nOK\n"
+      "stderr": "test_01_authentication_fails_closed (__main__.ContractTests.test_01_authentication_fails_closed) ... ok\ntest_02_sectors_and_capabilities (__main__.ContractTests.test_02_sectors_and_capabilities) ... ok\ntest_03_create_read_update (__main__.ContractTests.test_03_create_read_update) ... ok\ntest_04_publish_requires_approval_then_gives_a_public_url (__main__.ContractTests.test_04_publish_requires_approval_then_gives_a_public_url) ... ok\ntest_05_soft_delete_and_restore (__main__.ContractTests.test_05_soft_delete_and_restore) ... ok\ntest_06_attachments_are_validated_and_hashed (__main__.ContractTests.test_06_attachments_are_validated_and_hashed) ... ok\ntest_07_sync_reports_real_publications_only (__main__.ContractTests.test_07_sync_reports_real_publications_only) ... ok\ntest_08_export_is_not_empty_contract_text (__main__.ContractTests.test_08_export_is_not_empty_contract_text) ... ok\n\n----------------------------------------------------------------------\nRan 8 tests in 0.118s\n\nOK\n"
     },
     {
       "step": "serve_ui_refuses_without_dist",
       "passed": true,
-      "detail": "exit 2; error: no built UI at E:\\HermesWorkspace\\Temp\\rfq-extract-u4xorc8f\\pkg\\app\\frontend\\dist"
+      "detail": "exit 2; error: no built UI at E:\\HermesWorkspace\\Temp\\rfq-extract-c49s0jf7\\pkg\\app\\frontend\\dist"
     },
     {
       "step": "frontend_build_fails_loudly",
