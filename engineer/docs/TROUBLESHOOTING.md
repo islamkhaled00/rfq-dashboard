@@ -53,7 +53,8 @@ quoted so they can be searched.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `app/frontend/dist is not built` (warning) | this package ships source, not a prebuilt `dist/` | `bash scripts/build-frontend.sh` |
+| `app/frontend/dist is not built` (warning) | `dist/` was deleted or a rebuild was interrupted | re-extract the archive, or `bash scripts/build-frontend.sh` |
+| `page loads but chunks 404` | serving a stale `dist/` while `index.html` references newer hashed chunks | serve the whole directory, never a partially copied one; a rebuild replaces it atomically |
 | `build-frontend.sh` exits 3 with an offline-store message | `node_modules` absent and the pnpm store lacks the lockfile's packages | run `pnpm fetch` once on a connected host, or copy `node_modules/` |
 | `node N is too old` | Node < 20 | install Node 20+ (the bridge itself does not need Node) |
 | UI loads but every call is `404` | served from a plain static server without `/api/ai` proxy | use nginx (`deploy/nginx/rfq-desk.conf`) or build with the dev bridge URL |

@@ -28,8 +28,8 @@ def main():
     dist = Path(args.dist).resolve()
     if not (dist / 'index.html').is_file():
         print(f'error: no built UI at {dist}\n'
-              f'       run: bash scripts/build-frontend.sh\n'
-              f'       (the package ships the frontend source, not a prebuilt dist/ — see INSTALL.md)',
+              f'       the package ships a prebuilt app/frontend/dist; if yours is gone, rebuild it:\n'
+              f'       bash scripts/build-frontend.sh   (needs node 20+ and node_modules; see INSTALL.md)',
               file=sys.stderr)
         return 2
 
@@ -53,8 +53,11 @@ def main():
                 self.path = '/index.html'
             return super().do_GET()
 
-    print(f'RFQ Desk UI: http://127.0.0.1:{args.port}/rfq  (loopback only)', flush=True)
-    ThreadingHTTPServer(('127.0.0.1', args.port), Handler).serve_forever()
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+    # Print the port the socket actually bound, so --port 0 is usable from a test harness.
+    bound = server.server_address[1]
+    print(f'RFQ Desk UI: http://127.0.0.1:{bound}/rfq  (loopback only)', flush=True)
+    server.serve_forever()
 
 
 if __name__ == '__main__':

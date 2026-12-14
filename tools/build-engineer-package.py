@@ -22,6 +22,13 @@ The build fails (non-zero exit) on:
 
 Every archive carries ``manifest.json``, ``SHA256SUMS-engineer.txt`` and ``VERSION.json``
 with the source commit SHA, per-file sizes and per-file hashes.
+
+Decision 4 (RC.1): the archive ships a **real built frontend** at ``app/frontend/dist``. The
+build refuses to produce an archive when that tree is absent, has no ``index.html``, is too
+small to be a real build, or references an asset that is not inside it — a truncated copy
+must fail loudly at packaging time, not at install time. The runner is
+``node tools/verify-built-dist.mjs``, which serves the packaged tree and crawls its asset
+graph offline.
 """
 from __future__ import annotations
 
@@ -423,6 +430,34 @@ EXTRA_DIRS = {
     ROOT / 'connector_sdk': 'connector_sdk',
 }
 
+# --------------------------------------------------------------------------------------
+# Built frontend (decision 4)
+# --------------------------------------------------------------------------------------
+# ``vite build`` writes ROOT/dist; a packaged tree, once unpacked as the project, writes
+# app/frontend/dist. Either location is accepted, the archive path is always the latter.
+FRONTEND_DIST_PREFIX = 'app/frontend/dist'
+FRONTEND_DIST_CANDIDATES = (ROOT / 'dist', ROOT / 'app' / 'frontend' / 'dist')
+# A real build of this application is ~5.7 MB / 106 files. These floors are deliberately far
+# below that: they exist to catch an empty or half-written tree, not to pin today's size.
+MIN_DIST_BYTES = 250_000
+MIN_DIST_JS_FILES = 8
+MIN_ASSET_BYTES = 64
+
+
+def frontend_dist_source():
+    """The build output this archive ships, or a loud failure explaining how to make one."""
+    for candidate in FRONTEND_DIST_CANDIDATES:
+        if (candidate / 'index.html').is_file():
+            return candidate
+    searched = ', '.join(str(path) for path in FRONTEND_DIST_CANDIDATES)
+    raise SystemExit(
+        'refusing to build: no built frontend found (looked for index.html in '
+        f'{searched}).\n'
+        'The RC.1 package must ship a real dist/, not source only. Build it offline from the\n'
+        'committed lockfile first:\n'
+        '  cd app/frontend && ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build\n'
+        '  node tools/verify-built-dist.mjs --browser        # proves the shell renders')
+
 
 def _reject(path: str):
     """Return why a path must not be packaged, or None."""
@@ -493,11 +528,8 @@ def collect():
         path = ROOT / name
         if path.is_file():
             files[f'app/frontend/{name}'] = path.read_bytes()
-    # A prebuilt UI is packaged when it exists. The RC.1 candidate was built on an offline
-    # host without node_modules, so it ships source + public assets instead; nothing is faked.
-    dist = ROOT / 'app' / 'frontend' / 'dist'
-    if (dist / 'index.html').is_file():
-        add_tree(files, dist, 'app/frontend/dist')
+    # 4b. the real build output; failing here is the point (decision 4)
+    add_tree(files, frontend_dist_source(), FRONTEND_DIST_PREFIX)
     # 5. deployment material this package owns
     for source, target in EXTRA_FILES.items():
         if source.is_file():
@@ -516,6 +548,81 @@ def collect():
 # --------------------------------------------------------------------------------------
 # Build
 # --------------------------------------------------------------------------------------
+def frontend_dist_stats(payload):
+    """Validate the packaged dist and summarise it, or refuse to ship it.
+
+    Everything is checked against the *packaged* payload, not the working tree, so the
+    archive can never contain an index.html whose scripts are absent: that is what a
+    truncated or partially copied build looks like.
+    """
+    prefix = FRONTEND_DIST_PREFIX + '/'
+    paths = [name for name in payload if name.startswith(prefix)]
+    problems = []
+
+    if not paths:
+        problems.append(f'{FRONTEND_DIST_PREFIX}/ is absent from the payload')
+    index_path = prefix + 'index.html'
+    index = payload.get(index_path)
+    html = ''
+    if index is None:
+        problems.append(f'{FRONTEND_DIST_PREFIX}/index.html is missing')
+    else:
+        html = index.decode('utf-8', 'replace')
+        if len(index) < 500:
+            problems.append(f'{FRONTEND_DIST_PREFIX}/index.html is only {len(index)} bytes')
+        if 'id="root"' not in html:
+            problems.append('index.html has no <div id="root"> mount point')
+
+    references = []
+    for pattern in (r'<script[^>]+src="([^"]+)"', r'<link[^>]+href="([^"]+)"'):
+        for match in re.finditer(pattern, html):
+            reference = match.group(1)
+            if reference.startswith(('data:', 'http:', 'https:', '//')):
+                continue
+            if reference not in references:
+                references.append(reference)
+    entry = references[0].lstrip('/') if references else ''
+    if not entry:
+        problems.append('index.html references no entry script')
+    for reference in references:
+        target = prefix + reference.lstrip('/')
+        blob = payload.get(target)
+        if blob is None:
+            problems.append(f'index.html references {reference}, which is not in the archive')
+        elif len(blob) < MIN_ASSET_BYTES:
+            problems.append(f'{reference} is only {len(blob)} bytes (truncated?)')
+
+    javascript = [name for name in paths if name.endswith('.js')]
+    stylesheets = [name for name in paths if name.endswith('.css')]
+    total_bytes = sum(len(payload[name]) for name in paths)
+    if len(javascript) < MIN_DIST_JS_FILES:
+        problems.append(f'only {len(javascript)} javascript chunks (a real build emits '
+                        f'at least {MIN_DIST_JS_FILES})')
+    if total_bytes < MIN_DIST_BYTES:
+        problems.append(f'the dist is only {total_bytes} bytes (a real build is far larger)')
+    if entry and len(payload.get(prefix + entry, b'')) < 1000:
+        problems.append(f'the entry script {entry} is implausibly small')
+
+    if problems:
+        detail = '\n'.join(f'  - {problem}' for problem in problems)
+        raise SystemExit('frontend dist is missing or looks truncated, refusing to build:\n'
+                         f'{detail}\n'
+                         'Rebuild it with `cd app/frontend && ./node_modules/.bin/vite build`, '
+                         'then rerun this builder.')
+
+    return {
+        'prebuilt': True,
+        'root': FRONTEND_DIST_PREFIX,
+        'entry': entry,
+        'files': len(paths),
+        'bytes': total_bytes,
+        'javascript_files': len(javascript),
+        'stylesheet_files': len(stylesheets),
+        'index_references': len(references),
+        'verified_by': 'tools/verify-built-dist.mjs (serves the tree and crawls the asset graph)',
+    }
+
+
 def git(*args):
     try:
         return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True,
@@ -588,6 +695,7 @@ def build(out_dir, quiet=False, version=VERSION, deterministic=False):
         }.items()
     })
 
+    frontend = frontend_dist_stats(payload)
     findings = scan_payload(payload)
     fatal = [f for f in findings if f['severity'] == 'high']
     if fatal:
@@ -610,6 +718,8 @@ def build(out_dir, quiet=False, version=VERSION, deterministic=False):
         'source': {key: source[key] for key in ('branch', 'commit', 'commit_date')},
         'manifest': 'manifest.json',
         'checksums': 'SHA256SUMS-engineer.txt',
+        'frontend': {'prebuilt': True, 'dist': frontend['root'], 'entry': frontend['entry'],
+                     'files': frontend['files'], 'bytes': frontend['bytes']},
     }
     payload['VERSION.json'] = (json.dumps(version_doc, indent=2) + '\n').encode('utf-8')
     checksums['VERSION.json'] = hashlib.sha256(payload['VERSION.json']).hexdigest()
@@ -621,10 +731,13 @@ def build(out_dir, quiet=False, version=VERSION, deterministic=False):
         'built_at': built_at,
         'builder': 'tools/build-engineer-package.py',
         'source': source,
+        'frontend': frontend,
         'totals': {
             'files_total': len(payload) + 2,    # + manifest.json + SHA256SUMS-engineer.txt
             'files_listed': len(payload),
             'bytes_listed': total_bytes,
+            'frontend_files': frontend['files'],
+            'frontend_bytes': frontend['bytes'],
             'bridge_tools': len(names),
             'bridge_scopes': len(scopes),
             'schema_tables': table_count,
@@ -652,6 +765,7 @@ def build(out_dir, quiet=False, version=VERSION, deterministic=False):
         'INSTALL.md', 'manifest.json', 'VERSION.json', 'SHA256SUMS-engineer.txt',
         'app/backend/ai_bridge/server.py', 'app/backend/ai_bridge/__main__.py',
         'app/frontend/package.json', 'app/frontend/pnpm-lock.yaml', 'app/requirements.txt',
+        'app/frontend/dist/index.html',
         'db/schema.sql', 'db/init-db.py', 'env/bridge.env.example',
         'scripts/install.sh', 'scripts/start-bridge.sh', 'scripts/health-check.py',
         'scripts/smoke-test.py', 'scripts/backup.py', 'scripts/restore.py',
@@ -683,7 +797,9 @@ def build(out_dir, quiet=False, version=VERSION, deterministic=False):
     blob = target.read_bytes()
     result = {'path': str(target), 'files': len(payload), 'tools': len(names),
               'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest(),
-              'source_commit': source['commit'], 'secret_findings': len(findings)}
+              'source_commit': source['commit'], 'secret_findings': len(findings),
+              'frontend_files': frontend['files'], 'frontend_bytes': frontend['bytes'],
+              'frontend_entry': frontend['entry']}
     if not quiet:
         print(json.dumps(result, indent=1))
     return result

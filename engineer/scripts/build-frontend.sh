@@ -5,9 +5,9 @@
 #   bash scripts/build-frontend.sh --offline       # pnpm install --offline from the store
 #   bash scripts/build-frontend.sh --no-install    # node_modules already populated
 #
-# This archive intentionally ships the frontend source and public assets, not a prebuilt
-# dist/ (the packaging host was offline and had no node_modules). The build is reproducible
-# from the lockfile: the same pnpm-lock.yaml must produce the same graph.
+# The archive already ships a built app/frontend/dist (index.html + hashed chunks), so this
+# script is only needed to rebuild or to change the source. The build is reproducible from
+# the committed pnpm-lock.yaml: the same lockfile must produce the same dependency graph.
 
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_common.sh"

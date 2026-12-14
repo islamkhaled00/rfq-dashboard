@@ -96,18 +96,28 @@ python3 scripts/smoke-test.py              # starts the bridge, asserts the cont
 `--no-venv`. It writes `env/bridge.env` with mode `600` and refuses to overwrite an
 existing one.
 
-### Build the frontend
+### The frontend is already built
+
+`app/frontend/dist/` ships in the archive: `index.html`, the hashed JS/CSS chunks, the
+fonts, the images and the `rfq-module/` assets. Nothing has to be installed or compiled to
+open the UI.
 
 ```bash
-bash scripts/build-frontend.sh
-# → app/frontend/dist/  (index.html + assets)
+python3 scripts/serve-ui.py --port 8788     # http://127.0.0.1:8788/rfq
 ```
 
-The archive ships the frontend **source and public assets**, not a prebuilt `dist/`: the
-build machine for this candidate had no `node_modules` and the packaging run is offline by
-policy. `scripts/build-frontend.sh` fails with a clear message (exit 3) if `node_modules` is
-missing and the pnpm store is not available offline, instead of leaving a half-built tree.
-`health-check.py` reports the missing `dist/` as a warning, not a failure.
+Rebuild only if you change the frontend source. The build needs node 20+ and a `node_modules`
+that matches the committed lockfile; on a host without network use
+`bash scripts/build-frontend.sh --offline` after priming the pnpm store, or
+`--no-install` when `node_modules` is already populated:
+
+```bash
+bash scripts/build-frontend.sh              # → app/frontend/dist/  (index.html + assets)
+```
+
+The lockfile is authoritative: the package was built from it and no dependency version was
+changed to make the build succeed. `health-check.py` reports the dist state (file count and
+size) and treats a missing `dist/` as a warning, because the running bridge does not need it.
 
 ## 4. Run
 
@@ -115,7 +125,7 @@ missing and the pnpm store is not available offline, instead of leaving a half-b
 # terminal 1 — bridge (port 8798 by default)
 bash scripts/start-bridge.sh
 
-# terminal 2 — UI (port 8788), once dist/ exists
+# terminal 2 — UI (port 8788), serving the shipped app/frontend/dist
 python3 scripts/serve-ui.py --port 8788
 ```
 
@@ -156,7 +166,7 @@ owner session or a client bearer token, and that is the correct answer.
 | environment | `python3 scripts/health-check.py` | exit 0, `"status": "ok"` |
 | runtime contract | `python3 scripts/smoke-test.py` | exit 0, `"passed": true` |
 | schema | `python3 db/init-db.py --check --data-dir /srv/rfq-data` | 27 tables, `integrity ok` |
-| UI build | `test -f app/frontend/dist/index.html` | exists after `build-frontend.sh` |
+| UI assets | `test -f app/frontend/dist/index.html` | present in the archive (no build needed) |
 | backup | `python3 scripts/backup.py --data-dir /srv/rfq-data` | archive + sha256 printed |
 
 ## 6. Production

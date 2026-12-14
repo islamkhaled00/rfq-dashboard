@@ -30,6 +30,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import sqlite3
@@ -50,6 +51,7 @@ EXPECTED_ENTRIES = (
     'INSTALL.md', 'manifest.json', 'VERSION.json', 'SHA256SUMS-engineer.txt',
     'app/backend/ai_bridge/server.py', 'app/backend/ai_bridge/__main__.py',
     'app/frontend/package.json', 'app/frontend/pnpm-lock.yaml', 'app/frontend/src/main.tsx',
+    'app/frontend/dist/index.html', 'app/frontend/dist/rfq-module/editor.html',
     'app/frontend/public/rfq-module/editor.html', 'app/requirements.txt',
     'db/schema.sql', 'db/init-db.py',
     'env/bridge.env.example',
@@ -322,10 +324,85 @@ def main():
                 mock.kill()
                 mock.communicate(timeout=10)
 
-        # --- 9. honest failure paths --------------------------------------------------
-        ui = run([python, 'scripts/serve-ui.py', '--port', '0'], cwd=package, timeout=60)
-        record('serve_ui_refuses_without_dist', ui['code'] == 2,
+        # --- 9. the shipped frontend, from the artifact, with no build step -----------------
+        dist = package / 'app' / 'frontend' / 'dist'
+        dist_files = [path for path in dist.rglob('*') if path.is_file()] if dist.is_dir() else []
+        index_blob = (dist / 'index.html').read_bytes() if (dist / 'index.html').is_file() else b''
+        html = index_blob.decode('utf-8', 'replace')
+        references = []
+        for pattern in (r'<script[^>]+src="([^"]+)"', r'<link[^>]+href="([^"]+)"'):
+            for match in re.finditer(pattern, html):
+                reference = match.group(1)
+                if reference.startswith(('data:', 'http:', 'https:', '//')):
+                    continue
+                if reference not in references:
+                    references.append(reference)
+        missing = [ref for ref in references if not (dist / ref.lstrip('/')).is_file()]
+        dist_bytes = sum(path.stat().st_size for path in dist_files)
+        javascript = [path for path in dist_files if path.suffix == '.js']
+        dist_ok = (bool(index_blob) and 'id="root"' in html and not missing
+                   and len(javascript) >= 20 and dist_bytes >= 1_000_000)
+        entry = (references[0].lstrip('/') if references else '')
+        record('frontend_dist', dist_ok,
+               f'{len(dist_files)} files, {dist_bytes} bytes, {len(javascript)} chunks, '
+               f'entry {entry}, all {len(references)} index references present'
+               if dist_ok else
+               f'{len(dist_files)} files, {dist_bytes} bytes, missing {missing[:5]}',
+               entry=entry, references=references)
+
+        # The UI server must refuse a directory with no index.html, and must serve the real one.
+        empty = workdir / 'empty-dist'
+        empty.mkdir()
+        ui = run([python, 'scripts/serve-ui.py', '--port', '0', '--dist', str(empty)], cwd=package,
+                 timeout=60)
+        record('serve_ui_refuses_empty_dist', ui['code'] == 2,
                f'exit {ui["code"]}; ' + (ui['stderr'].strip().splitlines() or [''])[0][:120])
+
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            ui_port = probe.getsockname()[1]
+        ui_server = subprocess.Popen([python, 'scripts/serve-ui.py', '--port', str(ui_port)],
+                                     cwd=str(package), stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, errors='replace')
+        served = []
+        try:
+            base = f'http://127.0.0.1:{ui_port}'
+            for _ in range(100):
+                if ui_server.poll() is not None:
+                    break
+                try:
+                    with urllib.request.urlopen(base + '/', timeout=1) as response:
+                        served.append((('/', response.status,
+                                       response.headers.get('content-type', ''))))
+                        html_served = response.read().decode('utf-8', 'replace')
+                    break
+                except Exception:       # noqa: BLE001 - still starting up
+                    time.sleep(0.1)
+            if served:
+                html_served = (package / 'app' / 'frontend' / 'dist' / 'index.html').read_text(
+                    encoding='utf-8', errors='replace')
+                script = (re.search(r'<script[^>]+src="([^"]+)"', html_served) or [None, ''])[1]
+                stylesheet = (re.search(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"',
+                                        html_served) or [None, ''])[1]
+                for asset in (script, stylesheet):
+                    if not asset:
+                        continue
+                    with urllib.request.urlopen(base + asset, timeout=5) as response:
+                        body = response.read()
+                        served.append((asset, response.status,
+                                       response.headers.get('content-type', ''), len(body)))
+            statuses = [entry[1] for entry in served]
+            record('serve_ui_serves_dist', statuses == [200, 200, 200],
+                   'index.html 200, entry script 200, stylesheet 200 from the extracted package '
+                   f'({len(served)} requests)' if statuses == [200, 200, 200]
+                   else f'statuses {served}', served=served)
+        finally:
+            ui_server.terminate()
+            try:
+                ui_server.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                ui_server.kill()
+                ui_server.communicate(timeout=10)
 
         build = run([bash, 'scripts/build-frontend.sh', '--offline'], cwd=package, timeout=120) \
             if bash else {'code': None, 'stdout': '', 'stderr': 'bash unavailable'}
@@ -336,13 +413,6 @@ def main():
                f'exit {build["code"]} without node_modules; no half-built tree' if loud
                else 'frontend build unexpectedly succeeded or said nothing useful',
                stdout=build['stdout'][-1200:], stderr=build['stderr'][-800:])
-
-        # --- 10. frontend build state (honest, not fatal) -----------------------------
-        dist = package / 'app' / 'frontend' / 'dist'
-        record('frontend_dist', (dist / 'index.html').is_file(),
-               'prebuilt dist present' if (dist / 'index.html').is_file() else
-               'not prebuilt (no node_modules on the packaging host); '
-               'scripts/build-frontend.sh is the documented step', soft=True)
 
     except Exception as failure:      # noqa: BLE001 - evidence must survive a crash
         record('verifier', False, f'{type(failure).__name__}: {failure}')
