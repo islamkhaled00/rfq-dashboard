@@ -11,6 +11,10 @@ What it does, in a fresh temporary directory that is never inside the repository
 2. refuses forbidden material (owner env files, `wrangler.toml`, databases, archives, keys);
 3. re-runs the builder's secret scanner over the extracted tree;
 4. runs the shipped `scripts/verify-package.py` and `scripts/health-check.py --json`;
+4b. validates the shipped `app/frontend/dist` from the extracted tree (index.html, every asset
+   it references, chunk count and total size) and proves `scripts/serve-ui.py` serves it —
+   `index.html`, the entry chunk and the stylesheet, all HTTP 200 — while still refusing a
+   directory that has no build;
 5. initialises a data directory with `db/init-db.py --schema-only` (standard library only),
    then checks the table set against the shipped schema;
 6. runs `scripts/smoke-test.py`, which starts the real bridge on a loopback port with a
