@@ -26,7 +26,8 @@ from urllib.parse import parse_qs, urlsplit
 BANNER = '=' * 78
 RESERVED = {'CON', 'PRN', 'AUX', 'NUL'}
 UNSAFE = re.compile(r'[<>:"|?*\x00-\x1f]')
-STATE = {'rfqs': {}, 'sectors': [], 'suppliers': {}, 'quotations': {}, 'attachments': {}}
+STATE = {'rfqs': {}, 'sectors': [], 'suppliers': {}, 'quotations': {}, 'attachments': {},
+         'publications': []}
 
 
 def now():
@@ -66,6 +67,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('cache-control', 'no-store')
         self.end_headers()
         self.wfile.write(payload)
+
+    def recorded(self, operation, ident, data, status, payload):
+        """Log the exact request a publication call carried, then answer.
+
+        Every attempt is logged, including a refusal, because an attempt is what a transport
+        binding test must be able to see; the accepted/refused distinction is in `status`.
+        """
+        STATE['publications'].append({
+            'operation': operation, 'rfq_id': ident, 'at': now(), 'status': status,
+            'request': data, 'platform': (data or {}).get('platform'),
+            'revision_sha256': (data or {}).get('revision_sha256'),
+            'approval_id': (data or {}).get('approval_id'),
+            'attachments': (data or {}).get('attachments'),
+        })
+        return self.send_json(status, payload)
 
     def body(self):
         length = int(self.headers.get('content-length') or 0)
@@ -128,6 +144,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {'items': items, 'total': len(items)})
             if tail == ['export'] and method == 'GET':
                 return self.export(query)
+            if tail == ['publications'] and method == 'GET':
+                # Everything this connector was actually asked to publish, as it received it.
+                # A binding test asserts the stored intent equals the approved one; an empty log
+                # is the proof that a refused approval opened no connection at all.
+                return self.send_json(200, {'items': list(STATE['publications']),
+                                            'total': len(STATE['publications'])})
             if tail == ['sync'] and method == 'POST':
                 return self.sync()
             if len(tail) >= 2 and tail[0] == 'rfqs':
@@ -189,18 +211,23 @@ class Handler(BaseHTTPRequestHandler):
             record['status'] = 'approved'
             return self.send_json(200, {'id': ident, 'revision': record['revision'], 'status': 'approved'})
         if action == 'publish' and method == 'POST':
+            data = self.body() or {}
             if record['status'] != 'approved':
-                return self.send_json(409, {'error': 'not_approved',
-                                            'detail': 'approve the current revision first'})
+                return self.recorded('publish', ident, data, 409,
+                                     {'error': 'not_approved',
+                                      'detail': 'approve the current revision first'})
             url = f"https://mock.invalid/rfq/{ident}"
             record['status'] = 'published'
             record['reporting']['publishedAt'] = now()
             record['reporting']['reference'] = ident
-            return self.send_json(202, {'id': ident, 'url': url, 'published_at': now(), 'mock': True})
+            return self.recorded('publish', ident, data, 202,
+                                 {'id': ident, 'url': url, 'published_at': now(), 'mock': True})
         if action == 'unpublish' and method == 'POST':
+            data = self.body() or {}
             record['status'] = 'approved'
             record['reporting']['publishedAt'] = None
-            return self.send_json(200, {'id': ident, 'published': False, 'withdrawn_at': now()})
+            return self.recorded('unpublish', ident, data, 200,
+                                 {'id': ident, 'published': False, 'withdrawn_at': now()})
         if action == 'restore' and method == 'POST':
             record['collection'] = 'active'
             return self.send_json(200, {'id': ident, 'collection': 'active'})

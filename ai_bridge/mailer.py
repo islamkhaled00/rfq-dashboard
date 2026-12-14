@@ -1,4 +1,12 @@
-"""Email engine: provider interface, state machine, duplicate-send prevention, audit."""
+"""Email engine: provider interface, state machine, duplicate-send prevention, audit.
+
+One rule shapes this module: a provider is handed the message built from the stored row and the
+stored attachments, in the same canonical shape the owner approval covers
+(:func:`approval_payload`). A provider therefore receives exactly what was approved - recipients,
+cc, bcc, subject, body and every attachment digest - and nothing else. A field that is not part
+of the message cannot be smuggled in, and an approved field that is missing from the message
+(an attachment whose bytes vanished, say) refuses the send instead of quietly dropping it.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -7,7 +15,10 @@ import smtplib
 import time
 from email.message import EmailMessage
 
+from .attachments import Attachments
 from .store import BridgeError
+
+FROM_ADDRESS = 'noreply@rfq-desk.local'
 
 STATES = ('draft', 'pending_approval', 'approved', 'queued', 'sending', 'sent',
           'delivered', 'failed', 'held', 'cancelled')
@@ -23,6 +34,76 @@ ALLOWED = {
 }
 
 
+def sha256_text(text):
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def approval_payload(email, attachments=()):
+    """Canonical form of one send, derived from the stored row and its stored attachments.
+
+    This mirrors the bridge's own payload builder, so the digest an owner approves is computed
+    over exactly these fields, and the transport view (:func:`transport_view`) can be compared
+    to it field by field. `updated_at` is the approval's freshness stamp: any state change
+    after the approval rewrites it and therefore invalidates the approval.
+    """
+    body = email.get('body') or ''
+    return {
+        'email_id': email['id'], 'rfq_id': email['rfq_id'],
+        'recipients': sorted(email.get('recipients') or []),
+        'cc': sorted(email.get('cc') or []), 'bcc': sorted(email.get('bcc') or []),
+        'subject': email.get('subject') or '',
+        'body_sha256': sha256_text(body), 'body_bytes': len(body.encode('utf-8')),
+        'updated_at': email.get('updated_at') or '',
+        'attachments': [{'language': item['language'], 'slot': item['slot'],
+                         'name': item['name'], 'sha256': item['sha256']}
+                        for item in attachments],
+    }
+
+
+def render_message(message):
+    """Build the MIME document for one transport message (shared by every provider)."""
+    email = EmailMessage()
+    email['From'] = message.get('from') or FROM_ADDRESS
+    email['To'] = ', '.join(message['to'])
+    if message.get('cc'):
+        email['Cc'] = ', '.join(message['cc'])
+    if message.get('bcc'):
+        email['Bcc'] = ', '.join(message['bcc'])
+    email['Subject'] = message['subject']
+    email.set_content(message.get('body') or '')
+    for attachment in message.get('attachments') or []:
+        content_type = attachment.get('content_type') or 'application/octet-stream'
+        maintype, _, subtype = content_type.partition('/')
+        email.add_attachment(attachment['content'], maintype=maintype or 'application',
+                             subtype=subtype or 'octet-stream', filename=attachment['name'])
+    return email
+
+
+def envelope(message):
+    """Every address this send has to reach: to, cc and bcc."""
+    return list(message['to']) + list(message.get('cc') or []) + list(message.get('bcc') or [])
+
+
+def transport_view(message):
+    """What a transport actually carries, expressed in the approval payload's shape.
+
+    Attachment digests are recomputed from the bytes the provider received, and the body digest
+    from the body it received, so the comparison is against the payload on the wire - never
+    against the row the engine read. `updated_at` is excluded: it is the approval's freshness
+    stamp, not a message field.
+    """
+    files = message.get('attachments') or []
+    payload = approval_payload(
+        {'id': message.get('email_id'), 'rfq_id': message.get('rfq_id'),
+         'recipients': message['to'], 'cc': message.get('cc'), 'bcc': message.get('bcc'),
+         'subject': message['subject'], 'body': message.get('body') or '',
+         'updated_at': ''},
+        [{'language': item.get('language'), 'slot': item.get('slot'), 'name': item['name'],
+          'sha256': hashlib.sha256(item['content']).hexdigest()} for item in files])
+    payload.pop('updated_at')
+    return payload
+
+
 class TestProvider:
     name = 'test'
 
@@ -35,6 +116,42 @@ class TestProvider:
         return {'accepted': True, 'state': 'sent', 'provider_id': 'test-' + hashlib.sha256(str(time.time()).encode()).hexdigest()[:12]}
 
 
+class RecordingProvider:
+    """Mock SMTP transport: records the exact message it was asked to put on the wire.
+
+    It renders the real MIME document with the same function :class:`SMTPProvider` uses, keeps
+    the rendered bytes and the canonical transport view, and opens no socket - nothing leaves
+    the process. Injected through ``Mailer(store, provider=...)`` it is the capture point for
+    "the approved payload is what reached transport" tests.
+    """
+
+    name = 'recording'
+
+    def __init__(self, failing=False):
+        self.failing = bool(failing)
+        self.calls = []
+
+    def fail(self, failing=True):
+        self.failing = bool(failing)
+        return self
+
+    def send(self, message):
+        rendered = render_message(message)
+        raw = rendered.as_bytes()
+        self.calls.append({
+            'transport': transport_view(message),
+            'envelope': envelope(message),
+            'mime_bytes': len(raw),
+            'mime_sha256': hashlib.sha256(raw).hexdigest(),
+            'mime_raw': raw,
+            'sent_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        })
+        if self.failing:
+            return {'accepted': False, 'state': 'failed', 'error': 'recording provider failure'}
+        return {'accepted': True, 'state': 'sent',
+                'provider_id': 'rec-' + str(len(self.calls))}
+
+
 class SMTPProvider:
     name = 'smtp'
 
@@ -42,11 +159,7 @@ class SMTPProvider:
         self.host, self.port, self.username, self.password, self.starttls = host, port, username, password, starttls
 
     def send(self, message):
-        email = EmailMessage()
-        email['From'] = message['from']
-        email['To'] = ', '.join(message['to'])
-        email['Subject'] = message['subject']
-        email.set_content(message['body'])
+        email = render_message(message)
         try:
             with smtplib.SMTP(self.host, self.port, timeout=20) as server:
                 if self.starttls:
@@ -61,9 +174,11 @@ class SMTPProvider:
 
 
 class Mailer:
-    def __init__(self, store, provider=None):
+    def __init__(self, store, provider=None, attachments=None):
         self.store = store
         self.provider = provider or TestProvider()
+        # The attachment set is the one the approval covers; sending must use the same source.
+        self.attachments = attachments or Attachments(store)
         with store.tx() as db:
             db.execute('CREATE TABLE IF NOT EXISTS emails (id TEXT PRIMARY KEY, rfq_id TEXT, state TEXT, subject TEXT, body TEXT, recipients TEXT, dedupe TEXT UNIQUE, created_at TEXT, updated_at TEXT, provider TEXT, provider_id TEXT, error TEXT, events TEXT, cc TEXT, bcc TEXT)')
 
@@ -109,13 +224,43 @@ class Mailer:
                        (target, stamp, json.dumps(events), ident))
         return self.get(ident)
 
+    def attachment_set(self, rfq_id):
+        """The verified bytes of every attachment the approval covers.
+
+        `Attachments.read` recomputes the digest of the bytes it returns, so a replaced or
+        truncated blob raises here rather than being attached as something else.
+        """
+        files = []
+        for item in self.attachments.list(rfq_id):
+            record, blob = self.attachments.read(rfq_id, item['language'], item['slot'])
+            files.append({**record, 'content': blob})
+        return files
+
+    def transport_message(self, email, files):
+        """The message a provider receives: exactly the approved fields, nothing more."""
+        intent = approval_payload(email, files)
+        return {
+            'from': FROM_ADDRESS,
+            'to': list(intent['recipients']), 'cc': list(intent['cc']),
+            'bcc': list(intent['bcc']), 'subject': intent['subject'],
+            'body': email.get('body') or '',
+            'email_id': intent['email_id'], 'rfq_id': intent['rfq_id'],
+            'attachments': [{'language': item['language'], 'slot': item['slot'],
+                             'name': item['name'], 'sha256': item['sha256'],
+                             'content_type': item.get('type') or 'application/octet-stream',
+                             'content': item['content']} for item in files],
+        }
+
     def send(self, ident):
         email = self.get(ident)
         if email['state'] != 'queued':
             raise BridgeError(409, 'Email must be queued before sending')
+        # Build the whole message before the row leaves 'queued': a missing or corrupted
+        # attachment must refuse the send, never produce a partial external email.
+        files = self.attachment_set(email['rfq_id'])
+        message = self.transport_message(email, files)
         self.transition(ident, 'sending', 'engine')
-        result = self.provider.send({'to': email['recipients'], 'subject': email['subject'],
-                                     'body': email['body'], 'from': 'noreply@rfq-desk.local'})
+        result = self.provider.send(message)
         stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
         delivered = bool(result.get('accepted'))
         state = 'sent' if delivered else 'failed'
