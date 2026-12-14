@@ -1,0 +1,55 @@
+# systemd unit — RFQ Desk bridge (engineer-hosted half)
+#
+#   sudo install -m 0644 deploy/systemd/rfq-bridge.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now rfq-bridge
+#   journalctl -u rfq-bridge -f
+#
+# Assumptions, adjust to your host:
+#   /srv/rfq-desk  extracted package (this directory)
+#   /srv/rfq-data  data directory, OUTSIDE the package tree, owned by the service user
+#   /etc/rfq/bridge.env  copy of env/bridge.env (mode 0600, owned by the service user)
+#
+# The service binds 127.0.0.1 only. Do not add a tunnel or a public port here.
+
+[Unit]
+Description=RFQ Desk bridge (loopback MCP + owner REST, engineer-hosted)
+Documentation=file:/srv/rfq-desk/docs/OPERATIONS.md
+After=network-online.target
+Wants=network-online.target
+# The bridge fails closed when the owner gateway is unreachable; it must not be restarted
+# in a tight loop just because the network is down, hence RestartSec below.
+
+[Service]
+Type=simple
+User=rfq
+Group=rfq
+WorkingDirectory=/srv/rfq-desk/app/backend
+EnvironmentFile=/etc/rfq/bridge.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/srv/rfq-desk/.venv/bin/python -m ai_bridge --port 8798 \
+          --data-dir /srv/rfq-data --ui-origin http://127.0.0.1:8788
+# The bridge validates Host; keep the proxy pointed at 127.0.0.1:8798.
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+
+# --- hardening ---------------------------------------------------------------------
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+# The store, attachments and backups are the only writable paths.
+ReadWritePaths=/srv/rfq-data
+# Owner credentials must never be readable by this process: they are not in the env file.
+
+[Install]
+WantedBy=multi-user.target
