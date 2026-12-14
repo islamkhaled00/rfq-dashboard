@@ -1,0 +1,220 @@
+{
+  "_comment": "The split. One unit = one session. A role is implementer or auditor; the auditor runs after every implementer is merged and must exist before approval.",
+  "schema": "multi-session-delivery/plan@1",
+  "project": "RFQ Desk v19 RC.1",
+  "base": "v19",
+  "gate": "python -m unittest discover -s ai_bridge -p \"test_*.py\" -t .",
+  "units": [
+    {
+      "id": "u1",
+      "title": "RC.1-B.1 harness lifecycle, B.2 migration compatibility, owner migration and rollback runbook",
+      "role": "implementer",
+      "owns": [
+        "ai_bridge/test_d1_migration.py",
+        "ai_bridge/test_rotation_stress.py",
+        "owner-gateway/migrations/**",
+        "docs/migration/**"
+      ],
+      "forbids": [
+        "owner-gateway/worker.js",
+        "ai_bridge/server.py"
+      ],
+      "depends": [],
+      "accept": [
+        "python -m unittest ai_bridge.test_d1_migration",
+        "python -m unittest ai_bridge.test_rotation_stress"
+      ],
+      "skills": [
+        "systematic-debugging",
+        "verification-before-completion"
+      ],
+      "tools": [
+        "python",
+        "node"
+      ],
+      "deliverable": "migration suite green in normal and reverse order, compatibility evidence, runbook"
+    },
+    {
+      "id": "u2",
+      "title": "RC.1-C approval binding for email and publication with mock SMTP and mock connector",
+      "role": "implementer",
+      "owns": [
+        "ai_bridge/test_rc1_binding.py",
+        "ai_bridge/mailer.py",
+        "ai_bridge/connectors.py",
+        "mock_connector/**"
+      ],
+      "forbids": [
+        "owner-gateway/worker.js"
+      ],
+      "depends": [
+        "u1"
+      ],
+      "accept": [
+        "python -m unittest ai_bridge.test_rc1_binding",
+        "python -m unittest ai_bridge.test_approvals"
+      ],
+      "skills": [
+        "test-driven-development",
+        "verification-before-completion"
+      ],
+      "tools": [
+        "python"
+      ],
+      "deliverable": "payload-bound approvals proven against captured mock transport requests"
+    },
+    {
+      "id": "u3",
+      "title": "RC.1-D authorization matrix, platform isolation, API and OAuth credential lifecycle",
+      "role": "implementer",
+      "owns": [
+        "owner-gateway/worker.js",
+        "owner-gateway/operation-policy.js",
+        "ai_bridge/authz.py",
+        "ai_bridge/test_owner_gateway.py"
+      ],
+      "forbids": [
+        "ai_bridge/server.py"
+      ],
+      "depends": [
+        "u1"
+      ],
+      "accept": [
+        "python -m unittest ai_bridge.test_owner_gateway"
+      ],
+      "skills": [
+        "security-review",
+        "verification-before-completion"
+      ],
+      "tools": [
+        "python",
+        "node"
+      ],
+      "deliverable": "policy coverage for all 55 tools plus adversarial and lifecycle evidence"
+    },
+    {
+      "id": "u4",
+      "title": "RC.1-E PDF isolation, 12-column Excel contract, dashboard smoke, CI",
+      "role": "implementer",
+      "owns": [
+        "ai_bridge/test_pdf_isolation.py",
+        "tools/pdf/**",
+        ".github/workflows/**",
+        "qa/pdf/**"
+      ],
+      "forbids": [
+        "owner-gateway/**"
+      ],
+      "depends": [
+        "u1",
+        "u2",
+        "u3"
+      ],
+      "accept": [
+        "python -m unittest ai_bridge.test_pdf_isolation"
+      ],
+      "skills": [
+        "webapp-testing",
+        "verification-before-completion"
+      ],
+      "tools": [
+        "python",
+        "node"
+      ],
+      "deliverable": "three-RFQ PDF artifacts with no cross-tenant leakage, Excel contract regression, CI"
+    },
+    {
+      "id": "u5",
+      "title": "RC.1-F sanitized engineer package with manifest, hashes and clean install",
+      "role": "implementer",
+      "owns": [
+        "tools/build-engineer-package.py",
+        "engineer/**",
+        "docs/deployment/**"
+      ],
+      "forbids": [
+        "ai_bridge/**",
+        "owner-gateway/**"
+      ],
+      "depends": [
+        "u1",
+        "u2",
+        "u3",
+        "u4"
+      ],
+      "accept": [
+        "python tools/build-engineer-package.py --version v19-rc.1"
+      ],
+      "skills": [
+        "verification-before-completion"
+      ],
+      "tools": [
+        "python",
+        "node"
+      ],
+      "deliverable": "package built from the frozen commit and installed in a clean temp directory"
+    },
+    {
+      "id": "u6",
+      "title": "RC.1-G/H owner deployment preparation, ChatGPT MCP guide, credential handoff",
+      "role": "implementer",
+      "owns": [
+        "docs/rc1/**",
+        "qa/RC1_MASTER_STATUS.md"
+      ],
+      "forbids": [
+        "ai_bridge/**",
+        "owner-gateway/**"
+      ],
+      "depends": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5"
+      ],
+      "accept": [
+        "bash tools/run-acceptance.sh"
+      ],
+      "skills": [
+        "grounded-citations"
+      ],
+      "tools": [
+        "bash"
+      ],
+      "deliverable": "deployment checklist, verification matrix, integration guide, missing-input list"
+    },
+    {
+      "id": "aud",
+      "title": "audit the integrated project",
+      "role": "auditor",
+      "owns": [
+        "qa/audit/**"
+      ],
+      "forbids": [
+        "ai_bridge/**",
+        "owner-gateway/**"
+      ],
+      "depends": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6"
+      ],
+      "accept": [
+        "python -m unittest discover -s ai_bridge -p \"test_*.py\" -t ."
+      ],
+      "skills": [
+        "security-review",
+        "webapp-testing"
+      ],
+      "tools": [
+        "python",
+        "node"
+      ],
+      "deliverable": "audit.md with verdict and the commands that were run"
+    }
+  ]
+}

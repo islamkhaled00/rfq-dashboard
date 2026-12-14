@@ -1,0 +1,9 @@
+{
+  "schema": "delivery-workflow/state@1",
+  "project": "RFQ Desk v19 RC.1",
+  "base": "v19",
+  "gate": "python -m unittest discover -s ai_bridge -p \"test_*.py\" -t .",
+  "phase": 1,
+  "createdAt": "2026-12-14T20:04:11.613Z",
+  "history": []
+}
