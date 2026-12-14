@@ -36,11 +36,64 @@ module at all: the owner REST surface never calls `require()`.
 """
 from __future__ import annotations
 
+import os
+
 from .central import PLATFORMS
 from .store import BridgeError
 
 #: The three approved access modes. `all` is always an explicit, audited owner grant.
 MODES = ('none', 'selected', 'all')
+
+# --------------------------------------------------------------------------------------
+# Runtime enforcement switch (RC.1 Decision 3)
+# --------------------------------------------------------------------------------------
+# ``RFQ_REQUIRE_WORKER`` is not a test flag: it is the operator's way of saying "this process
+# may only act on an Owner Gateway decision". It is *additive* with ``OWNER_GATEWAY_REQUIRED``
+# and production, so the three can never disagree: whatever sets one of them makes the
+# gateway authoritative, and an authoritative gateway that cannot answer refuses the call
+# instead of falling back to the local SQLite view.
+ENFORCEMENT_ENVIRONMENTS = ('RFQ_REQUIRE_WORKER', 'OWNER_GATEWAY_REQUIRED')
+TRUTHY = ('1', 'true', 'yes', 'on')
+PRODUCTION_ENVIRONMENTS = ('production', 'prod')
+
+
+def worker_switch(env=None) -> bool:
+    """True when ``RFQ_REQUIRE_WORKER`` - the operator's runtime switch - is on.
+
+    Kept separate from :func:`worker_required` so a startup refusal can say whether the switch
+    caused it or the deployment environment did.
+    """
+    env = os.environ if env is None else env
+    return str(env.get('RFQ_REQUIRE_WORKER') or '').strip().lower() in TRUTHY
+
+
+def worker_required(env=None) -> bool:
+    """True when this process must obtain an Owner Gateway decision for every protected call.
+
+    Production always implies it, exactly as :class:`~ai_bridge.owngateway.OwnerGateway`
+    already enforces; naming it here keeps one answer for the whole process.
+    """
+    env = os.environ if env is None else env
+    if worker_switch(env):
+        return True
+    if any(str(env.get(key) or '').strip().lower() in TRUTHY
+           for key in ENFORCEMENT_ENVIRONMENTS if key != 'RFQ_REQUIRE_WORKER'):
+        return True
+    return str(env.get('APP_ENV', '')).strip().lower() in PRODUCTION_ENVIRONMENTS
+
+
+def enforcement_environment(env=None) -> dict:
+    """The environment the gateway client is built from, with the switch applied.
+
+    ``OwnerGateway`` reads ``OWNER_GATEWAY_REQUIRED`` from its environment. Normalising the
+    switch here means ``RFQ_REQUIRE_WORKER=1`` reaches the same code path - and the same clear
+    startup refusal when the URL or the service secret is missing - without a second, weaker
+    interpretation of "required" anywhere else.
+    """
+    merged = dict(os.environ if env is None else env)
+    if worker_required(merged):
+        merged['OWNER_GATEWAY_REQUIRED'] = '1'
+    return merged
 
 _COUNTRY = {
     'egypt': 'eg', 'eg': 'eg', 'مصر': 'eg',

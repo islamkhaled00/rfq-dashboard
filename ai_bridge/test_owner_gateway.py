@@ -16,6 +16,9 @@ If the Worker toolchain is absent the test skips - unless RFQ_REQUIRE_WORKER=1 (
 tools/run-acceptance.sh), in which case it fails, so "not run" can never read as "passed".
 """
 import asyncio
+import base64
+import hashlib
+import hmac as hmaclib
 import json
 import os
 import re
@@ -34,6 +37,27 @@ ROOT = Path(__file__).resolve().parents[1]
 GATEWAY_DIR = ROOT / 'owner-gateway'
 WRANGLER = GATEWAY_DIR / 'node_modules' / 'wrangler' / 'bin' / 'wrangler.js'
 SCRATCH = ROOT.parent / 'rfq-ai-test-scratch'
+
+
+def local_d1(args, env, attempts=4):
+    """Run one local-only wrangler D1 command, tolerating a momentarily locked database.
+
+    ``workerd`` can still be releasing the SQLite file of the previous command when the next one
+    starts, which shows up as ``SQLITE_BUSY: database is locked``. Both commands used here are
+    idempotent (``CREATE TABLE IF NOT EXISTS`` and versioned migrations), so retrying is safe; a
+    genuine failure still surfaces with the tool's own output.
+    """
+    result = None
+    for attempt in range(attempts):
+        result = subprocess.run(['node', str(WRANGLER), *args], cwd=GATEWAY_DIR, env=env,
+                                capture_output=True, text=True)
+        if result.returncode == 0:
+            return result
+        combined = (result.stdout + result.stderr).lower()
+        if 'sqlite_busy' not in combined and 'database is locked' not in combined:
+            return result
+        time.sleep(2 * (attempt + 1))
+    return result
 
 
 def d1_database_name():
@@ -98,6 +122,20 @@ def payload(result):
     return result.structured_content or json.loads(result.content[0].text)
 
 
+def mint(signing_key, client_id, ttl=3600, jti=None, fam='api', exp=None, signature=None):
+    """Forge a token exactly the way the Worker signs one, so a test can vary one claim.
+
+    Everything else stays genuine: the signature really is this run's key, so a refusal is the
+    Worker's credential policy and never a decoding accident.
+    """
+    exp = int(time.time()) + ttl if exp is None else int(exp)
+    jti = jti if jti is not None else 'j_' + base64.urlsafe_b64encode(os.urandom(9)).decode().rstrip('=')
+    claim = f'{client_id}.{exp}.{jti}.{fam}'
+    signature = signature or base64.urlsafe_b64encode(
+        hmaclib.new(signing_key.encode(), claim.encode(), hashlib.sha256).digest()).decode().rstrip('=')
+    return f'{claim}.{signature}'
+
+
 class WorkerIntegrationTests(unittest.TestCase):
     worker = None
     worker_log = None
@@ -133,21 +171,18 @@ class WorkerIntegrationTests(unittest.TestCase):
         env = {**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'}
         cls.worker_log = tempfile.TemporaryFile()
         cls.db_name = d1_database_name()
-        schema = subprocess.run(['node', str(WRANGLER), 'd1', 'execute', cls.db_name,
-                                 '--local', '--file', 'schema.sql'],
-                                cwd=GATEWAY_DIR, env=env, capture_output=True, text=True)
+        schema = local_d1(['d1', 'execute', cls.db_name, '--local', '--file', 'schema.sql'], env)
         if schema.returncode != 0:
             cls.tearDownClass()
             raise RuntimeError('schema could not be applied: ' + schema.stderr[-400:])
-        # schema.sql is the pre-RC.1 baseline; the versioned migrations add the RC.1 columns and
-        # are part of every installation, exactly as the runbook documents.
-        migrated = subprocess.run(['node', str(WRANGLER), 'd1', 'migrations', 'apply',
-                                   cls.db_name, '--local'],
-                                  cwd=GATEWAY_DIR, env=env, capture_output=True, text=True)
-        if migrated.returncode != 0:
+        # A fresh database is the deployment that was installed before RC.1: schema.sql plus the
+        # versioned migrations the owner applies. Without this the clients table has no
+        # token_jti column and every credential test would be measuring an unmigrated schema.
+        migrate = local_d1(['d1', 'migrations', 'apply', cls.db_name, '--local'], env)
+        if migrate.returncode != 0:
             cls.tearDownClass()
             raise RuntimeError('migrations could not be applied: '
-                               + (migrated.stdout + migrated.stderr)[-400:])
+                               + (migrate.stdout[-300:] + migrate.stderr[-300:]))
         cls.worker = subprocess.Popen(
             ['node', str(WRANGLER), 'dev', '--port', str(cls.worker_port), '--ip', '127.0.0.1']
             + cls.worker_vars,
@@ -582,10 +617,8 @@ class WorkerIntegrationTests(unittest.TestCase):
     # ---------- production regression: D1 TEXT columns in the owner console ----------
     def seed_sql(self, statement):
         """Write to the local D1 directly, the way a real deployment's rows can look."""
-        result = subprocess.run(['node', str(WRANGLER), 'd1', 'execute', self.db_name, '--local',
-                                 '--command', statement],
-                                cwd=GATEWAY_DIR, capture_output=True, text=True,
-                                env={**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'})
+        result = local_d1(['d1', 'execute', self.db_name, '--local', '--command', statement],
+                          {**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'})
         self.assertEqual(result.returncode, 0, result.stdout[-300:] + result.stderr[-300:])
 
     def test_28_kill_switch_denies_clients_but_not_the_owner(self):
@@ -669,6 +702,11 @@ class WorkerIntegrationTests(unittest.TestCase):
 
     def test_29_kill_switch_sequence_in_a_real_browser(self):
         """The full ten-step sequence, driven through the console in Chromium."""
+        if not (GATEWAY_DIR.parent / 'node_modules' / 'playwright').exists():
+            # Same rule as test_27: the browser leg needs a repository-level Playwright install.
+            # test_28 proves this exact sequence headlessly, so nothing is left unverified here -
+            # this test only adds the rendering.
+            raise unittest.SkipTest('playwright is not installed at the repository root')
         shots = Path(tempfile.mkdtemp(prefix='killswitch-', dir=str(SCRATCH)))
         result = subprocess.run(
             ['node', str(Path(__file__).parents[1] / 'owner-gateway' / 'kill-switch-browser-check.mjs')],
@@ -990,7 +1028,9 @@ class WorkerIntegrationTests(unittest.TestCase):
         code = self.oauth_code(registered['client_id'], verifier)
         issued = self.oauth_exchange(registered['client_id'], code, verifier)
         self.assertEqual(issued.status_code, 200, issued.text)
-        listing = payload(self.mcp(issued.json()['access_token'], 'list_rfqs'))
+        listing_call = self.mcp(issued.json()['access_token'], 'list_rfqs')
+        self.assertFalse(listing_call.is_error, text(listing_call))
+        listing = payload(listing_call)
         self.assertEqual([item['id'] for item in listing['items']], ['GW-EG-1'])
         self.assertTrue(self.mcp(issued.json()['access_token'], 'get_rfq', {'id': 'GW-SA-1'}).is_error)
 
@@ -1070,7 +1110,8 @@ class WorkerIntegrationTests(unittest.TestCase):
             'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
         self.assertEqual(rotated.status_code, 200, rotated.text)
         second = rotated.json()
-        self.assertFalse(self.mcp(second['access_token'], 'list_rfqs').is_error)
+        first = self.mcp(second['access_token'], 'list_rfqs')
+        self.assertFalse(first.is_error, text(first))
         reuse = self.http.post('/api/ai/oauth/token', data={
             'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
         self.assertEqual(reuse.status_code, 400, reuse.text)
@@ -1086,7 +1127,8 @@ class WorkerIntegrationTests(unittest.TestCase):
 
     def test_12_access_token_revocation_is_authoritative(self):
         registered, tokens = self.oauth_tokens()
-        self.assertFalse(self.mcp(tokens['access_token'], 'list_rfqs').is_error)
+        allowed = self.mcp(tokens['access_token'], 'list_rfqs')
+        self.assertFalse(allowed.is_error, text(allowed))
         revoked = self.http.post('/api/ai/oauth/revoke', data={'token': tokens['access_token']})
         self.assertEqual(revoked.status_code, 200, revoked.text)
         self.assertTrue(revoked.json()['revoked'])
@@ -1155,6 +1197,330 @@ class WorkerIntegrationTests(unittest.TestCase):
                                       range(2)))
         codes = sorted(decision.status_code for decision in decisions)
         self.assertEqual(codes, [303, 409], codes)
+
+    # ---------- RC.1-D: the operation policy, proved against the live Worker ----------
+    def authorize_call(self, token, operation, scope='', platform='', record='', audience=None,
+                       service=True):
+        """One /v1/authorize request with a fresh, single-use identity."""
+        body = {'request_id': os.urandom(16).hex(), 'nonce': os.urandom(16).hex(),
+                'issued_at': int(time.time()), 'token': token, 'operation': operation,
+                'scope': scope, 'platform': platform, 'record': record,
+                'audience': f'{self.bridge_base}/mcp' if audience is None else audience}
+        return http_json(self.worker_base + '/v1/authorize', 'POST', body,
+                         headers={'x-service-key': self.verify_secret} if service else {})
+
+    def verify_token(self, token, scope=None):
+        payload = {'token': token}
+        if scope:
+            payload['scope'] = scope
+        return http_json(self.worker_base + '/v1/verify', 'POST', payload)
+
+    def revoke(self, payload):
+        return http_json(self.worker_base + '/v1/oauth/revoke', 'POST', payload,
+                         headers={'x-service-key': self.verify_secret})
+
+    def test_30_unknown_operations_are_refused_and_scope_must_match_exactly(self):
+        client = self.worker_client('policy-client', ['mcp.access', 'rfq.read', 'rfq.create'],
+                                    ['made-eg'], 'selected')
+        token = client['token']
+        # The policy map is the only source of operations: a tool name that is not in it, a
+        # different case, an empty scope and a near-miss scope all refuse.
+        for operation, scope, expected in (
+                ('no_such_tool', 'mcp.access', 'unknown_operation'),
+                ('List_RFQs', 'rfq.read', 'unknown_operation'),
+                ('list_rfqs', '', 'scope_required'),
+                ('list_rfqs', 'rfq', 'scope_mismatch'),
+                ('list_rfqs', 'rfq.read rfq.create', 'scope_mismatch'),
+                ('list_rfqs', 'mcp.access', 'scope_mismatch'),
+                ('request_approval', 'rfq.read', 'scope_mismatch')):
+            with self.subTest(operation=operation, scope=scope):
+                status, body = self.authorize_call(token, operation, scope)
+                self.assertEqual(status, 403, body)
+                self.assertEqual(body['error'], expected, body)
+        # Exact equality is what authorises: the declared scope of the operation, only.
+        status, body = self.authorize_call(token, 'list_rfqs', 'rfq.read')
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body['decision']['operation'], 'list_rfqs')
+        self.assertEqual(body['decision']['scope'], 'rfq.read')
+
+    def test_31_platform_and_record_context_is_mandatory_and_comes_from_the_grant(self):
+        client = self.worker_client('context-client', ['mcp.access', 'rfq.read'],
+                                    ['made-eg'], 'selected')
+        token = client['token']
+        for platform, record, status_expected, error in (
+                ('', 'R-1', 403, 'platform_required'),
+                ('made-eg', '', 403, 'record_required'),
+                ('not-a-platform', 'R-1', 422, 'invalid_platform'),
+                ('tenders-sa', 'R-1', 403, 'platform_access_denied'),
+                ('made-eg', 'R-1', 200, None)):
+            with self.subTest(platform=platform, record=record):
+                status, body = self.authorize_call(token, 'get_rfq', 'rfq.read', platform, record)
+                self.assertEqual(status, status_expected, body)
+                if error:
+                    self.assertEqual(body['error'], error, body)
+        # A global operation needs no platform and is still decided against the grant.
+        status, body = self.authorize_call(token, 'list_rfqs', 'rfq.read')
+        self.assertEqual(status, 200, body)
+        # A credential with no platform grant cannot act on any platform-targeted operation.
+        empty = self.worker_client('context-none', ['mcp.access', 'rfq.read'], [], 'none')
+        status, body = self.authorize_call(empty['token'], 'get_rfq', 'rfq.read', 'made-eg', 'R-1')
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'platform_access_denied')
+
+    def test_32_the_request_identity_and_audience_are_required(self):
+        client = self.worker_client('identity-client', ['mcp.access', 'rfq.read'],
+                                    ['made-eg'], 'selected')
+        # An empty audience is refused rather than echoed into a decision.
+        status, body = self.authorize_call(client['token'], 'list_rfqs', 'rfq.read', audience='')
+        self.assertEqual(status, 422, body)
+        self.assertEqual(body['error'], 'invalid_request')
+        # The service credential is mandatory; the owner credential cannot stand in for it.
+        status, body = self.authorize_call(client['token'], 'list_rfqs', 'rfq.read', service=False)
+        self.assertEqual(status, 401, body)
+        status, body = http_json(self.worker_base + '/v1/authorize', 'POST', {
+            'request_id': os.urandom(16).hex(), 'nonce': os.urandom(16).hex(),
+            'issued_at': int(time.time()), 'token': client['token'], 'operation': 'list_rfqs',
+            'scope': 'rfq.read', 'audience': f'{self.bridge_base}/mcp'},
+            headers={'x-service-key': self.owner_token})
+        self.assertEqual(status, 401, body)
+
+    def test_33_credential_matrix_signature_expiry_and_missing_claims(self):
+        client = self.worker_client('matrix-client', ['mcp.access', 'rfq.read'],
+                                    ['made-eg'], 'selected')
+        client_id, good = client['id'], client['token']
+        exp = int(time.time()) + 600
+        cases = (
+            ('tampered-signature', '.'.join(good.split('.')[:4]) + '.AAAAAAAAAAAAAAAAAAAAAA',
+             401, 'invalid_token'),
+            ('expired', mint(self.signing_key, client_id, exp=exp - 3600), 401, 'invalid_token'),
+            ('no-family', f'{client_id}.{exp}.j_abcdefghi', 401, 'invalid_token'),
+            ('no-jti', f'{client_id}.{exp}..api', 401, 'invalid_token'),
+            ('unknown-family', mint(self.signing_key, client_id, fam='internal'),
+             401, 'unknown_credential_family'),
+            ('not-a-token', 'not-a-token', 401, 'invalid_token'),
+            ('empty', '', 401, 'invalid_token'),
+            ('random-jti', mint(self.signing_key, client_id), 401, 'superseded_token'),
+        )
+        for label, token, expected_status, expected_error in cases:
+            with self.subTest(label=label):
+                status, body = self.verify_token(token)
+                self.assertEqual(status, expected_status, (label, body))
+                self.assertEqual(body['error'], expected_error, (label, body))
+        # The same policy answers /v1/authorize, so a forbidden credential cannot slip through
+        # the decision path that every protected operation actually uses.
+        status, body = self.authorize_call(
+            mint(self.signing_key, client_id, fam='internal'), 'list_rfqs', 'rfq.read')
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body['error'], 'unknown_credential_family')
+        # The genuine credential stays valid throughout.
+        self.assertEqual(self.verify_token(good, 'rfq.read')[0], 200)
+        # A legacy row (issued before RC.1, so it carries no jti) can never match a presented
+        # credential: NULL is not a wildcard, and the owner has to reissue it.
+        legacy = self.worker_client('legacy-row', ['mcp.access', 'rfq.read'], ['made-eg'],
+                                    'selected')
+        self.seed_sql(f"UPDATE clients SET token_jti=NULL WHERE id='{legacy['id']}'")
+        status, body = self.verify_token(legacy['token'])
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body['error'], 'superseded_token')
+        status, body = self.authorize_call(legacy['token'], 'list_rfqs', 'rfq.read')
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body['error'], 'superseded_token')
+
+    def test_34_rotation_supersedes_the_previous_credential(self):
+        client = self.worker_client('rotate-client', ['mcp.access', 'rfq.read'],
+                                    ['made-eg'], 'selected')
+        rotated = http_json(self.worker_base + f"/v1/clients/{client['id']}/rotate", 'POST', {},
+                            headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(rotated[0], 200, rotated[1])
+        fresh = rotated[1]['token']
+        self.assertEqual(self.verify_token(fresh)[0], 200)
+        status, body = self.verify_token(client['token'])
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body['error'], 'superseded_token')
+        status, body = self.authorize_call(client['token'], 'list_rfqs', 'rfq.read')
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body['error'], 'superseded_token')
+        self.assertEqual(self.authorize_call(fresh, 'list_rfqs', 'rfq.read')[0], 200)
+
+    def test_35_token_and_family_revocation_are_authoritative(self):
+        client = self.worker_client('revoke-client', ['mcp.access', 'rfq.read'],
+                                    ['made-eg'], 'selected')
+        # One access token, revoked by its own jti.
+        revoked = self.revoke({'token': client['token']})
+        self.assertEqual(revoked[0], 200, revoked[1])
+        self.assertTrue(revoked[1]['revoked'])
+        status, body = self.verify_token(client['token'])
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body['error'], 'token_revoked')
+        status, body = self.authorize_call(client['token'], 'list_rfqs', 'rfq.read')
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'token_revoked')
+
+        # A whole delegated family: the grant id the Worker minted tokens for.
+        family = 'g_' + os.urandom(8).hex()
+        member = mint(self.signing_key, client['id'], fam=family)
+        self.assertEqual(self.verify_token(member)[0], 200,
+                         'a delegated token is not judged by the API generation rule')
+        self.assertEqual(self.revoke({'fam': family})[0], 200)
+        status, body = self.verify_token(member)
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body['error'], 'token_family_revoked')
+        status, body = self.authorize_call(member, 'list_rfqs', 'rfq.read')
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'token_family_revoked')
+        # Reporting revocation is idempotent and never becomes a token oracle.
+        self.assertEqual(self.revoke({'token': client['token']})[0], 200)
+        self.assertFalse(self.revoke({'token': 'not-a-real-token'})[1]['revoked'])
+
+    def test_36_disabled_revoked_and_expired_rows_are_all_refused(self):
+        disabled = self.worker_client('row-disabled', ['mcp.access', 'rfq.read'],
+                                      ['made-eg'], 'selected')
+        toggled = http_json(self.worker_base + f"/v1/clients/{disabled['id']}/enable", 'POST',
+                            {'enabled': False}, headers={'Authorization': 'Bearer ' + self.owner_token})
+        self.assertEqual(toggled[0], 200, toggled[1])
+        revoked = self.worker_client('row-revoked', ['mcp.access', 'rfq.read'],
+                                     ['made-eg'], 'selected')
+        self.assertEqual(http_json(self.worker_base + f"/v1/clients/{revoked['id']}/revoke",
+                                   'POST', {}, headers={'Authorization': 'Bearer '
+                                                        + self.owner_token})[0], 200)
+        expiring = self.worker_client('row-expired', ['mcp.access', 'rfq.read'],
+                                      ['made-eg'], 'selected')
+        self.seed_sql(f"UPDATE clients SET expires_at=1000 WHERE id='{expiring['id']}'")
+        for label, token, error in (('disabled', disabled['token'], 'revoked_or_disabled'),
+                                    ('revoked', revoked['token'], 'revoked_or_disabled'),
+                                    ('expired', expiring['token'], 'client_expired')):
+            with self.subTest(label=label):
+                status, body = self.verify_token(token)
+                self.assertEqual(status, 401, (label, body))
+                self.assertEqual(body['error'], error, (label, body))
+                status, body = self.authorize_call(token, 'list_rfqs', 'rfq.read')
+                self.assertEqual(status, 403, (label, body))
+                self.assertEqual(body['error'], error, (label, body))
+
+    def seed_grant(self, ident, client_id, scopes='["mcp.access"]', used=0, minted=0,
+                   expires_in=120):
+        """Insert a grant the way the consent path does: milliseconds since the epoch."""
+        expires_at = int((time.time() + expires_in) * 1000)
+        self.seed_sql(
+            'INSERT INTO oauth_grants (id,client_id,scopes,audience,expires_at,used,minted,'
+            f"last_mint,redirect_uri,challenge,tx) VALUES ('{ident}','{client_id}',"
+            f"'{scopes}','aud',{expires_at},{used},{minted},0,"
+            f"'http://127.0.0.1:8899/cb','{'c' * 43}','tx_{ident}')")
+
+    def test_37_grant_lifecycle_ownership_expiry_and_reuse(self):
+        client = self.worker_client('grant-client', ['mcp.access'], [], 'all')
+        other = self.worker_client('grant-other', ['mcp.access'], [], 'all')
+        issue = lambda payload: http_json(self.worker_base + '/v1/oauth/issue', 'POST', payload,
+                                         headers={'x-service-key': self.verify_secret})
+        # No grant at all: the Worker cannot be talked into minting one.
+        status, body = issue({'client_id': client['id'], 'requested_scopes': ['mcp.access']})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'grant_required')
+        # A grant that does not exist, and one that belongs to another client.
+        status, body = issue({'client_id': client['id'], 'grant_id': 'g_doesnotexist1',
+                              'requested_scopes': ['mcp.access']})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'unknown_grant')
+        self.seed_grant('g_ownedbyother1', other['id'])
+        status, body = issue({'client_id': client['id'], 'grant_id': 'g_ownedbyother1',
+                              'requested_scopes': ['mcp.access']})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'unknown_grant',
+                         'a grant issued to one client must be unknown to another')
+
+        # Expired grant.
+        self.seed_grant('g_expiredgrant1', client['id'], expires_in=-60)
+        status, body = issue({'client_id': client['id'], 'grant_id': 'g_expiredgrant1',
+                              'requested_scopes': ['mcp.access']})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'grant_expired')
+
+        # Scope escalation beyond the approved grant.
+        self.seed_grant('g_narrowscope01', client['id'])
+        status, body = issue({'client_id': client['id'], 'grant_id': 'g_narrowscope01',
+                              'requested_scopes': ['mcp.access', 'rfq.read']})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'scope_escalation')
+
+        # A real consumption, then reuse of the same grant.
+        self.seed_grant('g_consumable001', client['id'])
+        status, body = issue({'client_id': client['id'], 'grant_id': 'g_consumable001',
+                              'requested_scopes': ['mcp.access']})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body['access_token'])
+        status, again = issue({'client_id': client['id'], 'grant_id': 'g_consumable001',
+                               'requested_scopes': ['mcp.access']})
+        self.assertEqual(status, 403, again)
+        self.assertEqual(again['error'], 'grant_already_used')
+
+        # Refresh stays inside a spent family, with a hard mint budget.
+        refresh = lambda payload: http_json(self.worker_base + '/v1/oauth/refresh', 'POST',
+                                            payload,
+                                            headers={'x-service-key': self.verify_secret})
+        self.seed_grant('g_unspent000001', client['id'])
+        status, body = refresh({'client_id': client['id'], 'fam': 'g_unspent000001'})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'grant_not_spent')
+        status, body = refresh({'client_id': client['id'], 'fam': 'g_consumable001'})
+        self.assertEqual(status, 200, body)
+        status, body = refresh({'client_id': client['id'], 'fam': 'g_ownedbyother1'})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'unknown_grant')
+        self.seed_grant('g_overminted001', client['id'], used=1, minted=500)
+        status, body = refresh({'client_id': client['id'], 'fam': 'g_overminted001'})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'family_mint_limit')
+        # A revoked family cannot mint again.
+        self.assertEqual(self.revoke({'fam': 'g_consumable001'})[0], 200)
+        status, body = refresh({'client_id': client['id'], 'fam': 'g_consumable001'})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body['error'], 'token_family_revoked')
+
+
+class OperationPolicyRegistryTests(unittest.TestCase):
+    """The generated policy file must describe every operation the bridge can authorize."""
+
+    def policy(self):
+        source = (GATEWAY_DIR / 'operation-policy.js').read_text(encoding='utf-8')
+        return {(name, scope, platform, record) for name, scope, platform, record in re.findall(
+            r"^  (\w+): \{ scope: '([^']+)', platform: '(\w+)', record: '(\w+)' \}", source,
+            re.MULTILINE)}
+
+    def test_the_policy_covers_all_55_tools_and_request_approval(self):
+        from ai_bridge.server import TOOL_SCOPES, TOOLS
+        self.assertEqual(len(TOOL_SCOPES), 55)
+        self.assertEqual(set(TOOLS), set(TOOL_SCOPES))
+        entries = self.policy()
+        names = {entry[0] for entry in entries}
+        self.assertEqual(len(entries), 56, 'one entry per tool plus request_approval')
+        self.assertEqual(names, set(TOOL_SCOPES) | {'request_approval'})
+        # Every scope in the policy is the bridge's own, so the Worker cannot disagree.
+        for name, scope, platform, record in entries:
+            expected = TOOL_SCOPES.get(name, 'mcp.access')
+            self.assertEqual(scope, expected, name)
+            self.assertIn(platform, ('required', 'optional'), name)
+            self.assertIn(record, ('required', 'none'), name)
+        self.assertIn(('request_approval', 'mcp.access', 'optional', 'none'), entries)
+
+    def test_the_policy_is_generated_from_the_bridge_not_hand_maintained(self):
+        """Regenerating the file from TOOL_SCOPES must reproduce the committed content."""
+        import subprocess
+        import sys
+        script = ROOT / 'tools' / 'build-operation-policy.py'
+        target = GATEWAY_DIR / 'operation-policy.js'
+        self.assertTrue(script.exists())
+        before = target.read_text(encoding='utf-8')
+        original = target.read_bytes()
+        try:
+            result = subprocess.run([sys.executable, str(script)], cwd=str(ROOT),
+                                    capture_output=True, text=True)
+            regenerated = target.read_text(encoding='utf-8')
+        finally:
+            # Never leave a modified policy file (or its line endings) behind.
+            target.write_bytes(original)
+        self.assertEqual(result.returncode, 0, result.stdout[-400:] + result.stderr[-400:])
+        self.assertEqual(before, regenerated,
+                         'operation-policy.js is stale: regenerate it from TOOL_SCOPES')
 
 
 class DecisionBindingTests(unittest.TestCase):

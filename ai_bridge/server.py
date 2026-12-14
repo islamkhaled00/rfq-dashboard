@@ -23,12 +23,13 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.routing import Route
 from .store import BridgeError, LIMIT, Store, Submission
 from .central import Central, PLATFORMS
-from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES
-from .authz import PlatformScope, canonical_target, record_target
+from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES, RATE_WINDOW
+from .authz import (PlatformScope, canonical_target, enforcement_environment, record_target,
+                    worker_switch)
 from .owngateway import OwnerGateway
 from .authn import Authn, SESSION_COOKIE, digest as session_digest
 from .platforms import Platforms
-from .oauth import OAuth
+from .oauth import OAuth, resolve_public_origin
 from .connectors import Connectors, Unavailable
 from .mailer import Mailer
 from .directory import Directory
@@ -118,8 +119,20 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     gateway = Gateway(store)
     authn = Authn(store)
     platforms = Platforms(store)
-    issuer = f'http://127.0.0.1:{port}'
-    owner_gateway = OwnerGateway(audience=f'{issuer}/mcp')
+    issuer = resolve_public_origin(port=port)
+    # The Host header may name either the socket this process listens on or the configured
+    # public origin - an allow-list read from configuration, not a value that decides what the
+    # issuer is. X-Forwarded-Host/Proto are never read at all.
+    allowed_hosts = {f'127.0.0.1:{port}', urlsplit(issuer).netloc.lower()}
+    # RFQ_PUBLIC_ORIGIN drives the issuer, both /.well-known documents, the advertised
+    # endpoints, the resource and the token audience. It is configuration, never the Host
+    # header or X-Forwarded-*, both of which the caller controls.
+    try:
+        owner_gateway = OwnerGateway(audience=f'{issuer}/mcp', env=enforcement_environment())
+    except RuntimeError as failure:
+        if worker_switch():
+            raise RuntimeError(f'RFQ_REQUIRE_WORKER: {failure}') from None
+        raise
     if not owner_gateway.authoritative:
         gateway.audit('bridge', 'authorization_mode', '', True,
                       'local_development: OWNER_GATEWAY_* unset, SQLite credentials are the '
@@ -324,7 +337,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         gateway.audit(client['id'], name, scope, True,
                       'ok (authoritative)' if owner_gateway.authoritative else 'ok')
         return client
-    endpoint = f'http://127.0.0.1:{port}/mcp'
+    endpoint = f'{issuer}/mcp'
     private_file = store.bootstrap(endpoint, ui_origin)
     server = MCPServer('rfq-ai-bridge', instructions='Use rfq_list_drafts/rfq_get_draft/rfq_update_draft for the central dashboard. All draft edits revoke owner approval. The four *_request tools retain the separate legacy proposal API for compatibility only. Source labels are caller-declared. Publishing and unpublishing run through a connected platform connector, execute only the stored revision the owner approved, and refuse with integration_unavailable when no connector is registered; binary attachment transfer, Excel and PDF writing are unavailable and return integration_unavailable; approve_rfq only records an owner-scope decision and never publishes.', log_level='CRITICAL')
 
@@ -1844,7 +1857,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             error = None
             client = None
             raw_token = None
-            if headers.get('host') != f'127.0.0.1:{port}':
+            if headers.get('host') not in allowed_hosts:
                 error = (403, 'Invalid Host')
             elif headers.get('origin') is not None and headers['origin'] != ui_origin:
                 error = (403, 'Invalid Origin')
@@ -1950,7 +1963,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         async def __call__(self, scope, receive, send):
             if scope['type'] == 'http':
                 hosts = [v.decode('latin-1') for k, v in scope['headers'] if k.lower() == b'host']
-                if hosts != [f'127.0.0.1:{port}']:
+                if len(hosts) != 1 or hosts[0].lower() not in allowed_hosts:
                     return await JSONResponse({'error': 'Invalid Host'}, status_code=403)(scope, receive, send)
             await cors_app(scope, receive, send)
 

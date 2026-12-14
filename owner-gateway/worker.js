@@ -53,25 +53,38 @@ export async function verifyToken(signingKey, token, now = Math.floor(Date.now()
  * One credential validator, used by /v1/verify and /v1/authorize.
  *
  * Family is not optional: a token that does not declare a known family is refused, so a credential
- * can never reach the API by *omitting* its classification. API credentials must match the jti
- * stored on their client row - a null stored jti can never match anything, which is what retires
- * credentials issued before RC.1. OAuth credentials keep their own lifecycle (grant at issuance,
- * family revocation above) and are not judged by the API generation rule.
+ * can never reach the API by *omitting* its classification. Two families exist:
+ *
+ *   api     a directly issued key. It must match the jti stored on its client row - a null stored
+ *           jti can never match anything, which is what retires credentials issued before RC.1.
+ *   oauth   an access token minted for an owner-approved grant, so its family is the grant id the
+ *           Worker itself issued (`g_...`). It keeps its own lifecycle (grant at issuance,
+ *           family revocation below) and is not judged by the API generation rule.
+ *
+ * Anything else - an invented family, a hand-written token, a missing field - has no family.
  */
 export const CREDENTIAL_FAMILIES = new Set(['api', 'oauth'])
+const GRANT_FAMILY = /^g_[A-Za-z0-9_-]{8,64}$/
+
+export function credentialFamily(claims) {
+  const fam = String((claims && claims.fam) || '')
+  if (CREDENTIAL_FAMILIES.has(fam)) return fam
+  return GRANT_FAMILY.test(fam) ? 'oauth' : null
+}
 
 export async function credentialProblem(env, row, claims) {
-  const fam = String((claims && claims.fam) || '')
+  // A family the Worker did not issue proves nothing; a grant id is an OAuth family and must be a
+  // live grant issued to this very client before it can stand for anything.
+  const raw = String((claims && claims.fam) || '')
+  const fam = credentialFamily(claims)
   if (!fam) return 'unknown_credential_family'
   if (fam === 'api') {
     const stored = String((row && row.token_jti) || '')
     if (!stored) return 'superseded_token'
     return stored === claims.jti ? null : 'superseded_token'
   }
-  // Any other family must be a live OAuth grant issued to this very client. A token that merely
-  // *claims* a non-API family therefore proves nothing and is refused.
   const grant = await env.DB.prepare(
-    'SELECT id, expires_at FROM oauth_grants WHERE id=? AND client_id=?').bind(fam, row.id).first()
+    'SELECT id, expires_at FROM oauth_grants WHERE id=? AND client_id=?').bind(raw, row.id).first()
   if (!grant) return 'unknown_credential_family'
   if (Number(grant.expires_at) < Date.now()) return 'grant_expired'
   return null
@@ -262,6 +275,12 @@ async function authorize(env, body) {
     // Same condition, same status as /v1/verify: a dead credential is an authentication failure.
     await audit(env, claims.clientId, operation, scope, false, 'revoked_or_disabled')
     return json({ ok: false, error: 'revoked_or_disabled' }, 401)
+  }
+  // A client row can carry its own expiry. It is authority like revoked/enabled: an expired
+  // credential is refused before any scope or platform grant is consulted.
+  if (row.expires_at && Number(row.expires_at) < Date.now()) {
+    await audit(env, row.id, operation, scope, false, 'client_expired')
+    return json({ ok: false, error: 'client_expired' }, 403)
   }
   // Rotation issues a new jti and stores it on the row; any earlier API token is superseded even
   // though its signature is still valid. OAuth access tokens carry their own family and are
@@ -761,6 +780,12 @@ export default {
         }
         const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0 AND enabled=1').bind(claims.clientId).first()
         if (!row) return json({ ok: false, error: 'revoked_or_disabled' }, 401)
+        // Same authority order as /v1/authorize: an expired row is refused before its grants
+        // are read, so a credential issued with expires_in_hours stops working on its own.
+        if (row.expires_at && Number(row.expires_at) < Date.now()) {
+          await audit(env, row.id, 'verify', scope || '', false, 'client_expired')
+          return json({ ok: false, error: 'client_expired' }, 401)
+        }
         const credential = await credentialProblem(env, row, claims)
         if (credential) {
           await audit(env, claims.clientId, 'verify', scope || '', false, credential)

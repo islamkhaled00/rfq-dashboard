@@ -1,13 +1,19 @@
 """OAuth 2.1 + PKCE authorization server for remote MCP clients (ChatGPT, Hermes, others).
 
-Local/isolated use only until a public HTTPS deployment exists. Tokens are opaque, stored as
-SHA-256, audience-bound, scope-bound and revocable.
+Tokens are opaque, stored as SHA-256, audience-bound, scope-bound and revocable.
+
+The issuer is **never** derived from the request. It comes from one explicitly configured
+public origin (:func:`resolve_public_origin`), which also drives both ``/.well-known``
+documents, the endpoint URLs they advertise, the ``resource`` value and the token audience.
+``Host`` and ``X-Forwarded-*`` are attacker controlled, so reading the issuer from them would
+let anyone mint metadata - and therefore token audiences - for any origin they like.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 import time
@@ -20,6 +26,87 @@ TX_TTL = 300
 CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 60 * 60 * 24 * 30
+
+#: The configured public origin of this bridge, e.g. ``https://rfq.invalid``. Required in
+#: production; the loopback development origin is used only when this is absent locally.
+PUBLIC_ORIGIN_ENV = 'RFQ_PUBLIC_ORIGIN'
+#: A one-line file holding the same value, for deployments that mount settings as files.
+PUBLIC_ORIGIN_FILE_ENV = 'RFQ_PUBLIC_ORIGIN_FILE'
+PRODUCTION_ENVIRONMENTS = ('production', 'prod')
+LOOPBACK_HOSTS = ('127.0.0.1', 'localhost', '::1')
+
+
+def _loopback(hostname):
+    return (hostname or '').strip('.').strip('[]') in LOOPBACK_HOSTS
+
+
+def validate_public_origin(value, production=False):
+    """Validate ``value`` as an origin and return it without a trailing slash.
+
+    An origin is scheme + host + optional port and nothing else: a path, a query, a fragment
+    or embedded credentials are all refused, because each of them would silently change what
+    the ``issuer`` and the advertised endpoints mean. Outside local mode HTTPS is mandatory
+    (the OAuth metadata is fetched by clients over TLS and the audience is only meaningful
+    when the issuer is the browser-facing origin). In production a loopback issuer is also
+    refused: it can never be the address a remote MCP client reached.
+    """
+    origin = urlsplit(str(value or '').strip())
+    if origin.scheme not in ('http', 'https'):
+        raise ValueError('public origin must be an absolute http:// or https:// origin')
+    if not origin.hostname:
+        raise ValueError('public origin must name a host')
+    if origin.username or origin.password:
+        raise ValueError('public origin must not carry credentials')
+    if origin.path not in ('', '/'):
+        raise ValueError('public origin must not carry a path')
+    if origin.query or origin.fragment:
+        raise ValueError('public origin must not carry a query or fragment')
+    # A single trailing slash is the one harmless spelling difference, and operators write it.
+    normalized = f'{origin.scheme}://{origin.netloc}'.lower()
+    if origin.netloc.endswith(':'):
+        raise ValueError('public origin has an empty port')
+    if production:
+        if origin.scheme != 'https':
+            raise ValueError('public origin must be https outside local mode')
+        if _loopback(origin.hostname):
+            raise ValueError('public origin must not be a loopback address in production')
+    elif origin.scheme == 'http' and not _loopback(origin.hostname):
+        raise ValueError('plain http is only allowed for a loopback development origin')
+    return normalized
+
+
+def resolve_public_origin(port=8791, env=None, explicit=None):
+    """The one authoritative origin for this process, or a clear refusal to start.
+
+    Order: the explicit argument (tests, embedding), ``RFQ_PUBLIC_ORIGIN``, the file named by
+    ``RFQ_PUBLIC_ORIGIN_FILE``, then the loopback development default. Production without a
+    configured origin raises instead of quietly publishing loopback metadata, and an invalid
+    configured value raises rather than being repaired.
+    """
+    env = os.environ if env is None else env
+    production = str(env.get('APP_ENV', '')).strip().lower() in PRODUCTION_ENVIRONMENTS
+    value = explicit if explicit is not None else env.get(PUBLIC_ORIGIN_ENV)
+    if not value:
+        source = env.get(PUBLIC_ORIGIN_FILE_ENV)
+        if source:
+            try:
+                with open(source, encoding='utf-8') as handle:
+                    value = handle.readline().strip()
+            except OSError as failure:
+                raise RuntimeError(
+                    f'{PUBLIC_ORIGIN_FILE_ENV}={source} could not be read: {failure}') from None
+    if not value:
+        if production:
+            raise RuntimeError(
+                f'{PUBLIC_ORIGIN_ENV} must be set outside local mode: the OAuth issuer, the '
+                f'well-known metadata, the advertised endpoints, the resource and the token '
+                f'audience all derive from it, and it is never taken from the Host header')
+        return f'http://127.0.0.1:{int(port or 8791)}'
+    try:
+        return validate_public_origin(value, production=production)
+    except ValueError as failure:
+        raise RuntimeError(f'{PUBLIC_ORIGIN_ENV}={value!r} is not a valid public origin: '
+                           f'{failure}') from None
 
 
 def now_iso():
