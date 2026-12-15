@@ -30,6 +30,45 @@ No approval, deletion or publishing tools exist. Business errors inside JSON-RPC
 
 Submission rejects unknown fields including status/html, defaults optional contacts to empty strings, preserves plain text and escapes descriptions into bounded bilingual HTML. Source labels are unverified caller metadata. Same normalized original payload/external_id returns the current proposal, even after later review/edit; changing the original submitted payload under that id conflicts. external_id cannot be changed on edits.
 
+## Owner console REST surface (RC.2)
+
+The Owner Gateway Worker calls these server-to-server routes with `x-owner-service-key` (the same
+`OWNER_SERVICE_KEY` value the Worker holds, at least 24 characters; `RFQ_OWNER_SERVICE_KEY` is
+accepted as an alias). The header is the only authority for them: a request carrying a wrong key
+is `403 owner_service_denied`, one carrying none is `403 owner_service_credential_required`, and
+neither falls back to the owner session cookie. Every route delegates to the MCP tool of the same
+name, so the scopes are the tools' scopes and the refusals are the tools' refusals.
+
+| Method + path | Tool | Scope | Success |
+|---|---|---|---|
+| `GET /api/ai/platforms` | `list_platforms` | `platforms.read` | `200 {items,count}` |
+| `GET /api/ai/backups` | `backup_list` | `backup.read` | `200 {items,...}` |
+| `POST /api/ai/backups` | `backup_create` | `backup.create` | `202 job` (`428` without an owner approval for a full copy) |
+| `GET /api/ai/backups/{id}` | `backup_status` | `backup.read` | `200 job + events` |
+| `POST /api/ai/backups/{id}/cancel` | `backup_cancel` | `backup.create` | `200 job` |
+| `POST /api/ai/backups/{id}/verify` | `backup_verify` | `backup.verify` | `200 {verified,sha256}` |
+| `POST /api/ai/backups/{id}/download` | `backup_download_link` | `backup.download` | `200 {url,expires_at,...}` |
+| `POST /api/ai/backups/{id}/restore/preview` | `restore_preview` | `restore.preview` | `200 plan` |
+| `POST /api/ai/backups/{id}/restore` | `restore_execute` | `restore.execute` | `200 restore` |
+
+`GET /api/ai/platforms` is also the owner session's route; the service credential is checked
+first and only decides the answer when the header is present. `OWNER_SERVICE_SCOPES` narrows the
+credential (space or comma separated); by default it holds the eight scopes above plus
+`mcp.access`, and a narrowed credential gets the tool's own `403 Missing scope <scope>`.
+
+`POST /api/ai/backups` takes `{kind: "full"|"selective", platforms, range}` where `range` is the
+console's Africa/Cairo request (`preset`, `start_date`, `end_date`, `timezone`, `utc_from`,
+`utc_to`). A job archive is a point-in-time snapshot of the whole (or granted) database, so the
+range is validated and recorded in the job history; it does not filter rows, and the response says
+so (`range_mode: "snapshot"`). The download route returns a signed single-use link to
+`/backup/download`; no archive bytes pass through this surface.
+
+Known gap (outside this layer): `restore_preview`/`restore` refuse a *backup job* archive with
+`422 restore_checksums_missing` because the RC.2-B job runner writes a SQLite snapshot (with
+`manifest.json`) while the RC.2-C restore engine verifies a portable archive (`checksums.sha256`
++ `schema_version`). The route reports that refusal rather than restoring something it cannot
+verify.
+
 ## Security and tests
 
 Body limit 256 KiB, including streamed bodies. SQLite mutations use parameterized SQL and `BEGIN IMMEDIATE`; revision conflicts and idempotency decisions happen in the same transaction. Data directories within the resolved project tree are refused, including public/dist and symlink-resolved descendants. API responses are no-store; no bootstrap query/access logging. The private file is replaced by a consumed notice after use.
