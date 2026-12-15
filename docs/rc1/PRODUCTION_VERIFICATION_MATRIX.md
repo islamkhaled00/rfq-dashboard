@@ -311,5 +311,5 @@ npx wrangler d1 execute <D1_NAME> --remote --command \
 | J-total | PASS: __ / FAIL: __ / BLOCKED: __ | | | |
 
 Sign-off requires: **no FAIL**, and every BLOCKED case named with the REQUIRED INPUT it waits on.
-A BLOCKED OAuth case (D1–D24) must be reported as "OAuth not verified live", never as "OAuth works"
+A BLOCKED OAuth case (D1–D23) must be reported as "OAuth not verified live", never as "OAuth works"
 — see `docs/rc1/CHATGPT_MCP_GUIDE.md`.
