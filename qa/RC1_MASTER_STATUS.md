@@ -156,3 +156,13 @@ local gate.
 Final package: `dist/RFQ-Desk-Engineer-RC1-v19-rc.1.zip`, 4,508,398 bytes, 525 entries,
 55 tools, 107 frontend files, sha256 `ba1e4c53f81608c89d16bf1d54fc1b6c825c350e994ffbb86868c8259e2f0555`,
 source commit `ed2b94d`, clean install 23/23.
+### Known limitation recorded by the owner
+
+GitHub Actions reports `ERR_PNPM_IGNORED_BUILDS` during the dependency install step. It is recorded
+here as a limitation and does not block development: the frontend is built with the project's own
+lockfile, the built `dist/` ships in the package, and the clean-install verification serves it
+(3/3 asset requests 200). The owner approved keeping the engineer-packaging test in the mandatory
+local gate rather than CI; it is not removed and not weakened.
+
+CI log counts confirmed by the owner: backend 271/271, vitest 88/88 across 14 files, 51 JS files
+syntax-checked, both jobs succeeded on `ed2b94d`.
