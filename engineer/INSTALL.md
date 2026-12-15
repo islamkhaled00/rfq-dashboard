@@ -175,11 +175,18 @@ owner session or a client bearer token, and that is the correct answer.
 gateway unset, which is reported honestly as `local_development` in `/api/ai/status`). For a
 production layout:
 
-1. Set `APP_ENV=production`, `RFQ_COOKIE_SECURE=1`, `OWNER_GATEWAY_URL` and
-   `OWNER_GATEWAY_VERIFY_SECRET` in `env/bridge.env`. The bridge **refuses to start** in
-   production without them, and refuses a non-`Secure` cookie.
+1. Set `APP_ENV=production`, `RFQ_PUBLIC_ORIGIN=https://<your public origin>`,
+   `RFQ_COOKIE_SECURE=1`, `OWNER_GATEWAY_URL` and `OWNER_GATEWAY_VERIFY_SECRET` in
+   `env/bridge.env` (add `OWNER_GATEWAY_REQUIRED=1`, `RATE_LIMIT_BACKEND=worker` and
+   `RFQ_ALLOW_HTTPS_ORIGIN=1` for the RC.1 layout). The bridge **refuses to start** in
+   production without them, and refuses a non-`Secure` cookie. `RFQ_PUBLIC_ORIGIN` is the one
+   public origin: it is the OAuth issuer, both `/.well-known` documents, the advertised
+   endpoints, the `resource` and the token audience, and it is never taken from a `Host`
+   header. Every one of those refusals names the variable it is missing and why.
 2. Install `deploy/systemd/rfq-bridge.service` and `deploy/systemd/rfq-ui.service`.
-3. Put `deploy/nginx/rfq-desk.conf` behind a real certificate.
+3. Put `deploy/nginx/rfq-desk.conf` behind a real certificate. If an MCP client is expected to
+   discover the server, also forward `/.well-known/oauth-authorization-server` and
+   `/.well-known/oauth-protected-resource` to the bridge.
 4. Read `docs/OPERATIONS.md`, then `docs/INTEGRATION-BOUNDARY.md`.
 
 `OWNER_GATEWAY_VERIFY_SECRET` is the **service credential for the bridge** and is handed
