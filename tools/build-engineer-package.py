@@ -485,6 +485,9 @@ def _reject(path: str):
     return None
 
 
+CACHE_DIR_PARTS = {'__pycache__', '.pytest_cache'}
+
+
 def add_tree(files, source, prefix='', include=None):
     source = Path(source)
     if source.is_file():
@@ -492,6 +495,10 @@ def add_tree(files, source, prefix='', include=None):
         files[target] = source.read_bytes()
         return
     for path in sorted(source.rglob('*')):
+        # Compiled caches are never shipped and never a leak; skipping them keeps the walker
+        # from aborting on a __pycache__ that a local test run left behind.
+        if CACHE_DIR_PARTS.intersection(path.parts):
+            continue
         if path.is_dir():
             continue
         relative = path.relative_to(source).as_posix()

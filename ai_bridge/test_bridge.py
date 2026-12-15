@@ -636,6 +636,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(path.name, 'RFQ_Master_Report.xlsx')
         self.assertTrue(path.is_file())
         self.assertEqual(exported['bytes'], path.stat().st_size)
+        import sys
         import hashlib
         self.assertEqual(exported['sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
 
@@ -1000,17 +1001,27 @@ class PackagingTests(unittest.TestCase):
         import tempfile
         import zipfile
         from pathlib import Path as _Path
+        import sys
         module_path = ROOT / 'tools' / 'build-engineer-package.py'
         spec = importlib.util.spec_from_file_location('build_engineer_package', module_path)
         builder = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(builder)
+        # The builder declares a frozen dataclass; on 3.14 dataclasses resolves cls.__module__
+        # through sys.modules, so the module must be registered before it is executed.
+        sys.modules['build_engineer_package'] = builder
+        try:
+            spec.loader.exec_module(builder)
+        except BaseException:
+            sys.modules.pop('build_engineer_package', None)
+            raise
         from ai_bridge.server import TOOLS
 
         with tempfile.TemporaryDirectory(dir=SCRATCH) as folder:
             result = builder.build(_Path(folder), quiet=True)
             archive_path = _Path(result['path'])
             self.assertTrue(archive_path.is_file())
-            self.assertEqual(archive_path.name, 'RFQ-Desk-Engineer-Integration-v19.zip')
+            # The RC.1 candidate carries its own name so it can never be confused with the
+            # published Beta.2.1 asset of the same tree.
+            self.assertEqual(archive_path.name, 'RFQ-Desk-Engineer-RC1-v19.zip')
             self.assertEqual(result['sha256'], hashlib.sha256(archive_path.read_bytes()).hexdigest())
 
             with zipfile.ZipFile(archive_path) as archive:
@@ -1022,7 +1033,7 @@ class PackagingTests(unittest.TestCase):
                                  'generated/REGISTRY.md', 'mock_connector/server.py',
                                  'mock_connector/README.md', 'tests/test_connector_contract.py',
                                  'examples/platform-config.json', 'examples/env.example',
-                                 'SHA256SUMS.txt'):
+                                 'SHA256SUMS-engineer.txt'):
                     self.assertIn(required, names)
                 for forbidden in ('owner-access.html', 'rfq.sqlite3', '.env', 'dist'):
                     self.assertFalse([name for name in names if name.startswith(forbidden)],
@@ -1041,12 +1052,15 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(spec_doc['x-mcp-tools'], list(TOOLS))
                 self.assertIn('/mcp', spec_doc['paths'])
 
-                sums = archive.read('SHA256SUMS.txt').decode('utf-8').splitlines()
+                sums = archive.read('SHA256SUMS-engineer.txt').decode('utf-8').splitlines()
                 listed = {}
                 for line in sums:
                     digest, name = line.split('  ', 1)
                     listed[name] = digest
-                self.assertEqual(len(listed), len(names) - 1, 'SHA256SUMS must cover every other file')
+                # Every member except the sum file itself is listed, manifest.json included, so
+                # the sums can never silently skip a shipped file.
+                self.assertEqual(len(listed), len(names) - 1,
+                                 'SHA256SUMS-engineer.txt must cover every other file')
                 for name, digest in listed.items():
                     self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest, name)
 
