@@ -58,16 +58,23 @@ credential (space or comma separated); by default it holds the eight scopes abov
 
 `POST /api/ai/backups` takes `{kind: "full"|"selective", platforms, range}` where `range` is the
 console's Africa/Cairo request (`preset`, `start_date`, `end_date`, `timezone`, `utc_from`,
-`utc_to`). A job archive is a point-in-time snapshot of the whole (or granted) database, so the
-range is validated and recorded in the job history; it does not filter rows, and the response says
-so (`range_mode: "snapshot"`). The download route returns a signed single-use link to
+`utc_to`). This layer records the requested range in the job history but forwards no range to the
+job, so a console job covers its whole scope rather than the window the console displayed (the
+response says so: `range_mode: "snapshot"`); the archive manifest still records the bounds it was
+built with, and counts every record it could not date under `excluded`. The MCP tool
+`backup_create` takes the range itself (`date_field`, `preset`, `date_from`, `date_to`), and there
+the range does filter rows. The download route returns a signed single-use link to
 `/backup/download`; no archive bytes pass through this surface.
 
-Known gap (outside this layer): `restore_preview`/`restore` refuse a *backup job* archive with
-`422 restore_checksums_missing` because the RC.2-B job runner writes a SQLite snapshot (with
-`manifest.json`) while the RC.2-C restore engine verifies a portable archive (`checksums.sha256`
-+ `schema_version`). The route reports that refusal rather than restoring something it cannot
-verify.
+A job archive is the RC.2-A portable artifact, not a copy of this layer's own making: it carries
+`checksums.sha256`, a manifest with a `schema_version`, the Africa/Cairo range it really covered,
+and - for an incremental - the parent it continues and the deletions it recorded. `backup_create`
+honours `kind` (`full`, `selective`, `incremental`); an incremental with no live parent is refused
+rather than built as a full copy. `restore_preview` and `restore_execute` accept that artifact
+directly: an archive already in the engine's own intake layout is passed through untouched, and a
+portable one is verified and re-shaped for the engine in a throw-away directory, with an `intake`
+block saying what was carried and what was not. The confirmation argument stays the SHA-256 of the
+file the owner downloaded.
 
 ## Security and tests
 

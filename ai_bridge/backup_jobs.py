@@ -37,10 +37,18 @@ This module is the whole job system, and nothing else:
   directory that still holds a file is kept rather than reported as clean.
 
 Deliberately absent: no network, no connector, no platform publication. ``BackupJobs`` is
-constructed with a ``runner`` callable, so the archive writer can be replaced (for instance by
-a richer exporter) without touching the job store, the worker, the tools or the tokens. The
-default runner writes a consistent SQLite snapshot plus a manifest, and - for a
-platform-scoped job - only the rows whose stored platform the requester was granted.
+constructed with a ``runner`` callable, so the archive writer can be replaced without touching
+the job store, the worker, the tools or the tokens.
+
+The **default runner delegates to the RC.2-A builder** (:mod:`ai_bridge.backup`). This module
+does not own the archive format and must not grow a second one: a job archive is byte-for-byte
+what ``BackupService.create`` writes, so it carries ``checksums.sha256``, a ``schema_version``
+manifest, the Cairo range it covered and - for an incremental - its parent and deletions. That
+is the same artifact the restore engine verifies, which is the only way "the backup you
+downloaded" and "the backup you restore" can be the same thing. The runner passes the job's own
+parameters (kind ``full|selective|incremental``, platforms, date field and range, the parent of
+an increment) and records what was actually produced: artifact path, size, digest, backup id,
+manifest and chain.
 """
 from __future__ import annotations
 
@@ -50,13 +58,13 @@ import hmac
 import json
 import os
 import secrets
-import sqlite3
 import threading
 import time
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from .backup import DATE_FIELDS, KINDS, PRESETS
 from .store import BridgeError
 
 #: The scopes this feature introduces. They are wired into the gateway allow-list by
@@ -81,37 +89,28 @@ DEFAULT_MAX_QUEUE = 4
 DEFAULT_MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 DEFAULT_MAX_ATTEMPTS = 3
 
-#: Tables a *platform-scoped* export may copy, with the filter that keeps it inside the
-#: caller's grant. A row whose platform cannot be resolved is not exported, exactly like the
-#: deny-by-default rule the REST surface already applies. Credential tables (clients, accounts,
-#: sessions, oauth_*, approvals, settings, audit) are never part of a scoped export: they carry
-#: no tenant column, so there is no honest way to filter them, and they are not the caller's.
-_SCOPE_FILTERS = (
-    ('central_drafts',
-     "SELECT id, payload FROM src.central_drafts WHERE {drafts}"),
-    ('central_versions',
-     "SELECT id, revision, payload FROM src.central_versions WHERE id IN ({draft_ids})"),
-    ('attachments',
-     "SELECT * FROM src.attachments WHERE rfq_id IN ({draft_ids})"),
-    ('suppliers',
-     "SELECT * FROM src.suppliers WHERE platform IN ({marks}) "
-     "OR (platform IS NULL AND visibility = 'shared')"),
-    ('supplier_contacts',
-     "SELECT * FROM src.supplier_contacts WHERE supplier_id IN "
-     "(SELECT id FROM src.suppliers WHERE platform IN ({marks}) "
-     "OR (platform IS NULL AND visibility = 'shared'))"),
-    ('quotations', "SELECT * FROM src.quotations WHERE rfq_id IN ({draft_ids})"),
-    ('dispatches', "SELECT * FROM src.dispatches WHERE rfq_id IN ({draft_ids})"),
-    ('emails', "SELECT * FROM src.emails WHERE rfq_id IN ({draft_ids})"),
-    ('platforms', "SELECT * FROM src.platforms WHERE id IN ({marks})"),
-)
+#: Every field a create request may carry. An unknown name is refused rather than ignored: a
+#: caller who mistypes ``date_From`` must be told, not quietly handed an unbounded archive.
+REQUEST_FIELDS = frozenset({'kind', 'platforms', 'attachments', 'date_field', 'preset',
+                            'date_from', 'date_to', 'parent_id'})
 
-#: Named in every scoped manifest so the owner can see what a platform-scoped archive is not.
-_SCOPE_EXCLUSIONS = ('accounts', 'sessions', 'clients', 'oauth_clients', 'oauth_codes',
-                     'oauth_tokens', 'approvals', 'settings', 'audit', 'central_events',
-                     'backup_jobs', 'backup_job_events', 'backup_download_tokens')
+#: Older surfaces spelled the scope ``database``/``platforms``. Both keep working, and both
+#: normalise to the RC.2-A kind names, so a job row and an archive manifest always agree on
+#: what was built.
+KIND_ALIASES = {'database': 'full', 'all': 'full', 'platforms': 'selective',
+                'platform': 'selective'}
 
-_DRAFT_FILTER = "json_extract(payload, '$.reporting.platformId') IN ({marks})"
+#: The window a *selective* job gets when the caller names no range. It is a pair of constants,
+#: not "today" and not RC.2-A's 30-day preset: an approval digest must not move at midnight, and
+#: a caller who asked for "this platform" did not ask for the last 30 days. The bounds are wide
+#: enough to contain any timestamp this deployment can store, and the manifest records them, so
+#: nothing is filtered invisibly.
+UNBOUNDED_FROM = '1970-01-01'
+UNBOUNDED_TO = '2100-01-01'
+
+#: Manifest members that are a per-file digest table. A status call shows the manifest, not a
+#: listing of every member, so these are trimmed from the job summary.
+_MANIFEST_BULK = ('checksums', 'sections')
 
 
 class Cancelled(Exception):
@@ -127,15 +126,34 @@ def is_owner_credential(client) -> bool:
     return bool(client) and client.get('kind') == 'owner' and client.get('platform_mode') == 'all'
 
 
+def _text_field(request, name, limit=64):
+    """One optional string field: absent is ``None``, a non-string is a refusal."""
+    value = request.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise BridgeError(422, f'invalid_backup_request: {name} must be a string')
+    text = value.strip()
+    if len(text) > limit:
+        raise BridgeError(422, f'invalid_backup_request: {name} is longer than {limit} characters')
+    return text or None
+
+
 def canonical_request(request, platforms_source=None) -> dict:
     """Normalise a create request to the shape the approval digest and the store both use.
 
     Key order and list order cannot change the digest, so an approval filed by the caller and
-    the operation performed by the server always agree on the same payload.
+    the operation performed by the server always agree on the same payload. The result is also
+    exactly what the RC.2-A builder is called with: the job records the parameters it built
+    from, which is what makes "the job row explains the archive" true.
+
+    Kinds are the RC.2-A kinds. ``database``/``platforms`` are accepted as aliases so an older
+    surface keeps working, and a declared kind that contradicts the platforms is still refused:
+    a job must be the one that was approved.
     """
     if not isinstance(request, dict):
         raise BridgeError(422, 'invalid_backup_request: an object is required')
-    unknown = set(request) - {'kind', 'platforms', 'attachments'}
+    unknown = set(request) - REQUEST_FIELDS
     if unknown:
         raise BridgeError(422, f"invalid_backup_request: unknown fields {', '.join(sorted(unknown))}")
     requested = request.get('platforms')
@@ -158,22 +176,76 @@ def canonical_request(request, platforms_source=None) -> dict:
         # Asking for every platform is the full-database scope, and it is treated as such:
         # otherwise a caller could dodge the owner gate by listing all of them explicitly.
         cleaned = []
-    derived = 'platforms' if cleaned else 'database'
+
     declared = request.get('kind')
+    kind = None
     if declared is not None:
-        if declared not in ('database', 'platforms'):
-            raise BridgeError(422, 'invalid_backup_request: kind must be database or platforms')
-        if declared != derived:
-            # A job must be the one that was approved: a declared kind may never contradict
-            # the platforms actually requested.
-            raise BridgeError(422, f'invalid_backup_request: kind {declared} contradicts the '
-                                   f'requested platforms')
-    return {'kind': derived, 'platforms': cleaned, 'attachments': attachments}
+        if not isinstance(declared, str):
+            raise BridgeError(422, 'invalid_backup_request: kind must be a string')
+        text = declared.strip().lower()
+        kind = KIND_ALIASES.get(text, text)
+        if kind not in KINDS:
+            raise BridgeError(422, 'invalid_backup_request: kind must be one of '
+                                   + ', '.join(KINDS))
+    if cleaned:
+        if kind == 'full':
+            raise BridgeError(422, 'full_takes_no_platforms: a full backup covers every '
+                                   'platform; use kind=selective for a subset')
+        if kind == 'incremental':
+            raise BridgeError(422, 'incremental_inherits_parent_selection: an incremental '
+                                   'backup takes its platforms from its parent')
+        kind = 'selective'
+    else:
+        kind = kind or 'full'
+        if kind == 'selective':
+            raise BridgeError(422, 'platforms_required: a selective backup names its platforms')
+
+    date_field = _text_field(request, 'date_field', 32)
+    preset = _text_field(request, 'preset', 32)
+    date_from = _text_field(request, 'date_from', 64)
+    date_to = _text_field(request, 'date_to', 64)
+    parent_id = _text_field(request, 'parent_id', 64)
+    if date_field is not None and date_field not in DATE_FIELDS:
+        raise BridgeError(422, f"unknown_date_field: {date_field} is not one of "
+                               f"{', '.join(DATE_FIELDS)}")
+    if kind == 'full':
+        if any(value is not None for value in (date_field, preset, date_from, date_to)):
+            raise BridgeError(422, 'full_backup_has_no_range: a full backup covers all time; '
+                                   'use kind=selective for a date range')
+    elif kind == 'incremental':
+        if any(value is not None for value in (date_field, preset, date_from, date_to)):
+            raise BridgeError(422, 'incremental_inherits_parent_selection: an incremental '
+                                   'backup takes its platforms and range from its parent')
+    else:
+        if preset is not None:
+            if preset not in PRESETS:
+                raise BridgeError(422, f'unknown_preset: {preset}')
+            if preset == 'custom':
+                if not date_from:
+                    raise BridgeError(422, 'custom_range_requires_date_from')
+            elif date_from is not None or date_to is not None:
+                raise BridgeError(422, 'preset_ranges_take_no_dates: use preset=custom for '
+                                       'exact dates')
+        elif date_from is not None or date_to is not None:
+            preset = 'custom'
+        else:
+            # No range was asked for. Record the bounds instead of silently applying RC.2-A's
+            # 30-day default: the archive must cover the platform, not the last month of it.
+            preset, date_from, date_to = 'custom', UNBOUNDED_FROM, UNBOUNDED_TO
+        if preset == 'custom' and date_to is None:
+            date_to = date_from
+        date_field = date_field or 'received'
+    if parent_id is not None and kind != 'incremental':
+        raise BridgeError(422, 'invalid_backup_request: parent_id only applies to an '
+                               'incremental backup')
+    return {'kind': kind, 'platforms': cleaned, 'attachments': attachments,
+            'date_field': date_field, 'preset': preset, 'date_from': date_from,
+            'date_to': date_to, 'parent_id': parent_id}
 
 
 def is_full_scope(request, platforms_source=None) -> bool:
     """True when the request covers the whole database (and therefore needs owner consent)."""
-    return canonical_request(request, platforms_source)['kind'] == 'database'
+    return canonical_request(request, platforms_source)['kind'] == 'full'
 
 
 def _b64(raw) -> str:
@@ -200,22 +272,6 @@ def _env_number(name, default, cast=int, minimum=0):
     if value < minimum:
         raise RuntimeError(f'{name} must be at least {minimum}')
     return value
-
-
-def _connect(path):
-    """A connection that is actually closed: `with sqlite3.connect` only commits.
-
-    On Windows an unclosed handle keeps the file locked, which would make a work file
-    impossible to delete after a successful archive.
-    """
-    db = sqlite3.connect(str(path))
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-_connect = contextmanager(_connect)
 
 
 def _unlink(path, attempts=6, delay=0.05) -> bool:
@@ -245,8 +301,12 @@ class BackupJobs:
 
     def __init__(self, store, *, root=None, secret='', max_concurrent=None, max_queue=None,
                  retention_hours=None, token_ttl=None, max_archive_bytes=None,
-                 max_attempts=DEFAULT_MAX_ATTEMPTS, runner=None, clock=None):
+                 max_attempts=DEFAULT_MAX_ATTEMPTS, runner=None, backup_service=None,
+                 clock=None):
         self.store = store
+        #: The RC.2-A builder. ``None`` means "build one from this store on first use", which
+        #: keeps the store, the archive directory and the archive format in a single hand.
+        self.backup_service = backup_service
         self.root = Path(root) if root is not None else store.directory / 'backups' / 'jobs'
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.work = self.root / 'work'
@@ -272,7 +332,7 @@ class BackupJobs:
                                                       minimum=1) * 1024 * 1024)
         self.max_attempts = max(1, int(max_attempts))
         self.clock = clock or time.time
-        self._runner = runner or self.snapshot_archive
+        self._runner = runner or self.service_archive
         self._lock = threading.RLock()
         self._wake = threading.Condition(self._lock)
         self._stop = threading.Event()
@@ -352,7 +412,12 @@ class BackupJobs:
         return job
 
     def verify(self, job_id):
-        """Re-read the archive: CRC every member and recompute the advertised digest."""
+        """Re-read the archive: CRC every member, and check each one against ``checksums.sha256``.
+
+        This is the same test the owner's tool and the restore engine apply, so a job that
+        verifies here is a job whose file can be restored - not merely one whose bytes still
+        hash to the number recorded when it was written.
+        """
         job = self.get(job_id)
         if job['state'] != SUCCEEDED or job.get('expired_at'):
             raise BridgeError(409, f'job_not_verifiable: {job_id} is {job["state"]}')
@@ -361,15 +426,19 @@ class BackupJobs:
             raise BridgeError(410, 'archive_expired: the archive is no longer on this server')
         result = job.get('result') or {}
         recorded = str(result.get('sha256') or '')
-        with zipfile.ZipFile(path) as archive:
-            corrupt = archive.testzip()
-            names = archive.namelist()
+        checked = self._checksum_report(path)
         digest = self._digest(path)
         size = path.stat().st_size
-        report = {'id': job['id'], 'ok': corrupt is None and digest == recorded,
+        manifest = checked.get('manifest') or {}
+        report = {'id': job['id'], 'ok': checked['ok'] and digest == recorded,
                   'digest_matches': digest == recorded, 'sha256': digest,
                   'recorded': recorded, 'bytes': size, 'recorded_bytes': result.get('bytes'),
-                  'members': names, 'corrupt_member': corrupt,
+                  'members': checked.get('members') or [],
+                  'corrupt_member': checked.get('corrupt'),
+                  'checksums_ok': checked['ok'], 'checksums_error': checked.get('detail') or '',
+                  'schema_version': manifest.get('schema_version'),
+                  'manifest_kind': manifest.get('kind'),
+                  'counts': manifest.get('counts') or {},
                   'checked_at': self.clock()}
         self._event(job['id'], SUCCEEDED, 100, 'verified',
                     'archive verified' if report['ok'] else 'archive does not match its manifest')
@@ -402,6 +471,17 @@ class BackupJobs:
     def summary(self, job):
         """What a caller needs to act on a job: state, progress and the download facts."""
         result = job.get('result') or {}
+        view = {key: result.get(key) for key in
+                ('bytes', 'sha256', 'files', 'expires_at', 'verified', 'verified_at',
+                 'backup_id', 'kind', 'schema_version', 'parent_id', 'counts', 'deletions',
+                 'chain', 'replayed_state_sha256', 'attachments') if key in result}
+        if 'manifest' in result:
+            # The manifest is kept whole in the job row; a status call shows it without the
+            # per-member digest table, which would be a file listing in every poll.
+            manifest = result.get('manifest') or {}
+            if isinstance(manifest, dict):
+                view['manifest'] = {key: value for key, value in manifest.items()
+                                    if key not in _MANIFEST_BULK}
         return {
             'id': job['id'], 'kind': job['kind'], 'state': job['state'],
             'progress': job['progress'], 'stage': job['stage'],
@@ -409,10 +489,7 @@ class BackupJobs:
             'finished_at': job['finished_at'], 'attempts': job['attempts'],
             'client_id': job['client_id'], 'error': job['error'],
             'request': job['request'],
-            'result': ({key: result.get(key) for key in
-                        ('bytes', 'sha256', 'files', 'manifest', 'expires_at', 'verified',
-                         'verified_at') if key in result}
-                       or None),
+            'result': view or None,
             'expired': bool(job.get('expired_at')) or job['state'] == EXPIRED,
             'cancel_requested': job['cancel_requested'],
         }
@@ -440,6 +517,11 @@ class BackupJobs:
         for instance) and is recorded as a history entry, never as a decision.
         """
         canonical = canonical_request(request, platforms_source)
+        if canonical['kind'] == 'incremental':
+            # Refused now rather than failed later: an increment needs a chain to continue, and
+            # the caller must be told that before a job row exists. A job that silently became
+            # a full snapshot is the defect this check replaces.
+            self.incremental_parent(canonical['parent_id'])
         running, queued = self._counts()
         if running >= self.max_concurrent and queued >= self.max_queue:
             raise BridgeError(
@@ -674,7 +756,9 @@ class BackupJobs:
                                        'that is not on disk')
             size = path.stat().st_size
             if size > self.max_archive_bytes:
-                _unlink(path)
+                # The ceiling is a refusal, not a truncation - and the metadata row goes with
+                # the file, so nothing later advertises an artifact that was discarded.
+                self._discard_artifact(result, path)
                 raise BridgeError(413, f'archive_too_large: {size} bytes exceeds the '
                                        f'{self.max_archive_bytes}-byte limit')
             digest = self._digest(path)
@@ -940,180 +1024,214 @@ class BackupJobs:
 
     def expire(self, job_id, now=None):
         now = float(self.clock() if now is None else now)
+        job = self.get(job_id)
         with self.store.tx() as db:
             changed = db.execute('UPDATE backup_jobs SET state=?, expired_at=? WHERE id=? '
                                  'AND state=?', (EXPIRED, now, str(job_id), SUCCEEDED)).rowcount
         if changed:
             self._event(job_id, EXPIRED, 100, 'expired',
                         f'retention window ({int(self.retention_hours)}h) elapsed; archive deleted')
+            # The bytes are gone because retention deleted them, so the RC.2-A metadata row must
+            # stop reporting `ready`: one artifact, one truth.
+            self._retire_backup(job.get('result') or {})
         return bool(changed)
 
     # ------------------------------------------------------------------ default runner
-    def snapshot_archive(self, job, report, cancelled):
-        """Write one archive: a consistent SQLite copy, the blobs, and a manifest.
+    def _service(self):
+        """The RC.2-A builder for this store, created once and shared with the bridge."""
+        if self.backup_service is None:
+            with self._lock:
+                if self.backup_service is None:
+                    from .backup import BackupService
+                    self.backup_service = BackupService(self.store)
+        return self.backup_service
 
-        For a full-database job the copy is the whole file, which is what the owner asked for.
-        For a platform-scoped job only rows whose *stored* platform is granted are copied, so a
-        scoped credential cannot receive another tenant's data in a backup it may read.
+    def incremental_parent(self, parent_id=None):
+        """The artifact an increment continues, or a refusal that says why it cannot.
+
+        An explicit ``parent_id`` names the link; otherwise the chain tip is the newest finished
+        artifact still on disk. Every link of that chain must be ready and present, because the
+        builder resumes from verified state by replaying it - so a chain with a retired parent is
+        refused here rather than discovered half-way through an increment.
+
+        ``None`` is never returned as a reason to build something else. The caller refuses.
         """
-        request = canonical_request(job['request'])
-        report(3, 'prepare', f"preparing a {request['kind']} backup")
-        stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
-        source = self.work / f"{job['id']}-source.sqlite3"
-        partial = self.work / f"{job['id']}.zip.part"
-        snapshot = self.work / f"{job['id']}-data.sqlite3"
-        try:
-            report(8, 'snapshot', 'copying the SQLite database consistently')
-            self._copy_database(source)
-            if cancelled():
-                raise Cancelled()
-            skipped_tables = []
-            counts = {}
-            if request['kind'] == 'database':
-                target = source
-                counts = self._table_counts(source)
-            else:
-                report(25, 'export',
-                       f"exporting {len(request['platforms'])} granted platform(s)")
-                skipped_tables, counts = self._export_platforms(
-                    source, snapshot, request['platforms'], report, cancelled)
-                target = snapshot
-            if cancelled():
-                raise Cancelled()
-            blobs, missing = self._attachment_entries(target, report, cancelled)
-            manifest = {
-                'created_at': stamp, 'job': job['id'], 'database': 'rfq.sqlite3',
-                'scope': {'mode': 'full' if request['kind'] == 'database' else 'platforms',
-                          'platforms': request['platforms']},
-                'counts': counts,
-                'attachments': {'included': len(blobs), 'missing': missing,
-                                'complete': not missing},
-                'excluded_tables': (list(_SCOPE_EXCLUSIONS)
-                                    if request['kind'] == 'platforms' else []),
-                'skipped_tables': skipped_tables,
-                'format': {'archive': 'zip', 'database': 'sqlite3', 'version': 1},
-            }
-            report(60, 'pack', 'writing the archive')
-            final = self.root / f"rfq-backup-{stamp}-{job['id']}.zip"
-            with zipfile.ZipFile(partial, 'w', zipfile.ZIP_DEFLATED) as archive:
-                archive.write(target, 'rfq.sqlite3')
-                written = 0
-                for digest, blob in blobs:
-                    if cancelled():
-                        raise Cancelled()
-                    archive.writestr(f'blobs/{digest[:2]}/{digest}', blob)
-                    written += 1
-                    if blobs and written % 16 == 0:
-                        report(60 + min(20, int(20 * written / max(1, len(blobs)))),
-                               'pack', f'{written}/{len(blobs)} stored attachments')
-                archive.writestr('manifest.json', json.dumps(manifest, indent=1, sort_keys=True))
-            if cancelled():
-                raise Cancelled()
-            report(85, 'verify', 're-reading the archive before it is offered')
-            with zipfile.ZipFile(partial) as archive:
-                corrupt = archive.testzip()
-                if corrupt is not None:
-                    raise BridgeError(500, f'archive_corrupt: {corrupt} failed its CRC')
-                names = archive.namelist()
-            os.replace(partial, final)
-            report(96, 'finalize', 'archive sealed')
-            return {'path': str(final), 'files': len(names), 'manifest': manifest,
-                    'blobs': len(blobs)}
-        finally:
-            # Only after every connection in this method has been closed: `_copy_database`,
-            # `_tables`, `_table_counts`, `_attachment_entries` and `_export_platforms` all
-            # close theirs in a finally, so nothing here can be holding the file open.
-            for cleanup_path in (source, snapshot, partial):
-                _unlink(cleanup_path)
+        service = self._service()
+        if parent_id:
+            row = service.get(parent_id)
+        else:
+            row = None
+            for candidate in service.list(200):
+                if candidate['state'] != 'ready':
+                    continue
+                location = candidate.get('path')
+                if not location or not Path(location).is_file():
+                    continue
+                row = candidate
+                break
+        if row is None:
+            raise BridgeError(
+                409,
+                'incremental_requires_live_parent: an incremental backup continues a chain, and '
+                'this deployment has no finished backup on disk to continue. Take a full backup '
+                'first; the request is refused rather than downgraded to a full copy.')
+        if row['state'] != 'ready':
+            raise BridgeError(409, f"parent_not_ready: {row['id']} is {row['state']}")
+        if not row.get('path') or not Path(row['path']).is_file():
+            raise BridgeError(409, f"parent_artifact_missing: {row['id']} has no archive on disk")
+        stale = [link['id'] for link in service.chain(row['id'])
+                 if link['state'] != 'ready' or not link.get('path')
+                 or not Path(link['path']).is_file()]
+        if stale:
+            raise BridgeError(
+                409, 'incremental_parent_chain_incomplete: ' + ', '.join(stale)
+                     + ' is no longer on disk, so the chain cannot be resumed; take a full '
+                       'backup to start a new one')
+        return row
 
-    def _copy_database(self, target_path):
-        """One consistent copy, with both handles closed on every path - success or failure."""
-        source = target = None
-        try:
-            source = sqlite3.connect(str(self.store.path))
-            target = sqlite3.connect(str(target_path))
-            with target:
-                source.backup(target)
-        finally:
-            if target is not None:
-                target.close()
-            if source is not None:
-                source.close()
+    def service_archive(self, job, report, cancelled):
+        """Write one archive through the RC.2-A builder, so backup and restore agree.
+
+        Every parameter comes from the job's own canonical request, and the result records what
+        was actually produced - artifact path, size, digest, backup id, manifest and chain - so a
+        job row explains its archive instead of describing an intention.
+
+        Attachment bytes always travel: the portable format is defined with them, and an archive
+        without them would restore as *incomplete*. A caller that asked for none is told so in
+        the result rather than being handed an archive with a silent difference.
+        """
+        request = job['request']
+        kind = request['kind']
+        report(4, 'prepare', f'preparing a {kind} archive with the RC.2-A builder')
+        if cancelled():
+            raise Cancelled()
+        parent = None
+        if kind == 'incremental':
+            parent = self.incremental_parent(request.get('parent_id'))
+            report(10, 'chain', f"continuing {parent['chain_root']} at {parent['id']} "
+                                f"(depth {int(parent['depth'] or 0) + 1})")
+        service = self._service()
+        report(20, 'select', f"building the {kind} selection with Africa/Cairo bounds")
+        build = {'kind': kind, 'ttl': int(self.retention_hours * 3600),
+                 'actor': str(job.get('client_id') or 'backup-job')}
+        if kind == 'selective':
+            build.update(platforms=list(request['platforms']),
+                         date_field=request.get('date_field'),
+                         preset=request.get('preset'),
+                         date_from=request.get('date_from'),
+                         date_to=request.get('date_to'))
+        if parent is not None:
+            build['parent_id'] = parent['id']
+        built = service.create(**build)
+        artifact = Path(built.get('path') or '')
+        if cancelled():
+            # The archive exists but the requester withdrew: it is not advertised, and its
+            # metadata row must not keep claiming to be ready.
+            self._discard_artifact({'backup_id': built.get('id')}, artifact)
+            raise Cancelled()
+        report(80, 'verify', 're-reading checksums.sha256 before the artifact is offered')
+        checked = self._checksum_report(artifact)
+        if not checked['ok']:
+            self._discard_artifact({'backup_id': built.get('id')}, artifact)
+            raise BridgeError(500, f"archive_unverifiable: {checked.get('detail') or 'unknown'}")
+        manifest = checked['manifest']
+        chain = service.chain(built['id'])
+        replayed = None
+        if kind == 'incremental':
+            report(88, 'chain', 'replaying the chain to prove the increment applies')
+            replayed = service.replay(built['id'])['state_sha256']
+            if replayed != (built.get('state_sha256') or replayed):
+                self._discard_artifact({'backup_id': built['id']}, artifact)
+                raise BridgeError(500, 'incremental_chain_diverged: the archive replays to a '
+                                       'different state than it recorded')
+        report(96, 'seal', 'artifact sealed')
+        return {
+            'path': str(artifact), 'bytes': built['bytes'], 'sha256': built['sha256'],
+            'files': len(checked.get('members') or []), 'backup_id': built['id'],
+            'kind': kind, 'schema_version': manifest.get('schema_version'),
+            'manifest': manifest, 'chain': [row['id'] for row in chain],
+            'parent_id': built.get('parent_id'),
+            'deletions': list(built.get('deletions') or []),
+            'counts': manifest.get('counts') or {},
+            'replayed_state_sha256': replayed,
+            'attachments': {'requested': bool(request.get('attachments', True)),
+                            'included': True,
+                            'note': 'the portable format carries attachment bytes; an archive '
+                                    'without them would restore as incomplete'},
+        }
 
     @staticmethod
-    def _tables(path):
-        with _connect(path) as db:
-            return {row[0] for row in db.execute("SELECT name FROM sqlite_master "
-                                                 "WHERE type='table'").fetchall()}
-
-    def _table_counts(self, path):
-        counts = {}
-        present = self._tables(path)
-        with _connect(path) as db:
-            for table in ('central_drafts', 'central_versions', 'attachments', 'suppliers',
-                          'quotations', 'emails', 'platforms'):
-                if table in present:
-                    counts[table] = db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
-        return counts
-
-    def _export_platforms(self, source_path, target_path, platforms, report, cancelled):
-        """Copy only the granted rows into a fresh database, one table at a time."""
-        marks = ','.join('?' for _ in platforms)
-        drafts = _DRAFT_FILTER.format(marks=marks)
-        substitutions = {
-            'marks': marks, 'drafts': drafts,
-            'draft_ids': f"SELECT id FROM src.central_drafts WHERE {drafts}",
-        }
-        present = self._tables(source_path)
-        skipped, counts = [], {}
-        target = sqlite3.connect(str(target_path))
+    def _checksum_report(path):
+        """Verify an archive the way a restore would: every member against the file it lists."""
+        path = Path(path)
+        report = {'ok': False, 'members': [], 'manifest': {}, 'detail': '', 'corrupt': None}
         try:
-            target.execute('ATTACH DATABASE ? AS src', (str(source_path),))
-            for table, template in _SCOPE_FILTERS:
-                if cancelled():
-                    raise Cancelled()
-                if table not in present:
-                    skipped.append({'table': table, 'reason': 'not present in this database'})
-                    continue
-                query = template.format(**substitutions)
-                # Every filter repeats the same platform list, so the parameters repeat with it.
-                repeat = query.count('?') // max(1, len(platforms))
-                params = tuple(platforms) * max(1, repeat)
-                try:
-                    target.execute(f'CREATE TABLE {table} AS {query}', params)
-                    counts[table] = target.execute(
-                        f'SELECT COUNT(*) FROM {table}').fetchone()[0]
-                except sqlite3.Error as failure:
-                    # A schema this build does not know is skipped, and the manifest says so:
-                    # a silently short backup would be worse than a documented one.
-                    skipped.append({'table': table, 'reason': str(failure)})
-                report(25 + min(20, (len(counts) + len(skipped)) * 3), 'export',
-                       f'{table}: {counts.get(table, 0)} row(s)')
-            target.commit()
-            target.execute('DETACH DATABASE src')
-        finally:
-            target.close()
-        return skipped, counts
+            with zipfile.ZipFile(path) as archive:
+                names = archive.namelist()
+                report['corrupt'] = archive.testzip()
+                if report['corrupt'] is not None:
+                    report['detail'] = f"{report['corrupt']} failed its CRC"
+                    return report
+                if 'checksums.sha256' not in names or 'manifest.json' not in names:
+                    report['detail'] = 'checksums.sha256 or manifest.json is missing'
+                    return report
+                expected = {}
+                for line in archive.read('checksums.sha256').decode('utf-8').splitlines():
+                    if not line.strip():
+                        continue
+                    digest, _, name = line.partition('  ')
+                    expected[name.strip()] = digest.strip()
+                actual = {}
+                for name in names:
+                    if name == 'checksums.sha256' or name.endswith('/'):
+                        continue
+                    hasher = hashlib.sha256()
+                    with archive.open(name) as member:
+                        while True:
+                            block = member.read(1024 * 1024)
+                            if not block:
+                                break
+                            hasher.update(block)
+                    actual[name] = hasher.hexdigest()
+                if set(actual) != set(expected):
+                    unlisted = sorted(set(actual) - set(expected))[:3]
+                    absent = sorted(set(expected) - set(actual))[:3]
+                    report['detail'] = (f'not covered by checksums.sha256 {unlisted}, '
+                                        f'listed but absent {absent}')
+                    return report
+                for name, digest in actual.items():
+                    if expected[name] != digest:
+                        report['detail'] = f'{name} does not match its recorded digest'
+                        return report
+                report['manifest'] = json.loads(archive.read('manifest.json'))
+        except (zipfile.BadZipFile, OSError, KeyError, ValueError) as failure:
+            report['detail'] = f'{type(failure).__name__}: {failure}'
+            return report
+        report['ok'] = True
+        report['members'] = sorted(actual)
+        return report
 
-    def _attachment_entries(self, database_path, report, cancelled):
-        """Stored blob bytes for the rows the archive actually contains."""
-        present = self._tables(database_path)
-        if 'attachments' not in present:
-            return [], []
-        with _connect(database_path) as db:
-            rows = db.execute('SELECT DISTINCT sha256, rfq_id, language, slot FROM attachments '
-                              'WHERE sha256 IS NOT NULL').fetchall()
-        root = self.store.directory / 'blobs'
-        blobs, missing = [], []
-        for digest, rfq_id, language, slot in rows:
-            if cancelled():
-                raise Cancelled()
-            path = root / str(digest)[:2] / str(digest)
-            if path.is_file():
-                blobs.append((str(digest), path.read_bytes()))
-            else:
-                missing.append({'rfq_id': rfq_id, 'language': language, 'slot': slot,
-                                'sha256': digest})
-        if blobs:
-            report(45, 'collect', f'{len(blobs)} stored attachment file(s)')
-        return blobs, missing
+    def _retire_backup(self, result):
+        """Stop the RC.2-A metadata row from advertising an artifact this module removed.
+
+        Retention owns the file, so the row would otherwise keep saying ``ready`` and the
+        RC.2-A surface would answer 410 ``backup_artifact_missing`` for a job whose own history
+        already says ``expired``. Two records of one artifact must not disagree.
+        """
+        ident = str((result or {}).get('backup_id') or '')
+        if not ident or self.backup_service is None:
+            return False
+        try:
+            with self.store.tx() as db:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                  "AND name='backups'").fetchone():
+                    return False
+                return bool(db.execute("UPDATE backups SET state='expired', path=NULL "
+                                       "WHERE id=? AND state='ready'", (ident,)).rowcount)
+        except Exception:  # bookkeeping must never fail a job or a cleanup pass
+            return False
+
+    def _discard_artifact(self, result, path):
+        """Remove an artifact this job will not advertise, and retire its metadata row."""
+        _unlink(path)
+        self._retire_backup(result)

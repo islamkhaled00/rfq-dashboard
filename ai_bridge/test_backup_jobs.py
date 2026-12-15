@@ -1,14 +1,20 @@
-"""RC.2-B: persistent asynchronous backup jobs.
+"""RC.2-B: persistent asynchronous backup jobs, wired to the RC.2-A archive builder.
 
 Two layers, both synthetic and both offline:
 
-* **The job system itself** - a real SQLite store in a temporary directory, a scripted runner
-  and the real worker pool. Cancellation, restart recovery, progress monotonicity, token
-  expiry, single use, client binding, retention and the concurrency cap are all observed on
-  stored rows and real files, never on a mock.
+* **The job system itself** - a real SQLite store in a temporary directory, and either a
+  scripted runner (queueing, cancellation, limits, restart recovery) or the real default runner,
+  which delegates to :class:`ai_bridge.backup.BackupService`. The archive it produces is
+  asserted on as bytes: ``checksums.sha256``, a manifest carrying a ``schema_version``, every
+  member matching its hash, the Africa/Cairo range it covered, and - for an incremental - the
+  parent it continues plus the deletions it recorded.
 * **The tools and the download route** - a live bridge over loopback, with real credentials,
-  exactly like the approvals suite: a refusal is the server's own status, and an allowed call
-  is a real archive that can be streamed back.
+  exactly like the approvals suite: a refusal is the server's own status, and an allowed call is
+  a real archive that can be streamed back.
+
+The acceptance case in the first class is the reason this suite exists: an archive a job
+produced is handed to the RC.2-C restore engine and restored into a clean installation. A backup
+nothing can restore is not a backup, and that is asserted on real rows, not on a mock.
 
 The expired-archive and expired-token cases use a second ``BackupJobs`` handle over the same
 store. That is the honest way to move time forward: the store is the authority, so a handle
@@ -20,8 +26,8 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
-import sqlite3
 import tempfile
 import threading
 import time
@@ -36,16 +42,22 @@ from ai_bridge.store import BridgeError, Store
 from ai_bridge.central import Central
 from ai_bridge.attachments import Attachments
 from ai_bridge.directory import Directory
+from ai_bridge.platforms import Platforms
+from ai_bridge.backup import BACKUP_SCHEMA_VERSION
 from ai_bridge.backup_jobs import (BackupJobs, Cancelled, canonical_request, is_full_scope,
                                    is_owner_credential)
+from ai_bridge import backup_intake
+from ai_bridge.restore import Restore
 
 SCOPES = ['mcp.access', 'dashboard.read', 'rfq.read', 'rfq.create', 'rfq.update',
           'attachments.read', 'attachments.write', 'suppliers.read', 'quotations.read',
           'data.export', 'platforms.read', 'audit.read',
           'backup.create', 'backup.read', 'backup.verify', 'backup.download']
 
+PLATFORM_ROWS = (('made-eg', 'Made in Egypt'), ('tenders-sa', 'Tenders SA'))
 
-def wait_for(predicate, timeout=20, interval=0.02):
+
+def wait_for(predicate, timeout=30, interval=0.02):
     deadline = time.time() + timeout
     while time.time() < deadline:
         value = predicate()
@@ -73,8 +85,76 @@ def simple_runner(root, stages=(5, 40, 90)):
     return runner
 
 
+def register_platforms(store):
+    """The connector registry a selective backup resolves its platforms against."""
+    registry = Platforms(store)
+    for ident, name in PLATFORM_ROWS:
+        registry.add(ident, name, f'https://api.{ident}.example.com', 'oauth2', ['publish'])
+    return registry
+
+
+def record(ident, platform, title='طلب', updated='2026-12-01T10:00:00Z'):
+    """A stored draft payload ``validate_record`` accepts, so a restore can actually land it."""
+    return {
+        'id': ident, 'revision': 1, 'status': 'pending', 'updated_at': updated,
+        'collection': 'active', 'targets': [], 'approved_hash': None, 'actor': 'seed',
+        'delivery': [], 'content_hash': hashlib.sha256(ident.encode()).hexdigest(),
+        'record': {
+            'id': ident,
+            'title': {'ar': title, 'en': title},
+            'company': {'ar': 'شركة ' + ident, 'en': 'Company ' + ident},
+            'sector': {'ar': 'قطاع', 'en': 'Sector'},
+            'description': {'ar': 'وصف', 'en': 'Description'},
+            'location': {'ar': 'مصر', 'en': 'Egypt'},
+            'platform': 'supply', 'status': 'draft', 'expiry': '2027-12-31',
+            'reference': 'REF-' + ident,
+            'offers': [], 'activity': [],
+            'reporting': {'platformId': platform, 'reference': 'EXT-' + ident},
+        },
+    }
+
+
+def members(path):
+    """``{name: sha256}`` for every member except the checksum file itself."""
+    with zipfile.ZipFile(path) as archive:
+        return {name: hashlib.sha256(archive.read(name)).hexdigest()
+                for name in archive.namelist() if name != 'checksums.sha256'}
+
+
+def checksums(path):
+    """The archive's own ``checksums.sha256`` as a mapping."""
+    with zipfile.ZipFile(path) as archive:
+        listed = {}
+        for line in archive.read('checksums.sha256').decode('utf-8').splitlines():
+            if not line.strip():
+                continue
+            digest, _, name = line.partition('  ')
+            listed[name.strip()] = digest.strip()
+        return listed
+
+
+def manifest_of(path):
+    with zipfile.ZipFile(path) as archive:
+        return json.loads(archive.read('manifest.json'))
+
+
+def wait_until_idle(store, timeout=60):
+    """Wait until no job row is queued or running.
+
+    Two ``BackupJobs`` handles over one store both claim from the same table, so a job a test
+    handed to its own handle can be built by the server's worker instead. The next create would
+    then be refused with 429 for a job nobody is waiting for; this makes the test wait for the
+    real thing rather than for one thread.
+    """
+    def idle():
+        with store.tx() as db:
+            return not db.execute("SELECT 1 FROM backup_jobs WHERE state IN ('queued','running')"
+                                  ).fetchone()
+    wait_for(idle, timeout=timeout)
+
+
 class BackupJobSystemTests(unittest.TestCase):
-    """The store, the worker pool, the tokens and the retention pass, without HTTP."""
+    """The store, the worker pool, the tokens, the retention pass and the real builder."""
 
     def setUp(self):
         SCRATCH.mkdir(exist_ok=True)
@@ -85,6 +165,7 @@ class BackupJobSystemTests(unittest.TestCase):
         Central(self.store)
         Attachments(self.store)
         Directory(self.store)
+        register_platforms(self.store)
         self.instances = []
 
     def tearDown(self):
@@ -99,13 +180,16 @@ class BackupJobSystemTests(unittest.TestCase):
         self.instances.append(instance)
         return instance
 
-    def drafts(self, entries):
+    def seed(self, entries):
+        """``(id, platform, submitted_at)`` triples: a draft plus the event that dates it."""
         with self.store.tx() as db:
-            for ident, platform in entries:
+            for ident, platform, submitted in entries:
                 db.execute('INSERT OR REPLACE INTO central_drafts (id, payload) VALUES (?,?)',
-                           (ident, json.dumps({'id': ident,
-                                               'reporting': {'platformId': platform},
-                                               'title': {'ar': 'عنوان', 'en': 'title'}})))
+                           (ident, json.dumps(record(ident, platform), ensure_ascii=False)))
+                if submitted:
+                    db.execute('INSERT INTO central_events (payload) VALUES (?)',
+                               (json.dumps({'id': ident, 'action': 'submitted',
+                                            'at': submitted}),))
 
     def succeeded(self, instance, request=None, client='client-a'):
         job = instance.submit(request or {'kind': 'database'}, client)
@@ -291,7 +375,8 @@ class BackupJobSystemTests(unittest.TestCase):
 
     # ---------- 5. retention ----------
     def test_08_retention_expires_archives_but_never_under_a_download(self):
-        instance = self.jobs(runner=simple_runner(self.directory), retention_hours=72)
+        self.seed([('R-1', 'made-eg', '2026-12-01T09:00:00Z')])
+        instance = self.jobs(retention_hours=72)          # the real builder
         instance.start()
         older = self.succeeded(instance)
         newer = self.succeeded(instance)
@@ -309,6 +394,12 @@ class BackupJobSystemTests(unittest.TestCase):
         self.assertIsNotNone(instance.get(older['id'])['expired_at'])
         self.assertTrue(instance.get(older['id'])['result']['sha256'],
                         'the history of a successful job was thrown away with its file')
+        # The RC.2-A metadata row must not keep advertising a file retention just deleted.
+        with self.store.tx() as db:
+            row = db.execute('SELECT state, path FROM backups WHERE id=?',
+                             (older['result']['backup_id'],)).fetchone()
+        self.assertEqual(row[0], 'expired')
+        self.assertIsNone(row[1])
 
         result = instance.cleanup(now=time.time() + 100 * 3600)
         self.assertIn(newer['id'], result['expired'])
@@ -324,7 +415,8 @@ class BackupJobSystemTests(unittest.TestCase):
         self.assertEqual(unverifiable.exception.status, 409)
 
     def test_09_a_fresh_archive_is_not_swept(self):
-        instance = self.jobs(runner=simple_runner(self.directory), retention_hours=72)
+        self.seed([('R-1', 'made-eg', '2026-12-01T09:00:00Z')])
+        instance = self.jobs(retention_hours=72)
         instance.start()
         done = self.succeeded(instance)
         result = instance.cleanup()
@@ -354,57 +446,248 @@ class BackupJobSystemTests(unittest.TestCase):
         finally:
             release.set()
 
-    # ---------- 7. scope of the archive ----------
-    def test_11_a_platform_scoped_archive_holds_only_granted_rows(self):
-        self.drafts([('D-EG', 'made-eg'), ('D-SA', 'tenders-sa')])
-        instance = self.jobs(runner=None)          # the real snapshot writer
+    # ---------- 7. the archive a job produces ----------
+    def test_11_a_job_archive_is_a_verifiable_portable_archive(self):
+        """The point of the wiring: a job writes the RC.2-A artifact, not a zip of its own."""
+        self.seed([('R-1', 'made-eg', '2026-12-01T09:00:00Z')])
+        instance = self.jobs()                            # the real default runner
         instance.start()
-        scoped = self.succeeded(instance, {'kind': 'platforms', 'platforms': ['made-eg']})
+        job = self.succeeded(instance)
+        self.assertEqual(job['state'], 'succeeded', job['error'])
+        archive = Path(job['archive'])
+
+        with zipfile.ZipFile(archive) as bundle:
+            names = bundle.namelist()
+        self.assertIn('checksums.sha256', names)
+        self.assertIn('manifest.json', names)
+        manifest = manifest_of(archive)
+        self.assertEqual(manifest['schema_version'], BACKUP_SCHEMA_VERSION)
+        self.assertEqual(manifest['kind'], 'full')
+        self.assertEqual(manifest['backup_id'], job['result']['backup_id'])
+        self.assertEqual(manifest['counts']['requests'], 1)
+        self.assertEqual(manifest['tz'], 'Africa/Cairo')
+
+        # Every member is covered, and every hash matches the bytes it claims.
+        listed, actual = checksums(archive), members(archive)
+        self.assertEqual(set(listed), set(actual), 'the file list differs from checksums.sha256')
+        for name, digest in actual.items():
+            self.assertEqual(listed[name], digest, f'{name} does not match its recorded digest')
+
+        # The job row records what was produced, not what was intended.
+        self.assertEqual(job['result']['sha256'],
+                         hashlib.sha256(archive.read_bytes()).hexdigest())
+        self.assertEqual(job['result']['bytes'], archive.stat().st_size)
+        self.assertEqual(job['result']['files'], len(actual))
+        self.assertEqual(job['result']['schema_version'], BACKUP_SCHEMA_VERSION)
+        self.assertEqual(job['result']['manifest']['schema_version'], BACKUP_SCHEMA_VERSION)
+
+        # And the tool's own verifier agrees with the file it serves.
+        report = instance.verify(job['id'])
+        self.assertTrue(report['ok'], report)
+        self.assertTrue(report['checksums_ok'])
+        self.assertTrue(report['digest_matches'])
+        self.assertEqual(report['schema_version'], BACKUP_SCHEMA_VERSION)
+        self.assertEqual(report['manifest_kind'], 'full')
+        self.assertEqual(len(report['members']), len(actual))
+
+    def test_12_a_selective_job_exports_only_the_granted_platform(self):
+        self.seed([('D-EG', 'made-eg', '2026-12-01T09:00:00Z'),
+                   ('D-SA', 'tenders-sa', '2026-12-02T09:00:00Z')])
+        instance = self.jobs()
+        instance.start()
+        scoped = self.succeeded(instance, {'platforms': ['made-eg']})
         self.assertEqual(scoped['state'], 'succeeded', scoped['error'])
-        manifest = scoped['result']['manifest']
-        self.assertEqual(manifest['scope'], {'mode': 'platforms', 'platforms': ['made-eg']})
-        self.assertIn('clients', manifest['excluded_tables'])
-        extracted = self.directory / 'scoped'
-        extracted.mkdir(exist_ok=True)
+        self.assertEqual(scoped['kind'], 'selective')
+        manifest = manifest_of(scoped['archive'])
+        self.assertEqual(manifest['kind'], 'selective')
+        self.assertEqual(manifest['platforms'], ['made-eg'])
+        self.assertEqual(manifest['platforms_mode'], 'selected')
+        self.assertEqual(manifest['counts']['requests'], 1)
         with zipfile.ZipFile(scoped['archive']) as archive:
-            archive.extract('rfq.sqlite3', extracted)
-        connection = sqlite3.connect(str(extracted / 'rfq.sqlite3'))
-        try:
-            ids = [row[0] for row in connection.execute('SELECT id FROM central_drafts')]
-        finally:
-            connection.close()
-        self.assertEqual(ids, ['D-EG'], 'a scoped archive leaked another tenant')
+            exported = sorted(name for name in archive.namelist()
+                              if name.startswith('records/'))
+            payload = json.loads(archive.read('records/D-EG.json'))
+        self.assertEqual(exported, ['records/D-EG.json'])
+        self.assertEqual(payload['record']['reporting']['platformId'], 'made-eg')
 
         full = self.succeeded(instance, {'kind': 'database'})
-        extracted_full = self.directory / 'full'
-        extracted_full.mkdir(exist_ok=True)
+        self.assertEqual(full['kind'], 'full')
+        full_manifest = manifest_of(full['archive'])
+        self.assertEqual(full_manifest['kind'], 'full')
+        self.assertEqual(full_manifest['platforms_mode'], 'all')
+        self.assertEqual(full_manifest['counts']['requests'], 2)
         with zipfile.ZipFile(full['archive']) as archive:
-            archive.extract('rfq.sqlite3', extracted_full)
-        connection = sqlite3.connect(str(extracted_full / 'rfq.sqlite3'))
-        try:
-            ids = sorted(row[0] for row in connection.execute('SELECT id FROM central_drafts'))
-        finally:
-            connection.close()
-        self.assertEqual(ids, ['D-EG', 'D-SA'])
-        self.assertEqual(full['result']['manifest']['scope']['mode'], 'full')
+            exported = sorted(name for name in archive.namelist()
+                              if name.startswith('records/'))
+        self.assertEqual(exported, ['records/D-EG.json', 'records/D-SA.json'])
 
-    def test_12_request_normalisation_and_owner_identity(self):
+    def test_13_a_selective_job_honours_the_cairo_range_and_date_field(self):
+        self.seed([('R-NOV', 'made-eg', '2026-11-10T09:00:00Z'),
+                   ('R-DEC', 'made-eg', '2026-12-05T09:00:00Z')])
+        instance = self.jobs()
+        instance.start()
+        job = self.succeeded(instance, {'platforms': ['made-eg'], 'date_field': 'received',
+                                        'preset': 'custom', 'date_from': '2026-12-01',
+                                        'date_to': '2026-12-31'})
+        self.assertEqual(job['state'], 'succeeded', job['error'])
+        manifest = manifest_of(job['archive'])
+        self.assertEqual(manifest['tz'], 'Africa/Cairo')
+        self.assertEqual(manifest['date_field'], 'received')
+        self.assertEqual(manifest['range']['date_from'], '2026-12-01')
+        self.assertEqual(manifest['range']['date_to'], '2026-12-31')
+        # Cairo midnight, not UTC midnight: December 1st starts at 2026-11-30T22:00Z.
+        self.assertEqual(manifest['range']['start_epoch'], 1796076000)
+        self.assertEqual(manifest['range']['end_epoch'], 1798754400)   # 2027-01-01 00:00 Cairo
+        self.assertEqual(manifest['counts']['requests'], 1)
+        with zipfile.ZipFile(job['archive']) as archive:
+            exported = sorted(name for name in archive.namelist()
+                              if name.startswith('records/'))
+        self.assertEqual(exported, ['records/R-DEC.json'])
+
+    def test_14_an_incremental_references_its_parent_and_its_chain_replays(self):
+        self.seed([('R-1', 'made-eg', '2026-12-01T09:00:00Z'),
+                   ('R-2', 'tenders-sa', '2026-12-02T09:00:00Z')])
+        instance = self.jobs()
+        instance.start()
+        full = self.succeeded(instance)
+        parent_id = full['result']['backup_id']
+        self.assertTrue(parent_id)
+
+        self.seed([('R-3', 'made-eg', '2026-12-03T09:00:00Z')])
+        with self.store.tx() as db:
+            db.execute('DELETE FROM central_drafts WHERE id=?', ('R-2',))
+
+        increment = self.succeeded(instance, {'kind': 'incremental'})
+        self.assertEqual(increment['state'], 'succeeded', increment['error'])
+        self.assertEqual(increment['kind'], 'incremental')
+        result = increment['result']
+        self.assertEqual(result['parent_id'], parent_id)
+        self.assertEqual(result['chain'], [parent_id, result['backup_id']])
+        self.assertEqual(result['deletions'], ['R-2'], 'the deletion was not recorded')
+        self.assertEqual(result['counts']['requests'], 1, 'an increment carried unchanged rows')
+        manifest = manifest_of(increment['archive'])
+        self.assertEqual(manifest['kind'], 'incremental')
+        self.assertEqual(manifest['incremental']['parent_id'], parent_id)
+        self.assertEqual(manifest['incremental']['depth'], 1)
+        self.assertEqual(manifest['incremental']['chain_root'], parent_id)
+        self.assertEqual(manifest['incremental']['deletions'], ['R-2'])
+        self.assertEqual(manifest['incremental']['added'], ['R-3'])
+
+        # The chain replays to exactly the state the increment claims, from verified parents.
+        service = instance.backup_service
+        replay = service.replay(result['backup_id'])
+        self.assertEqual(replay['state_sha256'], result['replayed_state_sha256'])
+        self.assertEqual(sorted(replay['records']), ['R-1', 'R-3'])
+
+    def test_15_an_incremental_without_a_live_parent_is_refused_not_downgraded(self):
+        self.seed([('R-1', 'made-eg', '2026-12-01T09:00:00Z')])
+        instance = self.jobs()
+        with self.assertRaises(BridgeError) as refusal:
+            instance.submit({'kind': 'incremental'}, 'client-a')
+        self.assertEqual(refusal.exception.status, 409)
+        self.assertIn('incremental_requires_live_parent', str(refusal.exception))
+        self.assertEqual(instance.list(None), [], 'a refused request inserted a job row')
+
+        # With a parent present the same request is accepted, and it is still an increment.
+        instance.start()
+        full = self.succeeded(instance)
+        self.assertTrue(full['result']['backup_id'])
+        queued = instance.submit({'kind': 'incremental'}, 'client-a')
+        self.assertEqual(queued['kind'], 'incremental')
+        done = wait_for(lambda: (instance.get(queued['id'])['state'] == 'succeeded'
+                                 and instance.get(queued['id'])))
+        self.assertEqual(done['request']['kind'], 'incremental')
+        self.assertEqual(done['result']['kind'], 'incremental')
+
+        # A parent that is not there cannot be named either.
+        with self.assertRaises(BridgeError) as unknown:
+            instance.submit({'kind': 'incremental', 'parent_id': 'bk-does-not-exist'}, 'client-a')
+        self.assertIn(unknown.exception.status, (404, 409))
+
+    def test_16_the_job_request_and_the_archive_agree(self):
+        """A request that contradicts itself is refused before a job row exists."""
         self.assertEqual(canonical_request({'platforms': ['tenders-sa']}, ['made-eg', 'tenders-sa']),
-                         {'kind': 'platforms', 'platforms': ['tenders-sa'], 'attachments': True})
+                         {'kind': 'selective', 'platforms': ['tenders-sa'], 'attachments': True,
+                          'date_field': 'received', 'preset': 'custom',
+                          'date_from': '1970-01-01', 'date_to': '2100-01-01',
+                          'parent_id': None})
+        self.assertEqual(canonical_request({'kind': 'incremental'})['kind'], 'incremental')
         # Listing every platform is the full-database scope, not a way around the owner gate.
         self.assertEqual(sorted(canonical_request({'platforms': ['tenders-sa', 'made-eg']},
                                                   ['made-eg', 'tenders-sa'])['platforms']), [])
         self.assertTrue(is_full_scope({'platforms': None}, ['made-eg']))
         self.assertFalse(is_full_scope({'platforms': ['made-eg']}, ['made-eg', 'tenders-sa']))
-        with self.assertRaises(BridgeError) as unknown:
-            canonical_request({'platforms': ['nowhere']}, ['made-eg'])
-        self.assertEqual(unknown.exception.status, 422)
-        self.assertIn('unknown_platform', str(unknown.exception))
-        with self.assertRaises(BridgeError):
-            canonical_request({'kind': 'everything'}, ['made-eg'])
         self.assertTrue(is_owner_credential({'kind': 'owner', 'platform_mode': 'all'}))
         self.assertFalse(is_owner_credential({'kind': 'owner', 'platform_mode': 'selected'}))
         self.assertFalse(is_owner_credential({'kind': 'engineer', 'platform_mode': 'all'}))
+
+        refusals = (
+            ({'kind': 'everything'}, 'kind must be one of'),
+            ({'kind': 'full', 'platforms': ['made-eg']}, 'full_takes_no_platforms'),
+            ({'kind': 'selective'}, 'platforms_required'),
+            ({'kind': 'incremental', 'platforms': ['made-eg']},
+             'incremental_inherits_parent_selection'),
+            ({'kind': 'full', 'preset': '7d'}, 'full_backup_has_no_range'),
+            ({'platforms': ['made-eg'], 'date_From': '2026-01-01'}, 'unknown fields'),
+            ({'platforms': ['made-eg'], 'date_field': 'sent'}, 'unknown_date_field'),
+            ({'platforms': ['nowhere']}, 'unknown_platform'),
+        )
+        for request, message in refusals:
+            with self.assertRaises(BridgeError) as refusal:
+                canonical_request(request, ['made-eg', 'tenders-sa'])
+            self.assertEqual(refusal.exception.status, 422, request)
+            self.assertIn(message, str(refusal.exception), request)
+
+    def test_17_a_job_archive_restores_into_a_clean_installation(self):
+        """RC.2 acceptance: backup -> (download) -> restore onto an empty store."""
+        self.seed([('R-1', 'made-eg', '2026-12-01T09:00:00Z'),
+                   ('R-2', 'tenders-sa', '2026-12-02T09:00:00Z')])
+        with self.store.tx() as db:
+            db.execute('INSERT OR REPLACE INTO suppliers (id,name,country,sectors,categories,'
+                       'created_at,platform,visibility) VALUES (?,?,?,?,?,?,?,?)',
+                       ('S-1', 'Al Noor Co', 'EG', '[]', '[]', '2026-01-01T00:00:00Z',
+                        'made-eg', 'private'))
+        instance = self.jobs()
+        instance.start()
+        job = self.succeeded(instance)
+        self.assertEqual(job['state'], 'succeeded', job['error'])
+
+        clean = Path(tempfile.mkdtemp(dir=SCRATCH))
+        self.addCleanup(shutil.rmtree, clean, ignore_errors=True)
+        target = Store(clean)
+        Central(target)
+        Attachments(target)
+        Directory(target)
+        Platforms(target)
+        engine = Restore(target)
+
+        with backup_intake.prepare(Path(job['archive']), workdir=clean) as prepared:
+            self.assertTrue(prepared.converted)
+            self.assertEqual(prepared.report['source']['sha256'], job['result']['sha256'])
+            self.assertEqual(prepared.report['source']['backup_id'], job['result']['backup_id'])
+            plan = engine.preview(prepared.path)
+            self.assertEqual(plan['totals']['create'], 3)
+            self.assertEqual(sorted(plan['tables']['requests']['create']), ['R-1', 'R-2'])
+            self.assertEqual(plan['conflicts'], [])
+            report = engine.execute(prepared.path, confirm=prepared.sha256)
+
+        self.assertEqual(report['counts']['requests'], 2)
+        self.assertEqual(report['counts']['suppliers'], 1)
+        self.assertTrue(report['report']['integrity_ok'])
+        self.assertEqual(report['report']['orphan_count'], 0)
+        self.assertEqual(report['report']['unmatched_attachment_count'], 0)
+        with target.tx() as db:
+            ids = sorted(row[0] for row in db.execute('SELECT id FROM central_drafts'))
+            restored = json.loads(db.execute('SELECT payload FROM central_drafts WHERE id=?',
+                                             ('R-1',)).fetchone()[0])
+            suppliers = sorted(row[0] for row in db.execute('SELECT id FROM suppliers'))
+        self.assertEqual(ids, ['R-1', 'R-2'])
+        self.assertEqual(suppliers, ['S-1'])
+        # A restored record is never pre-approved and never carries a delivery attempt.
+        self.assertEqual(restored['status'], 'pending_review')
+        self.assertEqual(restored['targets'], [])
+        self.assertIsNone(restored['approved_hash'])
+        self.assertEqual(restored['delivery'], [])
 
 
 class BackupJobToolTests(unittest.TestCase):
@@ -440,6 +723,8 @@ class BackupJobToolTests(unittest.TestCase):
         if not cls.server.started:
             raise RuntimeError('bridge failed to start')
         cls.store = Store(cls.directory)
+        # The connector registry a selective job resolves its platforms against.
+        register_platforms(cls.store)
         cls.http = httpx2.Client(base_url=cls.base, follow_redirects=False, timeout=60)
         link = (cls.directory / 'owner-access.html').read_text(encoding='utf-8')
         code = re.search(r'code=([^"&]+)', link).group(1)
@@ -451,12 +736,16 @@ class BackupJobToolTests(unittest.TestCase):
         cls.scoped = cls.client('bj-engineer', 'engineer', mode='selected',
                                 platforms=['made-in-egypt'])
         cls.powerful = cls.client('bj-powerful-engineer', 'engineer', mode='all')
-        for item in (('BJ-EG', 'made-eg'), ('BJ-SA', 'tenders-sa')):
-            with cls.store.tx() as db:
+        with cls.store.tx() as db:
+            for ident, platform, day in (('BJ-EG', 'made-eg', '1'), ('BJ-SA', 'tenders-sa', '2')):
                 db.execute('INSERT OR REPLACE INTO central_drafts (id, payload) VALUES (?,?)',
-                           (item[0], json.dumps({'id': item[0],
-                                                 'reporting': {'platformId': item[1]},
-                                                 'title': {'ar': 'ع', 'en': 't'}})))
+                           (ident, json.dumps(record(ident, platform), ensure_ascii=False)))
+                # A submitted request is what `received` dates: without the event the record
+                # would be excluded from a ranged export, which is right but not what this
+                # fixture is about.
+                db.execute('INSERT INTO central_events (payload) VALUES (?)',
+                           (json.dumps({'id': ident, 'action': 'submitted',
+                                        'at': f'2026-12-0{day}T09:00:00Z'}),))
 
     @classmethod
     def tearDownClass(cls):
@@ -560,6 +849,12 @@ class BackupJobToolTests(unittest.TestCase):
         self.assertTrue(result.is_error, text)
         self.assertIn('unknown_platform', text)
 
+        # Nor may a scoped credential continue a chain it cannot see.
+        result, text, _ = self.call(self.scoped['token'], 'backup_create',
+                                    {'kind': 'incremental'})
+        self.assertTrue(result.is_error, text)
+        self.assertIn('backup_owner_only', text)
+
     # ---------- 2. approval ----------
     def test_02_a_full_backup_needs_an_approval_even_for_an_owner_credential(self):
         result, text, _ = self.call(self.owner['token'], 'backup_create', {})
@@ -573,23 +868,34 @@ class BackupJobToolTests(unittest.TestCase):
         self.assertTrue(result.is_error, text)
         self.assertIn('approval_required', text)
 
+        # Nor is a different kind the same operation.
+        self.approve(self.owner['token'], params={'kind': 'incremental'})
+        result, text, _ = self.call(self.owner['token'], 'backup_create', {})
+        self.assertTrue(result.is_error, text)
+        self.assertIn('approval_required', text)
+
         self.approve(self.owner['token'], params={})
         result, text, payload = self.call(self.owner['token'], 'backup_create', {})
         self.assertFalse(result.is_error, text)
         job_id = payload['job']['id']
-        self.assertEqual(payload['job']['kind'], 'database')
+        self.assertEqual(payload['job']['kind'], 'full')
         self.assertEqual(payload['limits']['concurrent'], 1)
         finished = self.wait_for_job(self.owner['token'], job_id)['job']
         self.assertEqual(finished['state'], 'succeeded', finished['error'])
         self.assertEqual(finished['progress'], 100)
         self.assertTrue(finished['result']['sha256'])
         self.assertGreater(finished['result']['bytes'], 0)
+        self.assertEqual(finished['result']['schema_version'], BACKUP_SCHEMA_VERSION)
+        self.assertEqual(finished['result']['manifest']['kind'], 'full')
+        self.assertEqual(finished['result']['counts']['requests'], 2)
         type(self).owner_job = job_id
 
         result, text, verified = self.call(self.owner['token'], 'backup_verify', {'id': job_id})
         self.assertFalse(result.is_error, text)
         self.assertTrue(verified['ok'], verified)
         self.assertTrue(verified['digest_matches'])
+        self.assertTrue(verified['checksums_ok'])
+        self.assertEqual(verified['schema_version'], BACKUP_SCHEMA_VERSION)
 
         # A second full backup cannot reuse the approval it spent.
         result, text, _ = self.call(self.owner['token'], 'backup_create', {})
@@ -613,7 +919,9 @@ class BackupJobToolTests(unittest.TestCase):
             self.assertEqual(first.headers.get('x-rfq-sha256'), link['sha256'])
             self.assertEqual(hashlib.sha256(first.content).hexdigest(), link['sha256'])
             with zipfile.ZipFile(io.BytesIO(first.content)) as archive:
-                self.assertIn('manifest.json', archive.namelist())
+                names = archive.namelist()
+                self.assertIn('manifest.json', names)
+                self.assertIn('checksums.sha256', names)
 
             replay = download.get('/backup/download', params={'t': link['token']})
             self.assertEqual(replay.status_code, 409, replay.text)
@@ -689,12 +997,14 @@ class BackupJobToolTests(unittest.TestCase):
         self.assertFalse(result.is_error, text)
         job = self.wait_for_job(self.scoped['token'], payload['job']['id'])['job']
         self.assertEqual(job['state'], 'succeeded', job['error'])
-        self.assertEqual(job['request']['kind'], 'platforms')
+        self.assertEqual(job['request']['kind'], 'selective')
         self.assertEqual(job['request']['platforms'], ['made-eg'])
         manifest = job['result']['manifest']
-        self.assertEqual(manifest['scope'], {'mode': 'platforms', 'platforms': ['made-eg']})
-        self.assertIn('clients', manifest['excluded_tables'])
-        self.assertEqual(manifest['counts']['central_drafts'], 1)
+        self.assertEqual(manifest['kind'], 'selective')
+        self.assertEqual(manifest['platforms'], ['made-eg'])
+        self.assertEqual(manifest['platforms_mode'], 'selected')
+        self.assertEqual(manifest['counts']['requests'], 1)
+        self.assertEqual(manifest['schema_version'], BACKUP_SCHEMA_VERSION)
 
         # The owner's view sees both jobs; the scoped credential sees only its own.
         _, _, owner_view = self.call(self.owner['token'], 'backup_list', {})
@@ -733,6 +1043,9 @@ class BackupJobToolTests(unittest.TestCase):
         finally:
             release.set()
             handle.stop(5)
+            # The server's own worker shares this store and may have claimed `busy`; wait for it
+            # to finish so the next test is not refused for a job nobody is waiting for.
+            wait_until_idle(self.store)
 
     def test_08_a_credential_without_the_scope_is_refused(self):
         payload = {'name': 'bj-narrow-r', 'scopes': ['mcp.access', 'backup.read'],
@@ -748,6 +1061,37 @@ class BackupJobToolTests(unittest.TestCase):
         # Reading is allowed with backup.read alone.
         result, text, payload = self.call(reader['token'], 'backup_list', {})
         self.assertFalse(result.is_error, text)
+
+    # ---------- 6. the kind is honoured ----------
+    def test_09_the_bridge_honours_the_kind_it_was_asked_for(self):
+        """RC.2-E's defect: `backup_create` ignored `kind` and filed a full copy as one."""
+        # A chain of this test's own: an earlier case expires the owner's other archive.
+        wait_until_idle(self.store)
+        self.approve(self.owner['token'], params={'kind': 'full'})
+        result, text, payload = self.call(self.owner['token'], 'backup_create', {'kind': 'full'})
+        self.assertFalse(result.is_error, text)
+        full = self.wait_for_job(self.owner['token'], payload['job']['id'])['job']
+        self.assertEqual(full['state'], 'succeeded', full['error'])
+        self.assertEqual(full['request']['kind'], 'full')
+        self.assertEqual(full['result']['kind'], 'full')
+
+        self.approve(self.owner['token'], params={'kind': 'incremental'})
+        result, text, payload = self.call(self.owner['token'], 'backup_create',
+                                          {'kind': 'incremental', 'include_attachments': True})
+        self.assertFalse(result.is_error, text)
+        self.assertEqual(payload['job']['kind'], 'incremental')
+        self.assertEqual(payload['job']['request']['kind'], 'incremental')
+        finished = self.wait_for_job(self.owner['token'], payload['job']['id'])['job']
+        self.assertEqual(finished['state'], 'succeeded', finished['error'])
+        self.assertEqual(finished['request']['kind'], 'incremental')
+        self.assertEqual(finished['result']['kind'], 'incremental')
+        self.assertEqual(finished['result']['parent_id'], full['result']['backup_id'])
+        self.assertEqual(finished['result']['chain'],
+                         [full['result']['backup_id'], finished['result']['backup_id']])
+        self.assertEqual(finished['result']['manifest']['kind'], 'incremental')
+        # Nothing changed since the parent, so the increment is empty rather than a full copy.
+        self.assertEqual(finished['result']['counts']['requests'], 0)
+        self.assertEqual(finished['result']['counts']['selected_records'], 2)
 
 
 if __name__ == '__main__':

@@ -26,6 +26,7 @@ from .store import BridgeError, LIMIT, Store, Submission
 from .backup_jobs import (BACKUP_SCOPES, BackupJobs, canonical_request,  # RC.2-B: backup jobs
                           is_owner_credential)
 from . import backup_api  # RC.2 integration: the owner console's REST surface (additive)
+from . import backup_intake  # RC.2 integration: portable archive -> restore intake (additive)
 from .central import Central, PLATFORMS
 from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES, RATE_WINDOW
 from .authz import (PlatformScope, canonical_target, enforcement_environment, record_target,
@@ -315,7 +316,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     if not (backup_origin.startswith('https://') or valid_ui_origin(backup_origin)):
         raise RuntimeError('RFQ_BACKUP_ORIGIN must be an https origin, or http://127.0.0.1:PORT')
     backup_jobs = BackupJobs(store, secret=(str(os.environ.get('RFQ_BACKUP_TOKEN_SECRET') or '')
-                                            or store.setting('csrf_secret')))
+                                            or store.setting('csrf_secret')),
+                             backup_service=backups)
     backup_jobs.start(maintenance_seconds=int(os.environ.get('RFQ_BACKUP_CLEANUP_SECONDS') or 300))
 
     # Shared enforcement: in production the count lives in the Worker's D1, not in each
@@ -1170,16 +1172,23 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     # belong to this surface: a full-database job is owner work approved like a download, and a
     # caller may only request platforms its stored credential is granted.
     # ======================================================================================
-    def _backup_request(platforms=None, include_attachments=True):
+    def _backup_request(platforms=None, include_attachments=True, kind=None, date_field=None,
+                        preset=None, date_from=None, date_to=None, parent_id=None):
         """Normalise the request, resolving platform slugs to canonical publication targets.
 
         Accepting ``made-in-egypt`` here is not a widening: the value is resolved to a target
-        and then authorised against the stored grant, exactly like every other tool.
+        and then authorised against the stored grant, exactly like every other tool. ``kind``
+        and the range parameters are the RC.2-A builder's own vocabulary, passed through the
+        one normaliser the approval digest also uses - so the approved job and the built job
+        cannot disagree about what was asked for.
         """
         if isinstance(platforms, (list, tuple)):
             platforms = [canonical_target(value) or str(value) for value in platforms]
-        return canonical_request({'platforms': platforms,
-                                  'attachments': bool(include_attachments)}, PLATFORMS)
+        return canonical_request({'kind': kind, 'platforms': platforms,
+                                  'attachments': bool(include_attachments),
+                                  'date_field': date_field, 'preset': preset,
+                                  'date_from': date_from, 'date_to': date_to,
+                                  'parent_id': parent_id}, PLATFORMS)
 
     def _backup_limits():
         return {'concurrent': backup_jobs.max_concurrent, 'queued': backup_jobs.max_queue,
@@ -1189,13 +1198,25 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     @tool()
     def backup_create(platforms: list[str] | None = None, include_attachments: bool = True,
+                      kind: str | None = None, date_field: str | None = None,
+                      preset: str | None = None, date_from: str | None = None,
+                      date_to: str | None = None, parent_id: str | None = None,
                       note: str = '') -> dict:
-        """Queue a background backup job. Full-database scope is owner-only and approved."""
+        """Queue a background backup job of the kind the caller asked for.
+
+        ``kind`` is honoured, not inferred and not ignored: ``full`` covers every platform and
+        all time, ``selective`` narrows platforms and/or an Africa/Cairo date range, and
+        ``incremental`` continues the chain of its parent (named by ``parent_id``, or the newest
+        finished backup). An incremental with nothing to continue is refused by the job runner
+        rather than silently built as a full copy.
+        """
         client = require('backup_create')
-        request = _backup_request(platforms, include_attachments)
-        if request['kind'] == 'database':
-            # The same rule download_backup applies: a copy of the whole database is owner
-            # work, not something a scoped credential can ask for by omitting `platforms`.
+        request = _backup_request(platforms, include_attachments, kind, date_field, preset,
+                                  date_from, date_to, parent_id)
+        if request['kind'] in ('full', 'incremental'):
+            # The same rule download_backup applies: a copy of the whole database - or a delta
+            # of one, which inherits its parent's selection - is owner work, not something a
+            # scoped credential can ask for by omitting `platforms`.
             if not is_owner_credential(client):
                 raise BridgeError(403, 'backup_owner_only: a full database backup requires an '
                                        'owner credential with an explicit all-platform grant; '
@@ -1543,10 +1564,20 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         restore_denies_full(scope, mode)
         if platform:
             scope.require_target(platform, 'restore_preview')
-        plan = restore_engine().preview(path, mode=mode, platform=platform or None,
-                                       date_from=date_from or None,
-                                       date_to=date_to or None, rfq_ids=rfq_ids,
-                                       update_existing=update_existing)
+        # RC.2 integration (additive): the owner's archive is the RC.2-A portable one. It is
+        # verified and re-shaped for the engine in a throw-away directory; an archive already in
+        # the engine's own intake layout is passed through untouched.
+        with backup_intake.prepare(path, workdir=store.directory) as prepared:
+            plan = restore_engine().preview(prepared.path, mode=mode, platform=platform or None,
+                                            date_from=date_from or None,
+                                            date_to=date_to or None, rfq_ids=rfq_ids,
+                                            update_existing=update_existing)
+        plan['archive']['source_sha256'] = prepared.source_sha256
+        plan['archive']['converted'] = prepared.converted
+        if prepared.converted:
+            # What the adapter had to change, and what it could not carry, is part of the plan:
+            # a restore that quietly loses a section is the failure mode this names.
+            plan['intake'] = prepared.report
         restore_denies_targets(scope, plan, 'restore_preview')
         return plan
 
@@ -1565,6 +1596,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """
         client = require('restore_execute')
         engine = restore_engine()
+        # The artifact as the owner holds it: its digest is what the approval binds to and what
+        # the caller must present as `confirm`, whether or not intake needs a derived view.
         summary = engine.inspect(path)
         scope = zscope()
         restore_denies_full(scope, mode)
@@ -1576,11 +1609,29 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                'platform': platform or '', 'update_existing':
                                bool(update_existing)},
                               exempt_owner=False)
-        return engine.execute(path, confirm=confirm, mode=mode, platform=platform or None,
-                              date_from=date_from or None, date_to=date_to or None,
-                              rfq_ids=rfq_ids, update_existing=update_existing,
-                              actor=(client or {}).get('id') or 'owner',
-                              allowed_targets=None if not scope.restricted else set(scope.targets))
+        with backup_intake.prepare(path, workdir=store.directory) as prepared:
+            confirmed = confirm
+            if prepared.converted:
+                # The engine knows only the intake view, so the owner's confirmation is checked
+                # here against the archive they actually downloaded, and the derived digest is
+                # what the engine is handed.
+                wanted = str(confirm or '').strip().lower()
+                if wanted not in (prepared.source_sha256, 'restore:' + prepared.source_sha256):
+                    raise BridgeError(422, 'restore_confirmation_mismatch: the confirmation must '
+                                           f'name this archive ({prepared.source_sha256})')
+                confirmed = prepared.sha256
+            result = engine.execute(prepared.path, confirm=confirmed, mode=mode,
+                                    platform=platform or None, date_from=date_from or None,
+                                    date_to=date_to or None, rfq_ids=rfq_ids,
+                                    update_existing=update_existing,
+                                    actor=(client or {}).get('id') or 'owner',
+                                    allowed_targets=(None if not scope.restricted
+                                                     else set(scope.targets)))
+        result['archive']['source_sha256'] = prepared.source_sha256
+        result['archive']['converted'] = prepared.converted
+        if prepared.converted:
+            result['intake'] = prepared.report
+        return result
 
     def config():
         return dict(enabled=store.setting('enabled') == 'true', endpoint=endpoint,
@@ -1816,10 +1867,15 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     data['params'] = builders[tool]()
                 if tool == 'backup_create':
                     # RC.2-B addition: the approval must cover exactly the job that will be
-                    # created, normalised the same way backup_create normalises it.
+                    # created, normalised the same way backup_create normalises it. The kind and
+                    # the range are part of that binding: an approval for a full copy is not an
+                    # approval for an incremental of it.
                     provided = data.get('params') or {}
-                    data['params'] = _backup_request(provided.get('platforms'),
-                                                     provided.get('attachments', True))
+                    data['params'] = _backup_request(
+                        provided.get('platforms'), provided.get('attachments', True),
+                        provided.get('kind'), provided.get('date_field'),
+                        provided.get('preset'), provided.get('date_from'),
+                        provided.get('date_to'), provided.get('parent_id'))
                 return JSONResponse(approvals.request(client['id'], tool, str(data['target']),
                                                       data.get('params') or {}, data.get('reason') or ''))
             if path.startswith('/api/ai/approvals/') and path.endswith('/decision'):
