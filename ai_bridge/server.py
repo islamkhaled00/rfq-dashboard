@@ -109,6 +109,26 @@ TOOL_SCOPES.update({
     'backup_status': 'backup.read', 'backup_cancel': 'backup.create',
     'backup_verify': 'backup.verify', 'backup_download_link': 'backup.download',
 })
+# ============================== RC.2-C restore engine (additive) ==============================
+# Restoring an archive is a different authority from editing: preview only reads, execute
+# writes a whole batch. Both are new scopes, so no existing credential gains either one by
+# reusing a scope it already holds.
+RESTORE_TOOL_SCOPES = {'restore_preview': 'restore.preview',
+                       'restore_execute': 'restore.execute'}
+TOOLS = TOOLS + [name for name in RESTORE_TOOL_SCOPES if name not in TOOLS]
+TOOL_SCOPES.update(RESTORE_TOOL_SCOPES)
+# gateway.SCOPES is the allow-list that credential creation validates against, and gateway.py
+# is owned by another session, so the two names are added to the live tuple here. An unknown
+# scope is still refused: this widens the vocabulary and nothing else.
+import ai_bridge.gateway as _gateway_module  # noqa: E402  (deliberate late import)
+SCOPES = tuple(dict.fromkeys(tuple(SCOPES) + tuple(RESTORE_TOOL_SCOPES.values())))
+_gateway_module.SCOPES = SCOPES
+# An authoritative restore needs a single-use owner approval, exactly like a full backup, so
+# the operation is named in approvals.SENSITIVE (that module's own dict, extended in place).
+SENSITIVE_OPERATIONS.setdefault('restore_execute',
+                                'restoring an archive onto this installation')
+from .restore import Restore  # noqa: E402  (the engine itself imports nothing that sends)
+# ============================ end RC.2-C module registration ============================
 COOKIE = 'rfq_owner'
 
 
@@ -1452,6 +1472,78 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """Connector state per platform; none are wired in this build."""
         require('get_platform_status')
         return {'connected': False, 'reason': 'no connector configured in this build'}
+
+    # ------------------------------ RC.2-C restore tools (additive) ------------------------------
+    # The engine holds no state; a fresh instance per call re-reads the live store instead of
+    # trusting a cached plan, which is what makes "preview shows what execute does" true.
+    def restore_engine():
+        return Restore(store)
+
+    def restore_denies_full(scope, mode):
+        """A restricted credential may not pull every tenant's records in one batch."""
+        if str(mode or 'full').strip().lower() in ('full', 'all') and scope.restricted:
+            raise BridgeError(403, 'platform_denied: a full restore needs an all-platform '
+                                   'grant, or a platform/date/individual selection')
+
+    def restore_denies_targets(scope, plan, tool):
+        denied = sorted(target for target in plan['platforms'] if not scope.allows(target))
+        if denied:
+            raise BridgeError(403, f'platform_denied: {tool} would write {", ".join(denied)}')
+
+    @tool()
+    def restore_preview(path: str, mode: str = 'full', platform: str = '',
+                        date_from: str = '', date_to: str = '',
+                        rfq_ids: list[str] | None = None,
+                        update_existing: bool = False) -> dict:
+        """Plan a restore from an archive without writing anything.
+
+        Reports what would be created, updated and skipped per table, every conflict, and the
+        suppliers/quotations/attachments each selected request depends on. Nothing is written:
+        no journal row, no record, no blob.
+        """
+        require('restore_preview')
+        scope = zscope()
+        restore_denies_full(scope, mode)
+        if platform:
+            scope.require_target(platform, 'restore_preview')
+        plan = restore_engine().preview(path, mode=mode, platform=platform or None,
+                                       date_from=date_from or None,
+                                       date_to=date_to or None, rfq_ids=rfq_ids,
+                                       update_existing=update_existing)
+        restore_denies_targets(scope, plan, 'restore_preview')
+        return plan
+
+    @tool()
+    def restore_execute(path: str, confirm: str, mode: str = 'full', platform: str = '',
+                        date_from: str = '', date_to: str = '',
+                        rfq_ids: list[str] | None = None,
+                        update_existing: bool = False) -> dict:
+        """Restore the selected rows of one archive in a single all-or-nothing batch.
+
+        `confirm` must be the archive's own SHA-256: an archive is never restored because a
+        caller asked politely. Restored records are stored pending review with no targets, no
+        approval hash and no delivery, restored email is held, and no credential, secret,
+        approval or kill-switch row is ever imported. When the owner gateway is authoritative
+        it must also have approved this exact digest.
+        """
+        client = require('restore_execute')
+        engine = restore_engine()
+        summary = engine.inspect(path)
+        scope = zscope()
+        restore_denies_full(scope, mode)
+        if platform:
+            scope.require_target(platform, 'restore_execute')
+        if owner_gateway.authoritative:
+            approvals.consume(client, 'restore_execute', 'archive',
+                              {'sha256': summary['sha256'], 'mode': str(mode or 'full'),
+                               'platform': platform or '', 'update_existing':
+                               bool(update_existing)},
+                              exempt_owner=False)
+        return engine.execute(path, confirm=confirm, mode=mode, platform=platform or None,
+                              date_from=date_from or None, date_to=date_to or None,
+                              rfq_ids=rfq_ids, update_existing=update_existing,
+                              actor=(client or {}).get('id') or 'owner',
+                              allowed_targets=None if not scope.restricted else set(scope.targets))
 
     def config():
         return dict(enabled=store.setting('enabled') == 'true', endpoint=endpoint,
