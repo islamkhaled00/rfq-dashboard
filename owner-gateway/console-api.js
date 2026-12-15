@@ -1,0 +1,823 @@
+/**
+ * RC.2-D owner console modules — server side.
+ *
+ * Two panels live in the console page and nowhere else: the Backup & recovery center and the
+ * Server management center. Both are control-plane surfaces, so this module keeps a hard rule:
+ *
+ *   the Worker never reads, stores or returns operational RFQ data.
+ *
+ * Backups are listed, created, cancelled, verified, downloaded and restored *at the engineer
+ * bridge*. The Worker only proxies the call over HTTPS with the owner service credential and
+ * normalises the answer. What D1 does hold is configuration state: registered replacement
+ * origins, the configuration-change history, and a revocation list of credential fingerprints
+ * (hashes only, never the secret).
+ *
+ * The origin checks are deliberately server-side. Client-side validation in the console is UX:
+ * every route below re-validates, and an origin that is not HTTPS, carries credentials, or is a
+ * loopback/private/reserved destination is refused here regardless of what the page sent.
+ */
+
+const JSON_HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+
+const BACKUP_ID = /^[A-Za-z0-9_-]{6,64}$/;
+const SERVER_ID = /^srv_[A-Za-z0-9_-]{6,64}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const RANGE_PRESETS = ['today', '7d', '30d', 'current_month', 'previous_month', 'current_year', 'custom'];
+const BACKUP_ACTIONS = ['cancel', 'verify', 'download', 'restore-preview', 'restore'];
+export const CONSOLE_TIMEZONE = 'Africa/Cairo';
+/** `/api/ai/status` from RC.1 onwards. Older bridges cannot be activated as a replacement. */
+export const MIN_CENTRAL_API_VERSION = 19;
+
+// ---------------------------------------------------------------------------------------------
+// Origin validation — pure, so the rules can be tested without a network.
+// ---------------------------------------------------------------------------------------------
+
+const V4_PRIVATE = [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
+  ['224.0.0.0', 4], ['240.0.0.0', 4],
+];
+
+function ipv4Number(host) {
+  const parts = host.split('.');
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const octet = Number(part);
+    if (octet > 255) return null;
+    value = (value * 256) + octet;
+  }
+  return value;
+}
+
+/** True for loopback, RFC1918, link-local, CGNAT, multicast and the metadata range. */
+export function isPrivateHost(host) {
+  const name = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const v4 = ipv4Number(name);
+  if (v4 !== null) {
+    for (const [base, bits] of V4_PRIVATE) {
+      const size = 2 ** (32 - bits);
+      const start = ipv4Number(base);
+      if (v4 >= start && v4 < start + size) return true;
+    }
+    return false;
+  }
+  if (!name.includes(':')) return false;
+  // IPv6: loopback, unspecified, unique-local (fc00::/7), link-local (fe80::/10),
+  // IPv4-mapped (::ffff:) and NAT64 (64:ff9b::/96) are all refused.
+  if (name === '::1' || name === '::') return true;
+  if (/^f[cd][0-9a-f]{0,2}:/.test(name)) return true;
+  if (/^fe[89ab][0-9a-f]?:/.test(name)) return true;
+  if (name.startsWith('::ffff:') || name.startsWith('64:ff9b::')) return true;
+  return false;
+}
+
+const RESERVED_HOST = /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.invalid|metadata\.google\.internal)$/i;
+
+/**
+ * One origin, exactly: scheme, host, optional port. No path, query, fragment or credentials.
+ * Loopback is accepted only for the local harness, and only when the caller passes allowLoopback
+ * (wired to an explicit Worker variable, never on by default).
+ */
+export function validateOrigin(raw, { allowLoopback = false } = {}) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 300) {
+    return { ok: false, error: 'origin_invalid', detail: 'origin must be a non-empty string under 300 characters' };
+  }
+  let url;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return { ok: false, error: 'origin_invalid', detail: 'not an absolute URL' };
+  }
+  if (url.username || url.password) {
+    return { ok: false, error: 'origin_has_credentials', detail: 'an origin must not embed credentials' };
+  }
+  if (url.search || url.hash) {
+    return { ok: false, error: 'origin_has_query', detail: 'an origin must not carry a query or fragment' };
+  }
+  if (url.pathname !== '/' && url.pathname !== '') {
+    return { ok: false, error: 'origin_has_path', detail: 'use an origin, not a path' };
+  }
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return { ok: false, error: 'origin_invalid_host', detail: 'missing host' };
+  const loopback = host === '127.0.0.1' || host === '::1';
+  if (url.protocol !== 'https:') {
+    if (!(allowLoopback && loopback && url.protocol === 'http:' && url.port)) {
+      return { ok: false, error: 'origin_not_https', detail: 'only an https origin can be registered' };
+    }
+  }
+  const port = url.port ? Number(url.port) : 443;
+  if (![443, 8443].includes(port) && !(allowLoopback && loopback && url.protocol === 'http:')) {
+    return { ok: false, error: 'origin_port_not_allowed', detail: 'only 443 or 8443 are allowed' };
+  }
+  if (loopback && !allowLoopback) {
+    return { ok: false, error: 'origin_private_address', detail: 'loopback is not a production backend' };
+  }
+  if (RESERVED_HOST.test(host)) {
+    return { ok: false, error: 'origin_private_host', detail: 'reserved or private host name' };
+  }
+  if (isPrivateHost(host) && !(allowLoopback && loopback)) {
+    return { ok: false, error: 'origin_private_address', detail: 'private or reserved address range' };
+  }
+  const isIp = ipv4Number(host) !== null || host.includes(':');
+  if (!isIp) {
+    if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)) {
+      return { ok: false, error: 'origin_invalid_host', detail: 'invalid host name' };
+    }
+    if (host.endsWith('.') || host.includes('..')) {
+      return { ok: false, error: 'origin_invalid_host', detail: 'invalid host name' };
+    }
+  }
+  return { ok: true, origin: url.origin, host, port, loopback };
+}
+
+/** DNS-over-HTTPS check. A name that resolves into a private range is refused before probe. */
+export async function resolvesToPrivate(host, { fetchImpl = fetch, resolver = 'https://cloudflare-dns.com/dns-query', timeoutMs = 4000 } = {}) {
+  if (ipv4Number(host) !== null || host.includes(':')) return { verified: true, private: isPrivateHost(host) };
+  const answers = [];
+  for (const type of ['A', 'AAAA']) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchImpl(`${resolver}?name=${encodeURIComponent(host)}&type=${type}`, {
+        headers: { accept: 'application/dns-json' }, redirect: 'manual', signal: controller.signal,
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      for (const answer of data.Answer || []) if (answer && answer.data) answers.push(String(answer.data));
+    } catch {
+      // An unreachable resolver is not proof either way; the readiness probe still has to pass
+      // (and workerd's own egress cannot reach a private address).
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (!answers.length) return { verified: false, private: false };
+  return { verified: true, private: answers.some((address) => isPrivateHost(address)), answers };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Africa/Cairo date handling. Display in Cairo, transport in explicit UTC instants.
+// ---------------------------------------------------------------------------------------------
+
+export function zoneOffsetMs(date, timeZone = CONSOLE_TIMEZONE) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(date).reduce((acc, part) => { acc[part.type] = part.value; return acc; }, {});
+  const asUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day),
+    Number(parts.hour) % 24, Number(parts.minute), Number(parts.second));
+  return asUtc - date.getTime();
+}
+
+/** Local midnight of y-m-d in timeZone, returned as a UTC instant (two-pass DST resolution). */
+export function zonedMidnightUtc(y, m, d, timeZone = CONSOLE_TIMEZONE) {
+  const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
+  const first = guess - zoneOffsetMs(new Date(guess), timeZone);
+  return guess - zoneOffsetMs(new Date(first), timeZone);
+}
+
+export function zonedDateString(date = new Date(), timeZone = CONSOLE_TIMEZONE) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date).reduce((acc, part) => { acc[part.type] = part.value; return acc; }, {});
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function dateParts(text) {
+  if (!DATE.test(String(text || ''))) return null;
+  const [y, m, d] = text.split('-').map(Number);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) return null;
+  return { y, m, d };
+}
+
+function shiftDays(text, days) {
+  const parts = dateParts(text);
+  const moved = new Date(Date.UTC(parts.y, parts.m - 1, parts.d + days));
+  return `${moved.getUTCFullYear()}-${String(moved.getUTCMonth() + 1).padStart(2, '0')}-${String(moved.getUTCDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Resolve a preset into concrete local dates plus the UTC half-open interval [from, to+1d).
+ * The bridge receives both so the range cannot drift between the browser and the backend.
+ */
+export function rangeBounds(preset, from, to, now = new Date()) {
+  if (!RANGE_PRESETS.includes(preset)) return { ok: false, error: 'unknown_range_preset' };
+  const today = zonedDateString(now);
+  let start = today;
+  let end = today;
+  if (preset === '7d') start = shiftDays(today, -6);
+  else if (preset === '30d') start = shiftDays(today, -29);
+  if (preset === 'current_month') {
+    const parts = dateParts(today);
+    start = `${parts.y}-${String(parts.m).padStart(2, '0')}-01`;
+    end = shiftDays(`${parts.y}-${String(parts.m + 1).padStart(2, '0')}-01`, -1);
+  } else if (preset === 'previous_month') {
+    const parts = dateParts(today);
+    const firstThis = `${parts.y}-${String(parts.m).padStart(2, '0')}-01`;
+    end = shiftDays(firstThis, -1);
+    start = end.slice(0, 8) + '01';
+  } else if (preset === 'current_year') {
+    start = today.slice(0, 4) + '-01-01';
+    end = today.slice(0, 4) + '-12-31';
+  } else if (preset === 'custom') {
+    if (!dateParts(from) || !dateParts(to)) return { ok: false, error: 'range_dates_required' };
+    if (from > to) return { ok: false, error: 'range_start_after_end' };
+    const a = dateParts(from);
+    const b = dateParts(to);
+    const span = Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d);
+    if (span > 366 * 86400000) return { ok: false, error: 'range_too_wide', detail: 'at most 366 days' };
+    start = from;
+    end = to;
+  }
+  const startParts = dateParts(start);
+  const endParts = dateParts(end);
+  const endExclusive = shiftDays(end, 1);
+  const endExclusiveParts = dateParts(endExclusive);
+  return {
+    ok: true,
+    preset, timezone: CONSOLE_TIMEZONE, start_date: start, end_date: end,
+    utc_from: new Date(zonedMidnightUtc(startParts.y, startParts.m, startParts.d)).toISOString(),
+    utc_to: new Date(zonedMidnightUtc(endExclusiveParts.y, endExclusiveParts.m, endExclusiveParts.d)).toISOString(),
+    local_label: `${start} → ${end} (Africa/Cairo)`,
+  };
+}
+
+export function versionCompatibility(candidate, current) {
+  const a = Number(candidate);
+  const b = Number(current);
+  if (candidate === null || candidate === undefined || !Number.isInteger(a) || a < MIN_CENTRAL_API_VERSION) return 'unsupported';
+  if (current === null || current === undefined || !Number.isInteger(b) || b <= 0) return 'unknown';
+  if (a === b) return 'match';
+  return a > b ? 'newer' : 'older';
+}
+
+/** Only a link that stays on the active bridge origin can ever be shown as a download. */
+export function safeDownloadUrl(raw, origin) {
+  if (typeof raw !== 'string' || !raw || raw.length > 2048) return null;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.username || url.password) return null;
+  if (!String(origin || '') || url.origin !== origin) return null;
+  if (!url.pathname.startsWith('/api/ai/')) return null;
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) return null;
+  return url.toString();
+}
+
+// ---------------------------------------------------------------------------------------------
+// D1: configuration state only (no operational data).
+// ---------------------------------------------------------------------------------------------
+
+const READY = new WeakSet();
+
+export async function ensureModuleTables(env) {
+  if (!env || !env.DB) return;
+  if (READY.has(env.DB)) return;
+  await env.DB.prepare(
+    'CREATE TABLE IF NOT EXISTS bridge_servers (' +
+    'id TEXT PRIMARY KEY, origin TEXT NOT NULL UNIQUE, label TEXT, state TEXT NOT NULL, ' +
+    'version INTEGER, platform_count INTEGER, last_probe_at TEXT, last_probe_ok INTEGER, ' +
+    'last_probe_detail TEXT, dns TEXT, registered_at TEXT NOT NULL, activated_at TEXT)').run();
+  await env.DB.prepare(
+    'CREATE TABLE IF NOT EXISTS bridge_config_history (' +
+    'id TEXT PRIMARY KEY, at TEXT NOT NULL, action TEXT NOT NULL, from_origin TEXT, ' +
+    'to_origin TEXT, actor TEXT, ok INTEGER NOT NULL, detail TEXT)').run();
+  await env.DB.prepare(
+    'CREATE TABLE IF NOT EXISTS bridge_credentials (' +
+    'id TEXT PRIMARY KEY, origin TEXT NOT NULL, fingerprint TEXT NOT NULL, label TEXT, ' +
+    'created_at TEXT NOT NULL, revoked_at TEXT, reason TEXT)').run();
+  READY.add(env.DB);
+}
+
+async function auditEvent(env, action, ok, detail = '') {
+  try {
+    await env.DB.prepare('INSERT INTO audit (at,client,action,scope,ok,detail) VALUES (?,?,?,?,?,?)')
+      .bind(new Date().toISOString(), 'owner', action, 'console', ok ? 1 : 0, String(detail).slice(0, 300)).run();
+  } catch { /* the audit table is created by schema.sql; a missing row must not hide the action */ }
+}
+
+async function history(env, action, fromOrigin, toOrigin, ok, detail = '') {
+  await ensureModuleTables(env);
+  await env.DB.prepare('INSERT INTO bridge_config_history (id,at,action,from_origin,to_origin,actor,ok,detail) VALUES (?,?,?,?,?,?,?,?)')
+    .bind('cfg_' + randomId(), new Date().toISOString(), action, fromOrigin || '', toOrigin || '', 'owner', ok ? 1 : 0, detail)
+    .run();
+}
+
+export async function resolveBridgeOrigin(env) {
+  try {
+    const row = await env.DB.prepare("SELECT value FROM settings WHERE key='bridge_origin'").bind().first();
+    if (row && row.value) return String(row.value).replace(/\/+$/, '');
+  } catch { /* pre-migration database: fall back to the deployed variable */ }
+  return String(env.BRIDGE_ORIGIN || '').replace(/\/+$/, '');
+}
+
+function allowLoopback(env) {
+  return String(env.ALLOW_DEVELOPMENT_ORIGINS || '') === '1';
+}
+
+function randomId(bytes = 9) {
+  const buffer = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...buffer)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function fingerprint(secret) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(secret)));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bridge transport. The service credential is attached here and only here.
+// ---------------------------------------------------------------------------------------------
+
+class ModuleError extends Error {
+  constructor(status, error, detail = '') { super(error); this.status = status; this.error = error; this.detail = detail; }
+}
+
+function serviceCredential(env) {
+  const key = String(env.OWNER_SERVICE_KEY || '');
+  if (!key || key.length < 24) throw new ModuleError(503, 'owner_service_credential_missing');
+  if (key === env.OWNER_TOKEN || key === env.VERIFY_SECRET) {
+    throw new ModuleError(503, 'owner_service_credential_must_be_distinct');
+  }
+  return key;
+}
+
+async function readJson(response, limit = 262144) {
+  const text = await response.text();
+  if (text.length > limit) throw new ModuleError(502, 'bridge_response_too_large');
+  try { return JSON.parse(text); } catch { throw new ModuleError(502, 'bridge_invalid_response'); }
+}
+
+/**
+ * One server-to-server call to the bridge.
+ *
+ * redirect:'manual' is not decoration: a 30x from the bridge would otherwise let it forward the
+ * owner service credential to whatever host it named.
+ */
+export async function bridgeCall(env, path, { method = 'GET', body, timeoutMs = 8000, origin } = {}) {
+  const base = origin || await resolveBridgeOrigin(env);
+  if (!base) throw new ModuleError(503, 'bridge_not_configured');
+  if (!path.startsWith('/api/ai/')) throw new ModuleError(500, 'bridge_path_not_allowed');
+  const key = serviceCredential(env);
+  await assertCredentialUsable(env, base);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(Number(timeoutMs) || 8000, 15000)));
+  let response;
+  try {
+    response = await fetch(base + path, {
+      method,
+      headers: {
+        accept: 'application/json',
+        'x-owner-service-key': key,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+  } catch (error) {
+    throw new ModuleError(504, 'bridge_unreachable', String(error && error.message || error).slice(0, 120));
+  } finally {
+    clearTimeout(timer);
+  }
+  const data = await readJson(response);
+  if (!response.ok) {
+    throw new ModuleError(response.status === 401 || response.status === 403 ? 502 : response.status,
+      String((data && (data.error || data.detail)) || 'bridge_refused').slice(0, 120));
+  }
+  return data;
+}
+
+async function assertCredentialUsable(env, origin) {
+  try {
+    const row = await env.DB.prepare('SELECT revoked_at FROM bridge_credentials WHERE origin=? ORDER BY created_at DESC LIMIT 1')
+      .bind(origin).first();
+    if (row && row.revoked_at) throw new ModuleError(409, 'bridge_credential_revoked');
+  } catch (error) {
+    if (error instanceof ModuleError) throw error;
+  }
+}
+
+async function probe(origin, { timeoutMs = 6000 } = {}) {
+  const started = Date.now();
+  const allow = origin.startsWith('http://127.0.0.1');
+  if (!allow && !origin.startsWith('https://')) {
+    return { reachable: false, tls: false, error: 'origin_not_https' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(origin + '/api/ai/status', {
+      headers: { accept: 'application/json' }, redirect: 'manual', signal: controller.signal,
+    });
+    let data = {};
+    try { data = await response.json(); } catch { data = {}; }
+    return {
+      reachable: response.ok,
+      tls: origin.startsWith('https://'),
+      status: response.status,
+      service: data.service || null,
+      version: Number.isInteger(Number(data.central_api_version)) ? Number(data.central_api_version) : null,
+      platform_count: null,
+      latency_ms: Date.now() - started,
+    };
+  } catch (error) {
+    return { reachable: false, tls: origin.startsWith('https://'), status: 0,
+      latency_ms: Date.now() - started, error: String(error && error.message || error).slice(0, 120) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Request helpers
+// ---------------------------------------------------------------------------------------------
+
+async function requestBody(request) {
+  try { return await request.json(); } catch { return {}; }
+}
+
+function requireConfirm(value, phrase) {
+  if (String(value || '') !== phrase) throw new ModuleError(422, 'confirmation_required', `type "${phrase}" to continue`);
+}
+
+function platformListFrom(payload) {
+  const items = Array.isArray(payload) ? payload : (payload && Array.isArray(payload.items) ? payload.items : []);
+  return items.filter((row) => row && typeof row.id === 'string').map((row) => ({
+    id: row.id, name: typeof row.name === 'string' ? row.name : row.id,
+    enabled: row.enabled !== false, status: typeof row.status === 'string' ? row.status : 'unknown',
+    capabilities: Array.isArray(row.capabilities) ? row.capabilities.filter((c) => typeof c === 'string') : [],
+  }));
+}
+
+/** Platform ids are taken from the bridge registry, never from a hardcoded list. */
+async function knownPlatforms(env) {
+  const data = await bridgeCall(env, '/api/ai/platforms');
+  return platformListFrom(data);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------------------------
+
+export async function handleConsoleModules(env, request, url) {
+  const path = url.pathname;
+  const method = request.method;
+  try {
+    if (path === '/v1/owner/platforms' && method === 'GET') {
+      const items = await knownPlatforms(env);
+      return reply({ items, source: 'bridge', origin: await resolveBridgeOrigin(env), count: items.length });
+    }
+
+    if (path === '/v1/owner/backups' && method === 'GET') {
+      const data = await bridgeCall(env, '/api/ai/backups');
+      return reply({ items: (data.items || []).map(safeBackup), origin: await resolveBridgeOrigin(env) });
+    }
+
+    if (path === '/v1/owner/backups' && method === 'POST') {
+      await ensureModuleTables(env);
+      const body = await requestBody(request);
+      const kind = String(body.kind || 'full');
+      if (!['full', 'selective'].includes(kind)) return reply({ error: 'unknown_backup_kind' }, 422);
+      const range = body.range || {};
+      const bounds = rangeBounds(String(range.preset || 'today'), range.from, range.to);
+      if (!bounds.ok) return reply({ error: bounds.error, detail: bounds.detail || '' }, 422);
+      let platforms = [];
+      if (kind === 'selective') {
+        const requested = Array.isArray(body.platforms) ? body.platforms.filter((p) => typeof p === 'string') : [];
+        const known = new Set((await knownPlatforms(env)).map((row) => row.id));
+        platforms = [...new Set(requested.map((p) => p.trim()).filter(Boolean))];
+        if (!platforms.length) return reply({ error: 'platforms_required' }, 422);
+        const unknown = platforms.filter((p) => !known.has(p));
+        if (unknown.length) return reply({ error: 'unknown_platform', platforms: unknown }, 422);
+      }
+      const created = await bridgeCall(env, '/api/ai/backups', {
+        method: 'POST',
+        body: { kind, platforms, range: {
+          preset: bounds.preset, start_date: bounds.start_date, end_date: bounds.end_date,
+          timezone: bounds.timezone, utc_from: bounds.utc_from, utc_to: bounds.utc_to,
+        } },
+      });
+      await auditEvent(env, 'backup.create', true, `${kind} ${bounds.start_date}..${bounds.end_date} platforms=${platforms.length}`);
+      const queued = created.state === 'queued' || created.status === 'queued';
+      return reply({ ...created, range: bounds }, queued ? 202 : 200);
+    }
+
+    const backupMatch = path.match(/^\/v1\/owner\/backups\/([^/]+)(?:\/([a-z-]+))?$/);
+    if (backupMatch) {
+      const id = backupMatch[1];
+      const action = backupMatch[2] || '';
+      if (!BACKUP_ID.test(id)) return reply({ error: 'invalid_backup_id' }, 422);
+      if (!action && method === 'GET') {
+        return reply(safeBackup(await bridgeCall(env, '/api/ai/backups/' + id)));
+      }
+      if (action && method === 'POST') {
+        if (!BACKUP_ACTIONS.includes(action)) return reply({ error: 'unknown_backup_action' }, 404);
+        const body = await requestBody(request);
+        if (action === 'cancel') requireConfirm(body.confirm, 'CANCEL ' + id);
+        if (action === 'restore') requireConfirm(body.confirm, 'RESTORE ' + id);
+        const target = action === 'restore-preview' ? 'restore/preview' : action;
+        const payload = action === 'restore-preview' || action === 'restore'
+          ? { platforms: Array.isArray(body.platforms) ? body.platforms.filter((p) => typeof p === 'string') : [] }
+          : {};
+        const data = await bridgeCall(env, `/api/ai/backups/${id}/${target}`, { method: 'POST', body: payload });
+        if (action === 'download') {
+          const origin = await resolveBridgeOrigin(env);
+          const safe = safeDownloadUrl(data.url, origin);
+          if (!safe) return reply({ error: 'download_link_refused', detail: 'the bridge returned a link outside its own origin' }, 502);
+          const expires = Number(data.expires_at);
+          if (!Number.isFinite(expires) || expires < Date.now()) return reply({ error: 'download_link_expired' }, 502);
+          await auditEvent(env, 'backup.download', true, id);
+          return reply({ id, url: safe, expires_at: expires, remaining_seconds: Math.max(0, Math.round((expires - Date.now()) / 1000)) });
+        }
+        await auditEvent(env, 'backup.' + action, true, id);
+        const queued = data.state === 'queued' || data.status === 'queued';
+        return reply({ ...data, id: data.id || id }, queued ? 202 : 200);
+      }
+    }
+
+    if (path === '/v1/owner/servers' && method === 'GET') {
+      await ensureModuleTables(env);
+      const active = await resolveBridgeOrigin(env);
+      const rows = await env.DB.prepare('SELECT * FROM bridge_servers ORDER BY registered_at DESC').all();
+      const credentials = await env.DB.prepare('SELECT * FROM bridge_credentials ORDER BY created_at DESC LIMIT 50').all();
+      const historyRows = await env.DB.prepare('SELECT * FROM bridge_config_history ORDER BY at DESC LIMIT 50').all();
+      return reply({
+        active_origin: active,
+        source: active && active === String(env.BRIDGE_ORIGIN || '').replace(/\/+$/, '') ? 'environment' : 'registry',
+        servers: (rows.results || []).map(serverView),
+        credentials: (credentials.results || []).map(credentialView),
+        history: (historyRows.results || []).map(historyView),
+      });
+    }
+
+    if (path === '/v1/owner/servers' && method === 'POST') {
+      await ensureModuleTables(env);
+      const body = await requestBody(request);
+      const checked = validateOrigin(body.origin, { allowLoopback: allowLoopback(env) });
+      if (!checked.ok) {
+        await auditEvent(env, 'server.register', false, checked.error);
+        return reply({ error: checked.error, detail: checked.detail }, 422);
+      }
+      const active = await resolveBridgeOrigin(env);
+      if (active && checked.origin === active) return reply({ error: 'origin_is_active' }, 409);
+      const existing = await env.DB.prepare('SELECT id FROM bridge_servers WHERE origin=?').bind(checked.origin).first();
+      if (existing) return reply({ error: 'server_already_registered', id: existing.id }, 409);
+      const dns = await resolvesToPrivate(checked.host, { fetchImpl: fetch });
+      if (dns.private && !(checked.loopback && allowLoopback(env))) {
+        await auditEvent(env, 'server.register', false, 'dns_private:' + checked.host);
+        return reply({ error: 'origin_resolves_to_private', detail: 'the name resolves into a loopback or private range' }, 422);
+      }
+      const id = 'srv_' + randomId();
+      const now = new Date().toISOString();
+      await env.DB.prepare('INSERT INTO bridge_servers (id,origin,label,state,version,platform_count,last_probe_at,last_probe_ok,last_probe_detail,dns,registered_at,activated_at) ' +
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(id, checked.origin, String(body.label || '').slice(0, 80), 'candidate', null, null, null, 0,
+          '', dns.verified ? 'verified' : 'unverified', now, null).run();
+      await history(env, 'register', active, checked.origin, true, 'candidate registered; credential not sent');
+      await auditEvent(env, 'server.register', true, checked.origin);
+      // Nothing is sent to the new origin here: no credential, no probe, no request.
+      return reply({ id, origin: checked.origin, state: 'candidate', dns: dns.verified ? 'verified' : 'unverified' }, 201);
+    }
+
+    if (path === '/v1/owner/servers/readiness' && method === 'GET') {
+      await ensureModuleTables(env);
+      const active = await resolveBridgeOrigin(env);
+      const rows = await env.DB.prepare('SELECT * FROM bridge_servers').all();
+      const candidates = (rows.results || []).map(serverView);
+      const activeProbe = active ? await probe(active) : { reachable: false };
+      let platforms = [];
+      try { platforms = await knownPlatforms(env); } catch { platforms = []; }
+      const activeVersion = activeProbe.version;
+      const comparable = candidates.map((row) => ({
+        origin: row.origin, label: row.label, state: row.state,
+        compatibility: versionCompatibility(row.version, activeVersion),
+      }));
+      return reply({
+        active: { origin: active, ...activeProbe, platform_count: platforms.length,
+          compatibility: 'current' },
+        candidates: comparable,
+        columns: ['origin', 'state', 'tls', 'reachable', 'version', 'compatibility', 'latency_ms', 'platform_count'],
+      });
+    }
+
+    const serverMatch = path.match(/^\/v1\/owner\/servers\/([^/]+)\/(probe|switch-preview|switch|revoke-credential)$/);
+    if (serverMatch) {
+      await ensureModuleTables(env);
+      const ident = serverMatch[1];
+      const action = serverMatch[2];
+      const active = await resolveBridgeOrigin(env);
+      const isCurrent = ident === 'current';
+      if (!isCurrent && !SERVER_ID.test(ident)) return reply({ error: 'invalid_server_id' }, 422);
+      let row = null;
+      if (!isCurrent) {
+        row = await env.DB.prepare('SELECT * FROM bridge_servers WHERE id=?').bind(ident).first();
+        if (!row) return reply({ error: 'unknown_server' }, 404);
+      }
+      const targetOrigin = isCurrent ? active : row.origin;
+
+      if (action === 'probe' && method === 'POST') {
+        const result = await probe(targetOrigin);
+        const activeProbe = isCurrent ? null : (active ? await probe(active) : null);
+        const compatibility = isCurrent ? 'current'
+          : versionCompatibility(result.version, activeProbe ? activeProbe.version : null);
+        if (!isCurrent) {
+          await env.DB.prepare('UPDATE bridge_servers SET last_probe_at=?, last_probe_ok=?, last_probe_detail=?, version=?, platform_count=? WHERE id=?')
+            .bind(new Date().toISOString(), result.reachable ? 1 : 0,
+              String(result.error || (result.reachable ? 'ok' : 'unreachable')).slice(0, 200),
+              result.version === null ? null : result.version, result.platform_count, ident).run();
+        }
+        await auditEvent(env, 'server.probe', result.reachable, `${targetOrigin} ${result.status}`);
+        return reply({
+          origin: targetOrigin,
+          tls: result.tls, reachable: result.reachable, status: result.status,
+          service: result.service, version: result.version,
+          compatibility,
+          latency_ms: result.latency_ms, error: result.error || '',
+          checked_at: new Date().toISOString(),
+        });
+      }
+
+      if (action === 'switch-preview' && method === 'POST') {
+        if (isCurrent) return reply({ error: 'server_is_active' }, 409);
+        const result = await probe(targetOrigin);
+        const activeProbe = active ? await probe(active) : { reachable: false };
+        const compatibility = versionCompatibility(result.version, activeProbe.version);
+        // The local harness talks to a loopback http origin on purpose; production does not.
+        const secure = result.tls || (allowLoopback(env) && /^http:\/\/127\.0\.0\.1:\d+$/.test(targetOrigin));
+        const blockers = [];
+        if (!secure) blockers.push('origin_is_not_https');
+        if (!result.reachable) blockers.push('probe_failed');
+        if (result.service !== 'rfq-ai-bridge') blockers.push('service_identity_mismatch');
+        if (compatibility === 'older' || compatibility === 'unsupported') blockers.push('version_incompatible:' + compatibility);
+        if (result.version === null) blockers.push('version_unreported');
+        return reply({
+          from_origin: active, to_origin: targetOrigin, id: ident,
+          checks: { tls: result.tls, reachable: result.reachable, status: result.status,
+            service: result.service, version: result.version, compatibility,
+            active_version: activeProbe.version, latency_ms: result.latency_ms },
+          blockers, ready: blockers.length === 0,
+          confirmation_phrase: 'SWITCH TO ' + new URL(targetOrigin).host,
+          note: 'The current service credential is not sent to this origin before activation.',
+        });
+      }
+
+      if (action === 'switch' && method === 'POST') {
+        if (isCurrent) return reply({ error: 'server_is_active' }, 409);
+        const body = await requestBody(request);
+        const host = new URL(targetOrigin).host;
+        requireConfirm(body.confirm, 'SWITCH TO ' + host);
+        const checked = validateOrigin(targetOrigin, { allowLoopback: allowLoopback(env) });
+        if (!checked.ok) return reply({ error: checked.error, detail: checked.detail }, 422);
+        const result = await probe(targetOrigin);
+        const activeProbe = active ? await probe(active) : { reachable: false };
+        const compatibility = versionCompatibility(result.version, activeProbe.version);
+        const secure = result.tls || (allowLoopback(env) && /^http:\/\/127\.0\.0\.1:\d+$/.test(targetOrigin));
+        if (!result.reachable || !secure || result.service !== 'rfq-ai-bridge' ||
+            compatibility === 'older' || compatibility === 'unsupported') {
+          await history(env, 'switch', active, targetOrigin, false, 'activation checks failed');
+          return reply({ error: 'activation_checks_failed', blockers: [
+            !secure && 'origin_is_not_https', !result.reachable && 'probe_failed',
+            result.service !== 'rfq-ai-bridge' && 'service_identity_mismatch',
+            (compatibility === 'older' || compatibility === 'unsupported') && 'version_incompatible:' + compatibility,
+          ].filter(Boolean) }, 409);
+        }
+        const now = new Date().toISOString();
+        // The old origin is retired and its credential entry revoked *before* the new origin is
+        // made active, so a half-applied switch can never leave two live authorities.
+        await env.DB.prepare("UPDATE bridge_servers SET state='retired' WHERE state='active'").run();
+        await env.DB.prepare("UPDATE bridge_servers SET state='active', activated_at=?, version=? WHERE id=?")
+          .bind(now, result.version, ident).run();
+        if (active) {
+          let key = '';
+          try { key = serviceCredential(env); } catch { key = ''; }
+          const existing = await env.DB.prepare('SELECT id FROM bridge_credentials WHERE origin=? LIMIT 1')
+            .bind(active).first();
+          if (existing) {
+            await env.DB.prepare('UPDATE bridge_credentials SET revoked_at=?, reason=? WHERE origin=? AND revoked_at IS NULL')
+              .bind(now, 'origin switched', active).run();
+          } else if (key) {
+            // No row existed for the origin the Worker was deployed with: record the credential
+            // that was in use and revoke it, so the old authority is provably dead in the list.
+            await env.DB.prepare('INSERT INTO bridge_credentials (id,origin,fingerprint,label,created_at,revoked_at,reason) VALUES (?,?,?,?,?,?,?)')
+              .bind('cred_' + randomId(), active, (await fingerprint(key)).slice(0, 32), 'previous active origin', now, now, 'origin switched').run();
+          }
+        }
+        let key = '';
+        try { key = serviceCredential(env); } catch { key = ''; }
+        if (key) {
+          await env.DB.prepare('INSERT INTO bridge_credentials (id,origin,fingerprint,label,created_at,revoked_at,reason) VALUES (?,?,?,?,?,?,?)')
+            .bind('cred_' + randomId(), targetOrigin, (await fingerprint(key)).slice(0, 32), String(row.label || '').slice(0, 80), now, null, '').run();
+        }
+        await env.DB.prepare("INSERT INTO settings (key,value) VALUES ('bridge_origin',?) " +
+          'ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(targetOrigin).run();
+        await history(env, 'switch', active, targetOrigin, true, `version=${result.version} compatibility=${compatibility}`);
+        await auditEvent(env, 'server.switch', true, `${active} -> ${targetOrigin}`);
+        return reply({ active_origin: targetOrigin, previous_origin: active, version: result.version, activated_at: now });
+      }
+
+      if (action === 'revoke-credential' && method === 'POST') {
+        if (isCurrent) return reply({ error: 'cannot_revoke_active_credential' }, 409);
+        const body = await requestBody(request);
+        requireConfirm(body.confirm, 'REVOKE ' + new URL(targetOrigin).host);
+        const now = new Date().toISOString();
+        const changed = await env.DB.prepare('UPDATE bridge_credentials SET revoked_at=?, reason=? WHERE origin=? AND revoked_at IS NULL')
+          .bind(now, String(body.reason || 'revoked by owner').slice(0, 120), targetOrigin).run();
+        await history(env, 'revoke-credential', targetOrigin, '', true, 'credential revoked');
+        await auditEvent(env, 'server.revoke_credential', true, targetOrigin);
+        return reply({ origin: targetOrigin, revoked_at: now, changed: Boolean(changed && changed.success !== false) });
+      }
+    }
+
+    if (path === '/v1/owner/config-history' && method === 'GET') {
+      await ensureModuleTables(env);
+      const rows = await env.DB.prepare('SELECT * FROM bridge_config_history ORDER BY at DESC LIMIT 100').all();
+      return reply({ items: (rows.results || []).map(historyView) });
+    }
+
+    if (path === '/v1/owner/credentials' && method === 'GET') {
+      await ensureModuleTables(env);
+      const rows = await env.DB.prepare('SELECT * FROM bridge_credentials ORDER BY created_at DESC LIMIT 100').all();
+      return reply({ items: (rows.results || []).map(credentialView) });
+    }
+
+    return null;
+  } catch (error) {
+    if (error instanceof ModuleError) {
+      await auditEvent(env, 'console.module', false, error.error);
+      return reply({ error: error.error, detail: error.detail || '' }, error.status);
+    }
+    return reply({ error: 'console_module_error', detail: String(error && error.message || error).slice(0, 160) }, 500);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Views — whitelisted fields only, so a bridge field can never leak into the page by accident.
+// ---------------------------------------------------------------------------------------------
+
+const BACKUP_STATES = ['queued', 'running', 'completed', 'failed', 'cancelled', 'verifying', 'verified'];
+
+export function safeBackup(row) {
+  const source = row && typeof row === 'object' ? row : {};
+  const range = source.range && typeof source.range === 'object' ? source.range : {};
+  return {
+    id: typeof source.id === 'string' ? source.id : '',
+    state: BACKUP_STATES.includes(source.state) ? source.state : 'unknown',
+    kind: source.kind === 'selective' ? 'selective' : 'full',
+    platforms: Array.isArray(source.platforms) ? source.platforms.filter((p) => typeof p === 'string').slice(0, 50) : [],
+    range: {
+      start_date: typeof range.start_date === 'string' ? range.start_date : '',
+      end_date: typeof range.end_date === 'string' ? range.end_date : '',
+      timezone: typeof range.timezone === 'string' ? range.timezone : CONSOLE_TIMEZONE,
+      utc_from: typeof range.utc_from === 'string' ? range.utc_from : '',
+      utc_to: typeof range.utc_to === 'string' ? range.utc_to : '',
+    },
+    size_bytes: Number.isFinite(Number(source.size_bytes)) ? Number(source.size_bytes) : null,
+    sha256: typeof source.sha256 === 'string' ? source.sha256.slice(0, 64) : '',
+    verified: source.verified === true,
+    expires_at: Number.isFinite(Number(source.expires_at)) ? Number(source.expires_at) : null,
+    created_at: typeof source.created_at === 'string' ? source.created_at : '',
+    progress: progressView(source.progress),
+    error: typeof source.error === 'string' ? source.error.slice(0, 200) : '',
+  };
+}
+
+function progressView(progress) {
+  const value = progress && typeof progress === 'object' ? progress : {};
+  const percent = Number(value.percent);
+  return {
+    percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0,
+    phase: typeof value.phase === 'string' ? value.phase.slice(0, 60) : '',
+    message: typeof value.message === 'string' ? value.message.slice(0, 160) : '',
+  };
+}
+
+function serverView(row) {
+  return {
+    id: row.id, origin: row.origin, label: row.label || '', state: row.state,
+    version: Number.isFinite(Number(row.version)) && row.version !== null ? Number(row.version) : null,
+    platform_count: Number.isFinite(Number(row.platform_count)) ? Number(row.platform_count) : null,
+    last_probe_at: row.last_probe_at || '', last_probe_ok: Boolean(row.last_probe_ok),
+    last_probe_detail: row.last_probe_detail || '', dns: row.dns || 'unverified',
+    registered_at: row.registered_at, activated_at: row.activated_at || null,
+  };
+}
+
+function credentialView(row) {
+  return {
+    id: row.id, origin: row.origin, fingerprint: row.fingerprint,
+    label: row.label || '', created_at: row.created_at,
+    revoked_at: row.revoked_at || null, reason: row.reason || '',
+    state: row.revoked_at ? 'revoked' : 'active',
+  };
+}
+
+function historyView(row) {
+  return {
+    at: row.at, action: row.action, from_origin: row.from_origin || '',
+    to_origin: row.to_origin || '', ok: Boolean(row.ok), detail: row.detail || '',
+  };
+}

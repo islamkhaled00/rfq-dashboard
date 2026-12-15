@@ -2,12 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import worker, { signToken, verifyToken } from './worker.js'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 class D1 {
   constructor() {
     this.db = new DatabaseSync(':memory:')
     this.db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
+    // A deployed database is schema.sql plus the versioned migrations; without this the shim
+    // misses columns (token_jti) that every real installation has.
+    for (const file of readdirSync(new URL('./migrations', import.meta.url)).sort()) {
+      if (file.endsWith('.sql')) this.db.exec(readFileSync(new URL('./migrations/' + file, import.meta.url), 'utf8'))
+    }
   }
   prepare(sql) {
     const db = this.db

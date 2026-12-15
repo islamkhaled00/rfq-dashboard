@@ -84,7 +84,11 @@ test('kill switch blocks the data plane, keeps health, and recovery restores it'
   const blocked = await call('/v1/verify', { method: 'POST', body: { token: 'x.y.z' } })
   assert.equal(blocked.status, 503)
   assert.equal(blocked.json.error, 'kill_switch_active')
-  assert.equal((await call('/v1/clients', { headers: OWNER_HEADERS })).status, 503)
+  // The owner keeps control of his own gateway: /v1/clients* is part of the owner surface, so
+  // the console can still list and revoke clients while the switch is on (README "Kill switch";
+  // test_28 drives the same sequence through the console). The switch stops ordinary client
+  // operations, not owner administration.
+  assert.equal((await call('/v1/clients', { headers: OWNER_HEADERS })).status, 200)
   assert.equal((await call('/health')).status, 200)
 
   const recovered = await call('/v1/recover', { method: 'POST', body: { code } })

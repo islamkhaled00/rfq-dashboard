@@ -6,9 +6,19 @@ No RFQ, customer, supplier or attachment data is stored here.
 ## Files
 - `worker.js` — ESM Worker: `create/verify` client tokens (HMAC-SHA256), D1-backed clients,
   controls, audit, recovery. Exports `signToken`/`verifyToken` for tests.
+- `owner-console.js` — the self-contained console page (`STYLE`, inline `SCRIPT`, CSP headers,
+  consent page). RC.2-D adds the Backup & recovery and Server management panels here.
+- `console-api.js` — RC.2-D server side: origin/SSRF validation, the owner-service bridge client,
+  the backup proxy, the server registry, configuration history and credential revocations.
 - `schema.sql` — D1 tables (`settings`, `clients`, `audit`, `recovery`).
 - `wrangler.toml` — binding + vars; secrets are **not** in the file.
 - `worker.test.mjs` — `node --test` suite against an in-memory SQLite shim (4/4 passing).
+- `test_console_modules.mjs` — `node --test` for the two new modules against a real local HTTP
+  bridge (22 checks: origin rules, Cairo ranges, platform registry, backups, confirmations,
+  registry/switch, page shape).
+- `console-browser-check.mjs` / `console-modules-browser-check.mjs` — real Chromium checks
+  (Playwright for the original page; the module check needs only an installed Chrome/Edge and
+  drives it over CDP).
 
 ## Local run
 ```bash
@@ -57,6 +67,83 @@ authorization: those administration routes still require the Owner Master creden
 admin session cookie (and CSRF for mutations), so an unauthenticated caller gets
 `401 owner_authentication_required`, not access. Recovery uses the owner's own single-use recovery
 code and never touches the engineer backend.
+
+## RC.2-D console modules
+
+Two panels in the same independent page. Both are control plane; the Worker still stores **no**
+RFQ, customer, supplier or attachment content. Every backup operation happens at the engineer
+bridge, which the Worker calls over HTTPS with its own owner-service credential.
+
+### Environment
+
+| Variable | Meaning |
+|---|---|
+| `OWNER_SERVICE_KEY` | Secret the Worker presents to the bridge as `x-owner-service-key`. Must be ≥24 chars and different from `OWNER_TOKEN` and `VERIFY_SECRET`, or every module route answers `503 owner_service_credential_missing` / `..._must_be_distinct`. |
+| `BRIDGE_ORIGIN` | The deployed bridge origin. A confirmed server switch writes `settings.bridge_origin`, which overrides this variable from then on (the consent callback reads the same resolved origin). |
+| `ALLOW_DEVELOPMENT_ORIGINS` | `1` allows `http://127.0.0.1:<port>` as a registered origin so a local harness can exercise activation. Never set it in production; without it loopback is refused. |
+
+### Bridge contract (all server-to-server, `x-owner-service-key`, `redirect: 'manual'`)
+
+| Method + path | Purpose |
+|---|---|
+| `GET /api/ai/platforms` | Platform registry. The console picker is filled from this answer — there is no platform list in the page. |
+| `GET /api/ai/backups` | Backup list (state, kind, platforms, range, size, sha256, expiry). |
+| `POST /api/ai/backups` | Create. Body carries `kind`, `platforms` and a range with `preset`, `start_date`, `end_date`, `timezone: "Africa/Cairo"`, `utc_from`, `utc_to`. |
+| `GET /api/ai/backups/{id}` | Live status/progress. |
+| `POST /api/ai/backups/{id}/cancel` | Cancel (typed confirmation required). |
+| `POST /api/ai/backups/{id}/verify` | Re-check the archive against its SHA-256. |
+| `POST /api/ai/backups/{id}/download` | `{url, expires_at}`; the Worker refuses the link unless it stays on the active bridge origin (`/api/ai/...`), so a signed link cannot redirect the browser off-origin. |
+| `POST /api/ai/backups/{id}/restore/preview` | Dry run; the preview is rendered before any restore control exists. |
+| `POST /api/ai/backups/{id}/restore` | Restore (typed `RESTORE <id>` required). |
+| `GET /api/ai/status` | Connectivity probe: TLS, `service`, `central_api_version`. |
+
+### Server management
+
+- **Origin validation is server-side** (`validateOrigin` + `resolvesToPrivate` in `console-api.js`).
+  Refused: anything not `https` (except the explicit loopback harness), embedded credentials,
+  a path/query/fragment, ports other than 443/8443, `localhost`/`.local`/`.internal`/`.invalid`
+  names, every private, loopback, link-local, CGNAT, multicast and metadata range, and a name
+  whose DNS-over-HTTPS answers land in those ranges. The page mirrors some of this for instant
+  feedback; the Worker is the authority and re-validates on every registration and activation.
+- Registering a candidate **sends nothing to it** — no credential, no probe.
+- `probe` and `switch-preview` are unauthenticated GETs to `/api/ai/status`; the service
+  credential is still never sent to a candidate before activation.
+- Activation re-probes, requires a reachable bridge with `service === 'rfq-ai-bridge'` and a
+  version that is not older/unsupported, then needs the typed phrase `SWITCH TO <host>`.
+- The old origin is retired and its credential fingerprint is recorded as revoked **before** the
+  new origin becomes active. D1 keeps `bridge_servers`, `bridge_config_history` and
+  `bridge_credentials` (fingerprints only, never the secret), created lazily with
+  `CREATE TABLE IF NOT EXISTS` so both fresh and migrated databases work.
+- Revoking the active credential from the console is refused (`cannot_revoke_active_credential`).
+
+### Africa/Cairo dates
+
+Presets (`today`, `7d`, `30d`, `current_month`, `previous_month`, `current_year`, `custom`)
+resolve in `Africa/Cairo` on the Worker (`rangeBounds`), and the request carries explicit UTC
+instants so the browser and the bridge cannot disagree across a DST boundary. The page shows both
+the Cairo range and a UTC note.
+
+### Verification (this repository)
+
+```bash
+cd owner-gateway
+node --test worker.test.mjs                    # 4/4 — in-memory D1 (schema + migrations)
+node --test test_console_modules.mjs           # 22/22 — real local bridge over HTTP
+node --test test-normalisation.mjs             # 1/1
+node console-modules-browser-check.mjs         # real Chrome/Edge over CDP, no Playwright
+```
+
+`worker.runtime.test.mjs` and `ai_bridge/test_owner_gateway.py` (44 tests) need a real
+`wrangler dev` + local D1:
+
+```bash
+bash owner-gateway/run-runtime-checks.sh       # 5/5 against workerd
+python -m unittest ai_bridge.test_owner_gateway  # 44 tests, needs wrangler installed
+```
+
+Wrangler is declared as a dev dependency but is **not** vendored in this repo; install it in
+`owner-gateway/` before the two runtime legs. The browser check can also target a running Worker:
+`GATEWAY_BASE=http://127.0.0.1:8799 GATEWAY_OWNER_TOKEN=... node console-modules-browser-check.mjs`.
 
 ## Engineer backend contract
 The engineer server calls `POST /v1/verify` with `{token, scope}` before **every** privileged
