@@ -126,3 +126,33 @@ Each of these was a statement in the RC.1 documents that the code at `695176f` c
 4. **`ai_bridge/test_authz.py` is sensitive to concurrent execution.** Running two bridge-heavy
    suites at the same time made 8 cases fail with `409 Revision conflict`; standalone the suite is
    green (17/17, 160 s). Run RC.1 suites one at a time.
+
+## Final acceptance addendum — 2026-12-15
+
+The STALE verdict recorded above applied to the evidence produced on `1a4ef43`. The frozen matrix was
+re-run on the accepted revision and every mandatory suite is green on one unchanged revision:
+
+| suite | result | log |
+|---|---|---|
+| migration, 5 consecutive | 15/15 OK ×5 (674 · 532 · 882 · 653 · 701 s) | `qa/gate-rc1-final.log` |
+| migration, reverse order | 15/15 OK (597 s) | same |
+| rotation and replay | 2/2 OK | same |
+| owner gateway | 44/44 OK | same |
+| approval binding | 59/59 OK | same |
+| single-RFQ PDF isolation | 6/6 OK | same |
+| full discovery | **339/339 OK** (2189 s) | same |
+| leftover workerd/wrangler | 0 | same |
+
+Revision `c9b6d4c` (dirty=0 at start and at end). `v19` carries one further commit, `ed2b94d`, whose
+only change is `.github/workflows/rc1-acceptance.yml`; `git diff c9b6d4c ed2b94d -- . ':!.github'`
+is empty, so the tested source and the committed source are identical.
+
+CI: runs `49534331353` and `49534403616` on `ed2b94d` are `completed / success` (2 jobs each),
+verified through the public GitHub API. The earlier run `49520895043` failed with 0 jobs because
+`${{ runner.temp }}` sat in workflow-level `env`; that is fixed. CI excludes only classes that need
+a local workerd/D1 (named on every run) plus one built-`dist` packaging test, which stays in the
+local gate.
+
+Final package: `dist/RFQ-Desk-Engineer-RC1-v19-rc.1.zip`, 4,508,398 bytes, 525 entries,
+55 tools, 107 frontend files, sha256 `ba1e4c53f81608c89d16bf1d54fc1b6c825c350e994ffbb86868c8259e2f0555`,
+source commit `ed2b94d`, clean install 23/23.
