@@ -221,7 +221,9 @@ def job_view(job, limits=None):
     view = {
         'id': str(job.get('id') or ''),
         'state': _STATES.get(state, 'unknown'),
-        'kind': 'full' if request.get('kind') == 'database' else 'selective',
+        # Job rows carry 'full' now (the RC.2-A vocabulary); 'database' is the older name for the
+        # same thing, kept so history rows written before the change still display correctly.
+        'kind': 'full' if request.get('kind') in ('full', 'database') else 'selective',
         'platforms': [str(value) for value in (request.get('platforms') or [])],
         'range': {},
         'size_bytes': result.get('bytes'),
