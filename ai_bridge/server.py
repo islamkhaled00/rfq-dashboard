@@ -20,8 +20,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse
+from starlette.responses import StreamingResponse  # RC.2-B: /backup/download streams the archive
 from starlette.routing import Route
 from .store import BridgeError, LIMIT, Store, Submission
+from .backup_jobs import (BACKUP_SCOPES, BackupJobs, canonical_request,  # RC.2-B: backup jobs
+                          is_owner_credential)
 from .central import Central, PLATFORMS
 from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES, RATE_WINDOW
 from .authz import (PlatformScope, canonical_target, enforcement_environment, record_target,
@@ -87,6 +90,25 @@ TOOL_SCOPES = {
     'get_quotation': 'quotations.read', 'get_email_delivery_report': 'mail.read',
     'sync_all_platforms': 'platforms.sync',
 }
+# ==========================================================================================
+# RC.2-B addition — backup job scopes and tools. Owner: ai_bridge/backup_jobs.py.
+# The backup.* scopes are declared with the feature. `Gateway.create_client` validates a new
+# credential against the gateway module's own allow-list, so that tuple is extended here,
+# additively and without reordering anything, rather than editing gateway.py (which this
+# change does not own). No existing scope or tool changes meaning.
+# ==========================================================================================
+if not set(BACKUP_SCOPES) <= set(SCOPES):
+    from . import gateway as _gateway_scopes
+    _gateway_scopes.SCOPES = tuple(_gateway_scopes.SCOPES) + tuple(
+        scope for scope in BACKUP_SCOPES if scope not in _gateway_scopes.SCOPES)
+    SCOPES = _gateway_scopes.SCOPES
+TOOLS = TOOLS + ['backup_create', 'backup_list', 'backup_status', 'backup_cancel',
+                 'backup_verify', 'backup_download_link']
+TOOL_SCOPES.update({
+    'backup_create': 'backup.create', 'backup_list': 'backup.read',
+    'backup_status': 'backup.read', 'backup_cancel': 'backup.create',
+    'backup_verify': 'backup.verify', 'backup_download_link': 'backup.download',
+})
 COOKIE = 'rfq_owner'
 
 
@@ -257,6 +279,19 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     transfers = Transfers(store, attachments_store, resolve=bearer_client,
                           authorize=transfer_authorize, audit=gateway.audit)
     approvals = Approvals(store, owner_gateway=owner_gateway)
+
+    # ======================================================================================
+    # RC.2-B addition — persistent backup jobs: store, worker pool, download tokens, retention.
+    # The signing secret is the bridge's existing service secret; RFQ_BACKUP_TOKEN_SECRET
+    # rotates just the download links. The worker pool and the cleanup pass are daemon threads:
+    # a stopped process leaves `running` rows behind, and the next start marks them interrupted.
+    # ======================================================================================
+    backup_origin = str(os.environ.get('RFQ_BACKUP_ORIGIN') or f'http://127.0.0.1:{port}').rstrip('/')
+    if not (backup_origin.startswith('https://') or valid_ui_origin(backup_origin)):
+        raise RuntimeError('RFQ_BACKUP_ORIGIN must be an https origin, or http://127.0.0.1:PORT')
+    backup_jobs = BackupJobs(store, secret=(str(os.environ.get('RFQ_BACKUP_TOKEN_SECRET') or '')
+                                            or store.setting('csrf_secret')))
+    backup_jobs.start(maintenance_seconds=int(os.environ.get('RFQ_BACKUP_CLEANUP_SECONDS') or 300))
 
     # Shared enforcement: in production the count lives in the Worker's D1, not in each
     # process, so N instances cannot multiply a client's allowance.
@@ -1072,6 +1107,110 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return {'path': str(path), 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest(),
                 'manifest': manifest}
 
+    # ======================================================================================
+    # RC.2-B addition — backup job tools. The job system, its store, its worker pool, its
+    # signed links and its retention pass live in ai_bridge/backup_jobs.py; what follows is
+    # only the scope wiring every tool in this file has, plus the two authorisation rules that
+    # belong to this surface: a full-database job is owner work approved like a download, and a
+    # caller may only request platforms its stored credential is granted.
+    # ======================================================================================
+    def _backup_request(platforms=None, include_attachments=True):
+        """Normalise the request, resolving platform slugs to canonical publication targets.
+
+        Accepting ``made-in-egypt`` here is not a widening: the value is resolved to a target
+        and then authorised against the stored grant, exactly like every other tool.
+        """
+        if isinstance(platforms, (list, tuple)):
+            platforms = [canonical_target(value) or str(value) for value in platforms]
+        return canonical_request({'platforms': platforms,
+                                  'attachments': bool(include_attachments)}, PLATFORMS)
+
+    def _backup_limits():
+        return {'concurrent': backup_jobs.max_concurrent, 'queued': backup_jobs.max_queue,
+                'max_archive_mb': backup_jobs.max_archive_bytes // (1024 * 1024),
+                'retention_hours': int(backup_jobs.retention_hours),
+                'link_ttl_seconds': backup_jobs.token_ttl}
+
+    @tool()
+    def backup_create(platforms: list[str] | None = None, include_attachments: bool = True) -> dict:
+        """Queue a background backup job. Full-database scope is owner-only and approved."""
+        client = require('backup_create')
+        request = _backup_request(platforms, include_attachments)
+        if request['kind'] == 'database':
+            # The same rule download_backup applies: a copy of the whole database is owner
+            # work, not something a scoped credential can ask for by omitting `platforms`.
+            if not is_owner_credential(client):
+                raise BridgeError(403, 'backup_owner_only: a full database backup requires an '
+                                       'owner credential with an explicit all-platform grant; '
+                                       'name the platforms you are granted instead')
+            # And it is approved like a download: the credential alone cannot authorise a full
+            # copy, so the owner gateway (or the owner console) must have granted this exact job.
+            approvals.consume(client, 'backup_create', 'database', request, exempt_owner=False)
+        else:
+            scope = zscope()
+            for platform in request['platforms']:
+                scope.require_target(platform, 'backup_create')
+        job = backup_jobs.submit(request, client.get('id') or '', PLATFORMS)
+        gateway.audit(client['id'], 'backup_create', 'backup.create', True,
+                      f"{job['id']}: {request['kind']} "
+                      f"{','.join(request['platforms']) or 'all platforms'}")
+        return {'job': backup_jobs.summary(job), 'limits': _backup_limits()}
+
+    @tool()
+    def backup_list(limit: int = 20) -> dict:
+        """Recent backup jobs: this credential's own, or every job for an owner credential."""
+        client = require('backup_list')
+        owner_view = is_owner_credential(client)
+        items = backup_jobs.list(None if owner_view else (client.get('id') or ''), limit)
+        return {'items': [backup_jobs.summary(job) for job in items],
+                'view': 'all' if owner_view else 'own',
+                'limits': _backup_limits(),
+                'note': 'A job is not a download: backup_download_link issues a single-use link.'}
+
+    @tool()
+    def backup_status(id: str) -> dict:
+        """One job with its stage history, progress and the failure reason if it failed."""
+        client = require('backup_status')
+        job = backup_jobs.owned(id, client.get('id') or '', owner=is_owner_credential(client))
+        return {'job': backup_jobs.summary(job), 'events': backup_jobs.events(id, 40),
+                'limits': _backup_limits()}
+
+    @tool()
+    def backup_cancel(id: str) -> dict:
+        """Cooperatively cancel a job: it stops between stages, never mid-archive."""
+        client = require('backup_cancel')
+        job = backup_jobs.cancel(id, client.get('id') or '', owner=is_owner_credential(client))
+        gateway.audit(client['id'], 'backup_cancel', 'backup.create', True,
+                      f"{job['id']} is {job['state']}")
+        return backup_jobs.summary(job)
+
+    @tool()
+    def backup_verify(id: str) -> dict:
+        """Re-read a finished archive: every member's CRC, and the advertised SHA-256."""
+        client = require('backup_verify')
+        owner = is_owner_credential(client)
+        job = backup_jobs.owned(id, client.get('id') or '', owner=owner)
+        report = backup_jobs.verify(job['id'])
+        gateway.audit(client['id'], 'backup_verify', 'backup.verify', report['ok'],
+                      f"{job['id']}: {report['sha256'][:12]}")
+        return report
+
+    @tool()
+    def backup_download_link(id: str) -> dict:
+        """A single-use, short-lived link bound to this credential; served by this server."""
+        client = require('backup_download_link')
+        owner = is_owner_credential(client)
+        job = backup_jobs.owned(id, client.get('id') or '', owner=owner)
+        issued = backup_jobs.issue_token(job['id'], client.get('id') or '')
+        gateway.audit(client['id'], 'backup_download_link', 'backup.download', True,
+                      f"{job['id']}: link valid {issued['expires_in']}s, single use")
+        return {'id': job['id'], 'url': f"{backup_origin}/backup/download?t={issued['token']}",
+                'token': issued['token'], 'expires_at': issued['expires_at'],
+                'expires_in': issued['expires_in'], 'single_use': True,
+                'sha256': issued['sha256'], 'bytes': issued['bytes'],
+                'served_by': 'engineer-server',
+                'note': 'The link expires and works once; ask again for another one.'}
+
     @tool()
     def generate_report(rfq_id: str | None = None) -> dict:
         """Numbers computed from stored rows: statuses, and per-RFQ counts/quotation range."""
@@ -1510,6 +1649,12 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 }
                 if tool in builders:
                     data['params'] = builders[tool]()
+                if tool == 'backup_create':
+                    # RC.2-B addition: the approval must cover exactly the job that will be
+                    # created, normalised the same way backup_create normalises it.
+                    provided = data.get('params') or {}
+                    data['params'] = _backup_request(provided.get('platforms'),
+                                                     provided.get('attachments', True))
                 return JSONResponse(approvals.request(client['id'], tool, str(data['target']),
                                                       data.get('params') or {}, data.get('reason') or ''))
             if path.startswith('/api/ai/approvals/') and path.endswith('/decision'):
@@ -1792,8 +1937,56 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     headers['Retry-After'] = str(exc.retry_after)
             return JSONResponse(payload, status_code=exc.status, headers=headers)
 
+    # ======================================================================================
+    # RC.2-B addition — GET /backup/download?t=<token>.
+    # The bytes are streamed by this process from its own archive directory. The Owner Gateway
+    # authorises operations; it is not a proxy for database copies, so nothing here forwards.
+    # The token names the client it was issued to, so a leaked link is useless to anyone else,
+    # and it is spent on first use.
+    # ======================================================================================
+    async def backup_download(request):
+        try:
+            client = bearer_client(request, 'backup_download_link')
+            job = backup_jobs.redeem(request.query_params.get('t') or '', client.get('id') or '')
+            path = Path(job['archive'] or '')
+            result = job.get('result') or {}
+            digest = str(result.get('sha256') or '')
+            try:
+                handle = open(path, 'rb')
+            except OSError:
+                raise BridgeError(410, 'archive_expired: the archive is no longer on this server')
+            size = int(result.get('bytes') or 0) or path.stat().st_size
+            gateway.audit(client['id'], 'backup_download', 'backup.download', True,
+                          f"{job['id']}: {size} bytes, sha256 {digest[:12]}")
+
+            async def stream():
+                # The download window is held for the whole transfer, so the retention pass
+                # cannot unlink the file underneath the reader.
+                with backup_jobs.download_window(job['id']):
+                    try:
+                        while True:
+                            block = handle.read(256 * 1024)
+                            if not block:
+                                break
+                            yield block
+                    finally:
+                        handle.close()
+
+            return StreamingResponse(stream(), media_type='application/zip', headers={
+                'Content-Disposition': f"attachment; filename*=UTF-8''{quote(path.name)}",
+                'Content-Length': str(size), 'X-RFQ-SHA256': digest, 'Cache-Control': 'no-store'})
+        except BridgeError as failure:
+            payload = {'error': str(failure)}
+            headers = {'Cache-Control': 'no-store'}
+            if failure.status == 429:
+                payload.update({'retry_after': failure.retry_after, 'retryable': True})
+                if failure.retry_after:
+                    headers['Retry-After'] = str(failure.retry_after)
+            return JSONResponse(payload, status_code=failure.status, headers=headers)
+
     sdk_app = server.streamable_http_app(stateless_http=True, json_response=True, max_request_body_size=LIMIT, host='127.0.0.1')
     sdk_app.routes.extend([
+        Route('/backup/download', backup_download, methods=['GET']),  # RC.2-B signed download
         Route('/api/ai/status', api, methods=['GET']),
         Route('/api/ai/central/requests',api,methods=['GET']),
         Route('/api/ai/central/events',api,methods=['GET']),
