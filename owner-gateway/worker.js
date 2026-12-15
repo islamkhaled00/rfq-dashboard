@@ -76,9 +76,8 @@ export async function credentialProblem(env, row, claims) {
   // A family the Worker did not issue proves nothing; a grant id is an OAuth family and must be a
   // live grant issued to this very client before it can stand for anything.
   const raw = String((claims && claims.fam) || '')
-  const fam = credentialFamily(claims)
-  if (!fam) return 'unknown_credential_family'
-  if (fam === 'api') {
+  if (!raw) return 'unknown_credential_family'
+  if (raw === 'api') {
     const stored = String((row && row.token_jti) || '')
     if (!stored) return 'superseded_token'
     return stored === claims.jti ? null : 'superseded_token'
@@ -280,7 +279,7 @@ async function authorize(env, body) {
   // credential is refused before any scope or platform grant is consulted.
   if (row.expires_at && Number(row.expires_at) < Date.now()) {
     await audit(env, row.id, operation, scope, false, 'client_expired')
-    return json({ ok: false, error: 'client_expired' }, 403)
+    return json({ ok: false, error: 'client_expired' }, 401)
   }
   // Rotation issues a new jti and stores it on the row; any earlier API token is superseded even
   // though its signature is still valid. OAuth access tokens carry their own family and are
@@ -655,7 +654,9 @@ async function oauthIssue(env, body) {
   const row = await env.DB.prepare('SELECT * FROM clients WHERE id=? AND revoked=0').bind(clientId).first()
   if (!row) return json({ error: 'unknown_client' }, 401)
   if (!row.enabled) return json({ error: 'oauth_client_not_activated' }, 403)
-  if (row.expires_at && Number(row.expires_at) < Date.now()) return json({ error: 'client_expired' }, 403)
+  // A client that has outlived its expires_at is a dead credential, not a policy denial: 401 here
+  // and on /v1/authorize, so one condition never answers two different statuses.
+  if (row.expires_at && Number(row.expires_at) < Date.now()) return json({ error: 'client_expired' }, 401)
   const grant = await env.DB.prepare('SELECT * FROM oauth_grants WHERE id=? AND client_id=?').bind(grantId, clientId).first()
   if (!grant) return json({ error: 'unknown_grant' }, 403)
   if (Number(grant.expires_at) < Date.now()) return json({ error: 'grant_expired' }, 403)

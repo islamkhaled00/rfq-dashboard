@@ -1353,20 +1353,23 @@ class WorkerIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 401, body)
         self.assertEqual(body['error'], 'token_revoked')
         status, body = self.authorize_call(client['token'], 'list_rfqs', 'rfq.read')
-        self.assertEqual(status, 403, body)
+        self.assertEqual(status, 401, body)   # same status as verify: a dead credential, not a policy denial
         self.assertEqual(body['error'], 'token_revoked')
 
-        # A whole delegated family: the grant id the Worker minted tokens for.
+        # A whole delegated family: the grant id the Worker minted tokens for. The grant has to
+        # exist and be live — a family claim is only believed when the Worker actually issued it,
+        # so the fixture seeds the grant the consent path would have written.
         family = 'g_' + os.urandom(8).hex()
+        self.seed_grant(family, client['id'])
         member = mint(self.signing_key, client['id'], fam=family)
         self.assertEqual(self.verify_token(member)[0], 200,
-                         'a delegated token is not judged by the API generation rule')
+                         'a delegated token of a live grant is not judged by the API generation rule')
         self.assertEqual(self.revoke({'fam': family})[0], 200)
         status, body = self.verify_token(member)
         self.assertEqual(status, 401, body)
         self.assertEqual(body['error'], 'token_family_revoked')
         status, body = self.authorize_call(member, 'list_rfqs', 'rfq.read')
-        self.assertEqual(status, 403, body)
+        self.assertEqual(status, 401, body)   # same status as verify: a dead credential, not a policy denial
         self.assertEqual(body['error'], 'token_family_revoked')
         # Reporting revocation is idempotent and never becomes a token oracle.
         self.assertEqual(self.revoke({'token': client['token']})[0], 200)
@@ -1394,7 +1397,7 @@ class WorkerIntegrationTests(unittest.TestCase):
                 self.assertEqual(status, 401, (label, body))
                 self.assertEqual(body['error'], error, (label, body))
                 status, body = self.authorize_call(token, 'list_rfqs', 'rfq.read')
-                self.assertEqual(status, 403, (label, body))
+                self.assertEqual(status, 401, (label, body))  # credentials fail as 401 on both endpoints
                 self.assertEqual(body['error'], error, (label, body))
 
     def seed_grant(self, ident, client_id, scopes='["mcp.access"]', used=0, minted=0,
