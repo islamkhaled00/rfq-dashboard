@@ -142,6 +142,17 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     mailer = Mailer(store)
     directory = Directory(store)
     attachments_store = Attachments(store)
+
+    # ==== RC.2-A backup foundation (begin) — added by the RC.2-A work stream ==========
+    # The backup metadata and portable-archive layer lives in ai_bridge/backup.py. It is built
+    # here so exactly one owner (this process) creates its table in the live store, and it is
+    # exposed on the ASGI object as `app.backups` for the RC.2-B surface to bind. RC.2-A adds
+    # no MCP tool: RC.1's policy contract fixes the tool registry at 55 entries, so nothing in
+    # TOOLS/TOOL_SCOPES changes here.
+    from .backup import BackupService
+    backups = BackupService(store, platforms=platforms, attachments=attachments_store)
+    # ==== RC.2-A backup foundation (end) ==============================================
+
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
     OP_CONTEXT = contextvars.ContextVar('rfq_operation_context', default={})
     RAW_TOKEN = contextvars.ContextVar('rfq_raw_token', default=None)
@@ -1967,4 +1978,6 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     return await JSONResponse({'error': 'Invalid Host'}, status_code=403)(scope, receive, send)
             await cors_app(scope, receive, send)
 
+    # RC.2-A: hand the backup foundation to the ASGI object returned below (block above).
+    HostGuard.backups = backups
     return HostGuard()
