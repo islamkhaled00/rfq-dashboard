@@ -1489,13 +1489,15 @@ class OperationPolicyRegistryTests(unittest.TestCase):
             r"^  (\w+): \{ scope: '([^']+)', platform: '(\w+)', record: '(\w+)' \}", source,
             re.MULTILINE)}
 
-    def test_the_policy_covers_all_55_tools_and_request_approval(self):
+    def test_the_policy_covers_every_tool_and_request_approval(self):
         from ai_bridge.server import TOOL_SCOPES, TOOLS
-        self.assertEqual(len(TOOL_SCOPES), 55)
+        # 55 RC.1 tools + 6 RC.2 backup tools + 2 RC.2 restore tools. The number is derived
+        # from the bridge, so a tool added without a policy entry fails here, not in production.
+        self.assertEqual(len(TOOL_SCOPES), 63)
         self.assertEqual(set(TOOLS), set(TOOL_SCOPES))
         entries = self.policy()
         names = {entry[0] for entry in entries}
-        self.assertEqual(len(entries), 56, 'one entry per tool plus request_approval')
+        self.assertEqual(len(entries), 64, 'one entry per tool plus request_approval')
         self.assertEqual(names, set(TOOL_SCOPES) | {'request_approval'})
         # Every scope in the policy is the bridge's own, so the Worker cannot disagree.
         for name, scope, platform, record in entries:

@@ -27,7 +27,12 @@ GLOBAL = {'get_dashboard', 'list_rfqs', 'search_rfqs', 'get_audit_logs', 'get_pu
           'list_connector_operations', 'list_suppliers', 'get_supplier', 'list_quotations',
           'create_rfq', 'list_sectors', 'export_json', 'export_csv', 'export_archive',
           'export_excel', 'export_pdf', 'download_backup', 'get_dashboard_stats',
-          'search_suppliers', 'get_quotation', 'sync_all_platforms'}
+          'search_suppliers', 'get_quotation', 'sync_all_platforms',
+          # RC.2: backup and restore are tenant-wide operations. The platform subset they act on
+          # is derived inside the tool from the credential's stored grant, never from the caller's
+          # request, so the gateway requirement stays "platform: optional, record: none".
+          'backup_create', 'backup_list', 'backup_status', 'backup_cancel', 'backup_verify',
+          'backup_download_link', 'restore_preview', 'restore_execute'}
 
 pairs = S.TOOL_SCOPES
 classified = RECORD | PLATFORM_ONLY | GLOBAL

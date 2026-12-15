@@ -3,3 +3,5 @@ mcp==2.3.0
 starlette
 uvicorn
 # Pydantic and httpx2 are provided by the official MCP SDK dependency graph.
+# Africa/Cairo display bounds need an IANA database; Windows ships none, so pin the wheel.
+tzdata
