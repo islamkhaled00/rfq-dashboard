@@ -10,6 +10,9 @@ Updated: 2026-12-15 (session 3 — documentation reconciliation against the impl
   evidence test and no product code.
 - Nothing in this file was produced against production. No Cloudflare command was executed, and no
   account id, database id, token, secret or bookmark appears here or in any RC.1 document.
+- Project-wide gate: **one** valid pass exists at the accepted revision — `qa/evidence-review.md` R9
+  (`qa/integration-gate5.log`: `Ran 333 tests` · `OK` · `=== head === fa19b598…`), with the
+  dirty-tree caveat recorded there. Nothing in this session re-ran it.
 
 ## Workstream table
 
@@ -21,10 +24,10 @@ network) — nothing is claimed about it; **DOCS DONE** = documentation only, no
 | Unit | Scope | State | Evidence file (the thing that proves it) |
 |---|---|---|---|
 | **RC.1-A** | Approval binding: email payload + publication intent | **PASS** | `ai_bridge/test_rc1_binding.py` — 59 tests, `OK` (run 2026-12-15 in this worktree: `python -m unittest ai_bridge.test_rc1_binding`, 1027 s) |
-| **RC.1-B.1** | Harness lifecycle, migration acceptance, fixture fidelity | **NOT RUN HERE** | `qa/rc1-b1-root-cause.md` (root cause of the intermittent `test_09`: a fixture write whose failure was swallowed by `sql()`); the run logs it cites (`qa/gate-final4.log`) are **not in this tree**. `ai_bridge/test_d1_migration.py` requires `owner-gateway/node_modules/.bin/wrangler`, which is absent here |
+| **RC.1-B.1** | Harness lifecycle, migration acceptance, fixture fidelity | **STALE / NOT RUN HERE** | `qa/evidence-review.md` — audit of the B.1 evidence: the 5×/reverse/stress/gateway/binding logs were produced on `1a4ef43`, **not** on the accepted `fa19b59`, so they are STALE; the only VALID pass is the project gate R9 (`qa/integration-gate5.log`: `Ran 333 tests` · `OK` · `=== head === fa19b598…`, with a dirty-tree caveat). `qa/rc1-b1-root-cause.md` explains the old `test_09` fixture defect. `ai_bridge/test_d1_migration.py` needs `owner-gateway/node_modules/.bin/wrangler`, absent here. `qa/*.log` are git-ignored and live only in the primary worktree |
 | **RC.1-B.2** | Migration compatibility + owner runbook | **DOCS DONE / TESTS NOT RUN HERE** | `docs/migration/OWNER_MIGRATION_RUNBOOK.md` (canonical, §§0–15); proof suite `ai_bridge/test_migration_compat.py` needs Wrangler + workerd |
 | **RC.1-C** | Approval binding, mock SMTP, mock connector | **PASS** | `ai_bridge/test_rc1_binding.py` (email classes `test_01…test_14`, publication classes `test_01…test_15`), `ai_bridge/mailer.py`, `ai_bridge/connectors.py::PublicationExecutor` |
-| **RC.1-D** | Authorization matrix, credential/OAuth lifecycle, runtime Worker switch | **PASS (local)** | `ai_bridge/test_authz.py` 17 tests `OK`; `ai_bridge/test_worker_enforcement.py` + `ai_bridge/test_production_safety.py` 42 tests `OK` (1 skip); `ai_bridge/test_oauth.py` 4 tests `OK`. Worker-side suites `ai_bridge/test_owner_gateway.py`, `owner-gateway/worker.runtime.test.mjs`, `owner-gateway/worker.test.mjs` are **NOT RUN HERE** (Wrangler absent) |
+| **RC.1-D** | Authorization matrix, credential/OAuth lifecycle, runtime Worker switch | **PASS (local)** | `ai_bridge/test_authz.py` 17 tests `OK`; `ai_bridge/test_worker_enforcement.py` + `ai_bridge/test_production_safety.py` 42 tests `OK` (1 skip); `ai_bridge/test_oauth.py` 4 tests `OK`. The Worker-side suites ran **once** on the accepted revision inside the valid project gate (`qa/evidence-review.md` R9: 333 tests, `test_owner_gateway` at 44 tests); they are **NOT RUN HERE** (Wrangler absent), and `owner-gateway/worker.runtime.test.mjs` / `worker.test.mjs` are unrun in this worktree |
 | **RC.1-E** | PDF isolation, Excel contract, CI gating | **NOT RUN HERE** | `ai_bridge/pdf_report.py`, `ai_bridge/spreadsheet.py`; in-tree proof lives in `ai_bridge/test_bridge.py` (`test_verification_pdf_report_is_a_real_document`, the `export_excel` cases) which was not run in this session; prior visual artifact `qa/platform-reports-pdf-visual.json` |
 | **RC.1-F** | Engineer package (build + clean-extract install proof) | **PASS** | `docs/deployment/RC1-F-EVIDENCE.md`, `docs/deployment/evidence/RC1-F-clean-extract.json` (archive `sha256 a2f13ab8…cbd6`, `source_commit fa19b598…`), `docs/deployment/evidence/RC1-F-built-assets.json`, `engineer/INSTALL.md` |
 | **RC.1-G** | Owner deployment preparation: runbook, verification matrix, engineer guide, credential handoff | **DOCS DONE** | `docs/migration/OWNER_MIGRATION_RUNBOOK.md`, `docs/rc1/PRODUCTION_VERIFICATION_MATRIX.md`, `docs/rc1/ENGINEER_INTEGRATION_GUIDE.md`, `docs/rc1/CREDENTIAL_HANDOFF.md`, `docs/rc1/OWNER_DEPLOYMENT_RUNBOOK.md` (pointer) |
@@ -114,8 +117,9 @@ Each of these was a statement in the RC.1 documents that the code at `695176f` c
    here (`ai_bridge/test_d1_migration.py`, `ai_bridge/test_migration_compat.py`,
    `ai_bridge/test_owner_gateway.py`, `owner-gateway/worker.runtime.test.mjs`). Install
    `owner-gateway` dependencies, then run `bash tools/run-acceptance.sh`.
-2. **`qa/rc1-b1-root-cause.md` cites logs that are not in the tree** (`qa/gate-final4.log`). Either
-   restore them or re-run the gate and attach the output.
+2. **`qa/*.log` are git-ignored** (`.gitignore` line 7) and live only in the primary worktree
+   `E:/dvp made in egypt/rfq-dashboard-repo/qa/`. The B.1 repeatability logs there are against
+   `1a4ef43`; see `qa/evidence-review.md` for the minimum rerun set on `fa19b59`/`695176f`.
 3. **`/v1/approvals/*` and `/v1/oauth/refresh` answer `403` for dead-credential conditions** where the
    two decision surfaces answer `401`. Recorded in the matrix as deliberate/surface-specific; if it
    is meant to be one rule, that is a code change, not a doc change.
