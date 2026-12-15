@@ -1,6 +1,6 @@
 {
   "suite": "RC.1-E single-RFQ PDF isolation",
-  "generated_at": "2026-12-14T20:43:47Z",
+  "generated_at": "2026-12-15T10:10:46Z",
   "fixtures": [
     {
       "id": "ISO-EG-1",
@@ -54,7 +54,7 @@
       "language": "en",
       "requests": 1,
       "bytes": 17411,
-      "sha256": "b7b852359fb91516da182767a64e07b798f0cf4f6c9fa5a1ae0688c3fa5af266",
+      "sha256": "864b3d6b7bfc2708727adbe01712bfe19405be3d6fca1452c456a0c3aa594fa2",
       "pages": 1,
       "present": [
         "REF-ISO-EG-1",
@@ -119,8 +119,8 @@
       "rfq_id": "ISO-EG-2",
       "language": "en",
       "requests": 1,
-      "bytes": 17397,
-      "sha256": "5a7fc9b39155bc37f447f4039c420162371abd34c907685be761a921056bf1b4",
+      "bytes": 17396,
+      "sha256": "981270f751b9844a14813f5d47faf3515a4befbaaa02c98e344113d7faa68aad",
       "pages": 1,
       "present": [
         "REF-ISO-EG-2",
@@ -185,8 +185,8 @@
       "rfq_id": "ISO-SA-3",
       "language": "en",
       "requests": 1,
-      "bytes": 17392,
-      "sha256": "d4f37d9c2e67049ca12566175f765cc94888ff484e7c428c2a56b8b69a816c48",
+      "bytes": 17391,
+      "sha256": "01329979576fd7b4c156570665741878768663745e8683da5fd9983116a63128",
       "pages": 1,
       "present": [
         "REF-ISO-SA-3",
@@ -250,7 +250,7 @@
       "language": "ar",
       "requests": 1,
       "bytes": 26120,
-      "sha256": "5f2994e4432b79a86315762dd5e66e14497d4ebc75325e44580d37671d48a994",
+      "sha256": "057b9319339537fa932af5fe311b29963328776c5cecf2b25a39b3795c24ef1a",
       "pages": 1,
       "present": [
         "REF-ISO-EG-2",
@@ -289,7 +289,7 @@
       "language": "en",
       "requests": 3,
       "bytes": 17041,
-      "sha256": "75de05f89de5ac475dfe93a36f06aa8af82233a5988328cfea38761c74dccd86",
+      "sha256": "a510ee39c988ce7da306c57fc3c39472e34f1de2d7a171709b5608c03215f7e3",
       "pages": 1,
       "present": [
         "REF-ISO-EG-1",
@@ -313,8 +313,8 @@
       "rfq_id": null,
       "language": "en",
       "requests": 2,
-      "bytes": 16934,
-      "sha256": "0a82eadf092b7b5bd3cb5c4be723fe8b394b160f179bf43ad2b77b75c87b69e2",
+      "bytes": 16932,
+      "sha256": "d735513acba2970673bee568b999a8578c01cbc99c984a22ad7cb4b35d8f7bf3",
       "pages": 1,
       "present": [
         "REF-ISO-EG-1",

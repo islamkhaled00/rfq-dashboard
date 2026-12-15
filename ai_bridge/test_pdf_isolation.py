@@ -588,6 +588,30 @@ class PDFIsolationTests(unittest.TestCase):
         self.assertEqual([cell.value for cell in sheets['ar'][1]],
                          [cell.value for cell in sheets['en'][1]],
                          'the frozen header text must not change with the language')
+
+        # The Link column's hyperlink branch is unreachable from this fixture: nothing here is
+        # published, so every exported row honestly says "Not provided". Assert that branch
+        # against the same builder the export calls, so it cannot rot unproven - and assert the
+        # inverse at the same time: "Not provided" must never become a clickable cell.
+        from ai_bridge.spreadsheet import NOT_PROVIDED, build_master_workbook
+        linked = 'https://made-in-egypt.example/rfq/REF-ISO-EG-1'
+        probe = [[item['title']['en'], NOT_PROVIDED, item['reference'], item['deadline'],
+                  item['location']['en'], item['sector']['en'], item['description']['en'],
+                  NOT_PROVIDED, 'draft', len(item['suppliers']), len(item['quotations']),
+                  ' | '.join(item['attachments']) or NOT_PROVIDED] for item in RFQS]
+        probe[0][1] = linked
+        book = load_workbook(io.BytesIO(build_master_workbook(probe, 'en')))
+        probe_sheet = book[book.sheetnames[0]]
+        self.assertEqual(probe_sheet.max_column, 12)
+        self.assertEqual(probe_sheet['B2'].value, linked)
+        self.assertEqual(probe_sheet['B2'].hyperlink.target, linked,
+                         'a published row must carry a clickable link')
+        self.assertIsNone(probe_sheet['B3'].hyperlink,
+                          '"Not provided" must never be a clickable cell')
+        self.assertEqual(probe_sheet['B3'].value, NOT_PROVIDED)
+        self.assertEqual(probe_sheet.auto_filter.ref, 'A1:L4')
+        self.assertEqual(probe_sheet.freeze_panes, 'A2')
+
         self.__class__.evidence['excel'] = {
             'columns': MASTER_COLUMNS,
             'sheet_titles': {'ar': 'تقرير الطلبات', 'en': 'RFQ master'},

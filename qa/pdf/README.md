@@ -36,6 +36,22 @@ python tools/pdf/verify_isolation.py --evidence qa/pdf/isolation-evidence.json
 python tools/pdf/verify_isolation.py --pdf qa/pdf/iso-eg-2-en.pdf --dump-text
 ```
 
+## Provenance
+
+These artifacts were regenerated from the **merged** revision `a7b6de7` (the merge of
+`rc1/session-e-pdf-ci` into the accepted `fa19b59` / `695176f`), not from the branch the
+test was written on (`7673e4c`):
+
+```bash
+RC1_PDF_EVIDENCE_DIR=qa/pdf python -m unittest ai_bridge.test_pdf_isolation -v
+```
+
+`isolation-evidence.json` records `generated_at` and the SHA-256 of every artifact above;
+`tools/pdf/verify_isolation.py --evidence qa/pdf/isolation-evidence.json` re-derives both
+and exits 0. The earlier artifacts, produced at `7673e4c`, were superseded by this run.
+Their extracted text and this run's differ only in the `Generated:` timestamp line, so the
+merged revision writes the same document content the isolation proof was written against.
+
 ## Known layout limit (reported, not hidden)
 
 The PDF renders the request table as name / reference / status / country / deadline /
