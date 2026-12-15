@@ -4,6 +4,7 @@
  * Commercial records stay on the engineer's server; this Worker stores no RFQ data.
  */
 import { consoleHtml, consoleHeaders, consentHtml } from './owner-console.js'
+import { handleConsoleModules, resolveBridgeOrigin } from './console-api.js'
 import { OPERATION_POLICY } from './operation-policy.js'
 
 const enc = new TextEncoder()
@@ -607,7 +608,7 @@ async function ownerConsent(env, request) {
     await audit(env, 'owner', 'oauth.consent', String(form.get('client_id') || ''), false, 'csrf_required')
     return json({ error: 'csrf_required' }, 403)
   }
-  const bridge = String(env.BRIDGE_ORIGIN || '').replace(/\/$/, '')
+  const bridge = await resolveBridgeOrigin(env)
   if (!bridge) return json({ error: 'bridge_not_configured' }, 503)
   const result = await consentTransaction(env, form)
   if (result.error) {
@@ -946,6 +947,14 @@ export default {
       if (path !== '/v1/recover') {
         const auth = await adminAuth(env, request)
         if (!auth.ok) return json({ error: auth.error }, auth.status)
+      }
+
+      // RC.2-D console modules (backup & recovery, server management). Every route is under
+      // /v1/owner/, so it has already passed adminAuth above; the dispatcher answers null for
+      // anything it does not own and the existing route table stays authoritative.
+      if (path.startsWith('/v1/owner/')) {
+        const handled = await handleConsoleModules(env, request, url)
+        if (handled) return handled
       }
 
       if (path === '/v1/controls' && method === 'GET') return json({ controls: await controlRow(env) })

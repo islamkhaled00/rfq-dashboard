@@ -32,10 +32,22 @@ button.ghost{background:transparent}button:disabled{opacity:.5;cursor:not-allowe
 .muted{color:var(--muted)}.bad{color:var(--bad)}.ok{color:var(--ok)}
 .secret{margin-top:10px;padding:10px;border:1px dashed var(--accent);border-radius:8px}
 .hidden{display:none!important}
+/* RC.2-D console modules */
+section.subpanel{border-style:dashed;margin-top:12px}
+.progress{height:8px;background:#0d1015;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:8px 0}
+.progress > span{display:block;height:100%;background:var(--accent);width:0}
+.actions{display:flex;flex-wrap:wrap;gap:6px}
+.actions button{font-size:12px;padding:3px 7px}
+input[type=date]{color-scheme:dark}
+select[multiple]{min-width:260px;min-height:120px}
+.badge{display:inline-block;padding:1px 6px;border:1px solid var(--line);border-radius:999px;font-size:11px}
+.badge.revoked{color:var(--bad);border-color:var(--bad)}
+.phrase{font-family:ui-monospace,monospace;background:#0d1015;border:1px dashed var(--line);padding:2px 6px;border-radius:4px}
+table.tight td,table.tight th{padding:4px 6px}
 `;
 
 const SCRIPT = `
-const state = { csrf: '', clients: [], controls: {}, targets: [] };
+const state = { csrf: '', clients: [], controls: {}, targets: [], platforms: [], backups: [], servers: null, backupPoll: null };
 // The list API always returns arrays, but a stale page or an intermediary might not: treat any
 // other shape as an empty list so rendering can never throw.
 function list(value) {
@@ -103,6 +115,7 @@ async function refresh() {
   renderClients();
   renderControls();
   renderAudit(audit.items || []);
+  await loadModules();
 }
 function renderClients() {
   const body = $('clients');
@@ -177,6 +190,459 @@ function revealSecret(id, token) {
   box.append(el('div', { text: 'New secret for ' + id + ' — shown once, copy it now.' }),
     el('code', { text: token }), el('div', { class: 'muted', text: 'It cannot be retrieved again.' }));
 }
+/* =====================================================================================
+   RC.2-D module 1 — Backup & recovery center
+   Every list, job, download and restore call goes to the Worker, which proxies the
+   engineer bridge. Nothing about an RFQ is read or stored by this page.
+   ===================================================================================== */
+const RANGE_LABELS = [['today', 'today'], ['7d', 'last 7 days'], ['30d', 'last 30 days'],
+  ['current_month', 'current month'], ['previous_month', 'previous month'],
+  ['current_year', 'current year'], ['custom', 'custom range']];
+const pad2 = (value) => String(value).padStart(2, '0');
+function bytes(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = n; let i = 0;
+  while (v >= 1024 && i < units.length - 1) { v = v / 1024; i += 1; }
+  return (i ? v.toFixed(1) : String(v)) + ' ' + units[i];
+}
+function cairoToday(date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric',
+    month: '2-digit', day: '2-digit' }).format(date || new Date());
+}
+function shiftDate(text, days) {
+  const p = text.split('-').map(Number);
+  const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + days));
+  return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+}
+function cairoOffset(date) {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    second: '2-digit' }).formatToParts(date).reduce((acc, part) => { acc[part.type] = part.value; return acc; }, {});
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24,
+    Number(p.minute), Number(p.second)) - date.getTime();
+}
+function cairoMidnightUtc(text) {
+  const p = text.split('-').map(Number);
+  const guess = Date.UTC(p[0], p[1] - 1, p[2]);
+  const first = guess - cairoOffset(new Date(guess));
+  return guess - cairoOffset(new Date(first));
+}
+/** Same rule as the Worker: presets resolve in Africa/Cairo, transport is explicit UTC. */
+function rangeFor(preset, from, to) {
+  const today = cairoToday();
+  let start = today; let end = today;
+  if (preset === '7d') start = shiftDate(today, -6);
+  else if (preset === '30d') start = shiftDate(today, -29);
+  else if (preset === 'current_month') {
+    const p = today.split('-').map(Number);
+    start = p[0] + '-' + pad2(p[1]) + '-01';
+    const nextFirst = p[1] === 12 ? (p[0] + 1) + '-01-01' : p[0] + '-' + pad2(p[1] + 1) + '-01';
+    end = shiftDate(nextFirst, -1);
+  } else if (preset === 'previous_month') {
+    const p = today.split('-').map(Number);
+    const firstThis = p[0] + '-' + pad2(p[1]) + '-01';
+    end = shiftDate(firstThis, -1);
+    start = end.slice(0, 8) + '01';
+  } else if (preset === 'current_year') {
+    start = today.slice(0, 4) + '-01-01';
+    end = today.slice(0, 4) + '-12-31';
+  } else if (preset === 'custom') {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from || '') || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to || '')) return null;
+    if (from > to) return null;
+    start = from; end = to;
+  }
+  return { start, end, utcFrom: new Date(cairoMidnightUtc(start)).toISOString(),
+    utcTo: new Date(cairoMidnightUtc(shiftDate(end, 1))).toISOString() };
+}
+function renderRangeNote() {
+  const preset = $('backup-preset').value;
+  const custom = preset === 'custom';
+  $('backup-from').classList.toggle('hidden', !custom);
+  $('backup-to').classList.toggle('hidden', !custom);
+  const range = rangeFor(preset, $('backup-from').value, $('backup-to').value);
+  const box = $('backup-range');
+  if (!range) {
+    box.className = 'bad';
+    box.textContent = 'Choose a start and end date in Africa/Cairo (start on or before end).';
+    return;
+  }
+  box.className = 'muted';
+  box.textContent = 'Display: ' + range.start + ' → ' + range.end + ' (Africa/Cairo, inclusive). ' +
+    'UTC note: this is sent as ' + range.utcFrom + ' → ' + range.utcTo + ' (end exclusive).';
+}
+async function loadPlatforms() {
+  const note = $('backup-note');
+  try {
+    const data = await api('/v1/owner/platforms');
+    state.platforms = Array.isArray(data.items) ? data.items : [];
+    renderPlatformPicker();
+    note.className = 'muted';
+    note.textContent = state.platforms.length + ' platforms loaded from the bridge registry.';
+  } catch (error) {
+    state.platforms = [];
+    renderPlatformPicker();
+    note.className = 'bad';
+    note.textContent = 'platform registry unavailable: ' + String(error.message || error);
+  }
+}
+function renderPlatformPicker() {
+  const select = $('backup-platforms');
+  select.textContent = '';
+  for (const platform of state.platforms) {
+    select.append(el('option', { value: platform.id,
+      text: platform.name + ' (' + platform.id + ')' + (platform.enabled === false ? ' — disabled' : '') }));
+  }
+  if (!state.platforms.length) {
+    select.append(el('option', { value: '', text: 'no platforms reported', disabled: '' }));
+  }
+  select.disabled = !state.platforms.length;
+}
+async function loadBackups() {
+  const note = $('backup-note');
+  try {
+    const data = await api('/v1/owner/backups');
+    state.backups = Array.isArray(data.items) ? data.items : [];
+    renderBackups();
+  } catch (error) {
+    state.backups = [];
+    renderBackups();
+    note.className = 'bad';
+    note.textContent = 'backups unavailable: ' + String(error.message || error);
+  }
+}
+function renderProgress(backup) {
+  const box = $('backup-job');
+  box.textContent = '';
+  const percent = backup && backup.progress ? Number(backup.progress.percent) || 0 : 0;
+  const bar = el('div', { class: 'progress' }, el('span'));
+  bar.firstChild.style.width = Math.max(0, Math.min(100, percent)) + '%';
+  box.append(el('div', { class: 'muted', text: (backup.id || '') + ' · ' + (backup.state || '') +
+    ' · ' + percent + '% ' + ((backup.progress && backup.progress.phase) || '') }),
+    bar, el('div', { class: 'muted', text: (backup.progress && backup.progress.message) || '' }));
+}
+function watchBackup(id) {
+  if (state.backupPoll) clearInterval(state.backupPoll);
+  const started = Date.now();
+  state.backupPoll = setInterval(async () => {
+    try {
+      const backup = await api('/v1/owner/backups/' + encodeURIComponent(id));
+      renderProgress(backup);
+      if (['completed', 'failed', 'cancelled', 'verified'].includes(backup.state) || Date.now() - started > 900000) {
+        clearInterval(state.backupPoll);
+        state.backupPoll = null;
+        await loadBackups();
+      }
+    } catch (error) {
+      clearInterval(state.backupPoll);
+      state.backupPoll = null;
+      notice('backup status unavailable: ' + String(error.message || error), true);
+    }
+  }, 2000);
+}
+function renderBackups() {
+  const body = $('backups');
+  body.textContent = '';
+  for (const backup of state.backups) {
+    const actions = el('div', { class: 'actions' });
+    const cancel = el('button', { class: 'ghost', text: 'cancel' });
+    arm(cancel, 'confirm cancel', () => act(async () => {
+      await api('/v1/owner/backups/' + backup.id + '/cancel', { method: 'POST', body: { confirm: 'CANCEL ' + backup.id } });
+      await loadBackups();
+    }, 'backup cancelled'));
+    const verify = el('button', { class: 'ghost', text: 'verify' });
+    verify.addEventListener('click', () => act(async () => {
+      const result = await api('/v1/owner/backups/' + backup.id + '/verify', { method: 'POST', body: {} });
+      notice('verify: ' + (result.verified ? 'sha256 matches' : 'mismatch or pending') +
+        (result.sha256 ? ' (' + String(result.sha256).slice(0, 16) + '…)' : ''));
+      await loadBackups();
+    }, 'verification finished'));
+    const download = el('button', { class: 'ghost', text: 'download link' });
+    download.addEventListener('click', () => act(async () => {
+      const link = await api('/v1/owner/backups/' + backup.id + '/download', { method: 'POST', body: {} });
+      showDownload(backup.id, link);
+    }, 'short-lived download link issued'));
+    const restore = el('button', { class: 'bad', text: 'restore…' });
+    restore.addEventListener('click', () => previewRestore(backup.id));
+    actions.append(cancel, verify, download, restore);
+    body.append(el('tr', {},
+      el('td', {}, el('code', { text: backup.id || '—' }),
+        el('div', { class: 'muted', text: backup.kind + ' · ' + (backup.created_at || '') })),
+      el('td', { text: backup.state }),
+      el('td', { class: 'muted', text: (backup.platforms || []).join(', ') || (backup.kind === 'full' ? 'all' : '—') }),
+      el('td', { class: 'muted', text: backup.range && backup.range.start_date
+        ? backup.range.start_date + ' → ' + backup.range.end_date + ' · ' + backup.range.timezone : '—' }),
+      el('td', { class: 'muted', text: bytes(backup.size_bytes) }),
+      el('td', {}, el('code', { text: (backup.sha256 || '—').slice(0, 16) })),
+      el('td', { class: 'muted', text: backup.expires_at
+        ? new Date(backup.expires_at).toLocaleString() : '—' }),
+      el('td', {}, actions)));
+  }
+  if (!state.backups.length) body.append(el('tr', {}, el('td', { class: 'muted', colspan: '8', text: 'No backups reported by the bridge.' })));
+}
+function showDownload(id, link) {
+  const box = $('download-box');
+  box.classList.remove('hidden');
+  box.textContent = '';
+  const remaining = el('span', { class: 'muted' });
+  const anchor = el('a', { href: link.url, target: '_blank', rel: 'noopener noreferrer',
+    text: 'download ' + id });
+  const expires = Number(link.expires_at);
+  const tick = () => {
+    const seconds = Math.max(0, Math.round((expires - Date.now()) / 1000));
+    remaining.textContent = seconds > 0
+      ? ' · valid for ' + Math.floor(seconds / 60) + 'm ' + pad2(seconds % 60) + 's'
+      : ' · expired — request a new link';
+    if (seconds <= 0) { anchor.removeAttribute('href'); anchor.className = 'bad'; }
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  box.append(el('div', { text: 'Short-lived download link for ' + id + ' (issued by the bridge, single origin).' }),
+    el('div', { class: 'row' }, anchor, remaining));
+  setTimeout(() => clearInterval(timer), Math.max(1000, expires - Date.now() + 1000));
+}
+async function previewRestore(id) {
+  const box = $('restore-preview');
+  box.classList.remove('hidden');
+  box.textContent = '';
+  box.append(el('div', { text: 'Restore preview for ' + id + ' …' }));
+  let plan = null;
+  try {
+    plan = await api('/v1/owner/backups/' + id + '/restore-preview', { method: 'POST', body: {} });
+  } catch (error) {
+    box.textContent = '';
+    box.append(el('div', { class: 'bad', text: 'preview refused: ' + String(error.message || error) }));
+    return;
+  }
+  const phrase = 'RESTORE ' + id;
+  box.textContent = '';
+  box.append(el('div', { text: 'Restore preview for ' + id }),
+    el('div', { class: 'muted', text: (plan.plan && (plan.plan.summary || plan.plan.description)) ||
+      'No summary returned; the bridge will restore the selected scope.' }));
+  if (Array.isArray(plan.conflicts) && plan.conflicts.length) {
+    box.append(el('div', { class: 'bad', text: 'Conflicts: ' + plan.conflicts.join(', ') }));
+  }
+  if (Array.isArray(plan.plan && plan.plan.platforms) && plan.plan.platforms.length) {
+    box.append(el('div', { class: 'muted', text: 'Platforms in plan: ' + plan.plan.platforms.join(', ') }));
+  }
+  const input = el('input', { placeholder: 'type ' + phrase, size: '34', autocomplete: 'off' });
+  const go = el('button', { class: 'bad', text: 'restore now' });
+  go.addEventListener('click', async () => {
+    if (input.value !== phrase) { notice('Type "' + phrase + '" exactly to confirm the restore.', true); return; }
+    await act(async () => {
+      await api('/v1/owner/backups/' + id + '/restore', { method: 'POST', body: { confirm: input.value } });
+      box.classList.add('hidden');
+    }, 'restore queued');
+  });
+  box.append(el('p', { class: 'muted', text: 'This replaces live data. A second, explicit confirmation is required.' }),
+    el('div', { class: 'row' }, el('span', { class: 'muted', text: 'Type ' }),
+      el('code', { class: 'phrase', text: phrase }), input, go));
+}
+function arm(button, label, run) {
+  const original = button.textContent;
+  let armed = false;
+  let timer = null;
+  button.addEventListener('click', () => {
+    if (armed) {
+      clearTimeout(timer);
+      armed = false;
+      button.textContent = original;
+      button.classList.remove('bad');
+      run();
+      return;
+    }
+    armed = true;
+    button.textContent = label;
+    button.classList.add('bad');
+    timer = setTimeout(() => {
+      armed = false;
+      button.textContent = original;
+      button.classList.remove('bad');
+    }, 8000);
+  });
+}
+
+/* =====================================================================================
+   RC.2-D module 2 — Server management center
+   ===================================================================================== */
+async function loadServers() {
+  const note = $('server-note');
+  try {
+    const data = await api('/v1/owner/servers');
+    state.servers = data;
+    $('server-current').textContent = data.active_origin || 'not configured';
+    $('server-source').textContent = data.active_origin ? '(' + (data.source || 'environment') + ')' : '';
+    renderServers(data.servers || []);
+    renderCredentials(data.credentials || [], data.servers || []);
+    renderHistory(data.history || []);
+    note.textContent = '';
+  } catch (error) {
+    note.className = 'bad';
+    note.textContent = 'server registry unavailable: ' + String(error.message || error);
+  }
+}
+function renderServers(rows) {
+  const body = $('servers');
+  body.textContent = '';
+  for (const row of rows) {
+    const actions = el('div', { class: 'actions' });
+    const test = el('button', { class: 'ghost', text: 'probe' });
+    test.addEventListener('click', () => act(async () => {
+      const result = await api('/v1/owner/servers/' + row.id + '/probe', { method: 'POST', body: {} });
+      notice(row.origin + ': ' + (result.reachable ? 'reachable' : 'unreachable') +
+        ' · version ' + (result.version === null ? 'unreported' : result.version) +
+        ' · ' + result.compatibility);
+      await loadServers();
+    }, 'candidate probed'));
+    actions.append(test);
+    if (row.state !== 'active') {
+      const preview = el('button', { class: 'ghost', text: 'switch…' });
+      preview.addEventListener('click', () => switchPreview(row.id));
+      const revoke = el('button', { class: 'bad', text: 'revoke credential' });
+      arm(revoke, 'confirm revoke', () => act(async () => {
+        const host = row.origin.replace(/^https?:\\/\\//, '');
+        await api('/v1/owner/servers/' + row.id + '/revoke-credential',
+          { method: 'POST', body: { confirm: 'REVOKE ' + host, reason: 'revoked from the console' } });
+        await loadServers();
+      }, 'credential revoked for ' + row.origin));
+      actions.append(preview, revoke);
+    }
+    body.append(el('tr', {},
+      el('td', {}, el('code', { text: row.origin }), el('div', { class: 'muted', text: row.label || '' })),
+      el('td', { text: row.state }),
+      el('td', { class: 'muted', text: row.version === null ? '—' : 'v' + row.version }),
+      el('td', { class: 'muted', text: row.last_probe_at ? (row.last_probe_ok ? 'ok' : 'failed') : 'never' }),
+      el('td', { class: 'muted', text: row.dns }),
+      el('td', {}, actions)));
+  }
+  if (!rows.length) body.append(el('tr', {}, el('td', { class: 'muted', colspan: '6',
+    text: 'No replacement origin registered. The current origin comes from the Worker variable.' })));
+}
+function renderCredentials(rows, servers) {
+  const body = $('credentials');
+  body.textContent = '';
+  for (const row of rows) {
+    const server = servers.find((entry) => entry.origin === row.origin);
+    const actions = el('div', { class: 'actions' });
+    if (row.state === 'active' && server && server.state !== 'active') {
+      const revoke = el('button', { class: 'bad', text: 'revoke' });
+      arm(revoke, 'confirm revoke', () => act(async () => {
+        const host = row.origin.replace(/^https?:\\/\\//, '');
+        await api('/v1/owner/servers/' + server.id + '/revoke-credential',
+          { method: 'POST', body: { confirm: 'REVOKE ' + host, reason: 'revoked from the credential list' } });
+        await loadServers();
+      }, 'credential revoked'));
+      actions.append(revoke);
+    }
+    body.append(el('tr', {},
+      el('td', {}, el('code', { text: row.origin })),
+      el('td', {}, el('code', { text: row.fingerprint.slice(0, 24) + '…' })),
+      el('td', {}, el('span', { class: 'badge' + (row.state === 'revoked' ? ' revoked' : ''),
+        text: row.state })),
+      el('td', { class: 'muted', text: row.revoked_at ? new Date(row.revoked_at).toLocaleString() : '—' }),
+      el('td', { class: 'muted', text: row.reason || '' }),
+      el('td', {}, actions)));
+  }
+  if (!rows.length) body.append(el('tr', {}, el('td', { class: 'muted', colspan: '6',
+    text: 'No credential has been bound to a replacement origin yet.' })));
+}
+function renderHistory(rows) {
+  const body = $('config-history');
+  body.textContent = '';
+  for (const row of rows) {
+    body.append(el('tr', {},
+      el('td', { class: 'muted', text: row.at }),
+      el('td', { text: row.action }),
+      el('td', {}, el('code', { class: 'muted', text: (row.from_origin || '—') + ' → ' + (row.to_origin || '—') })),
+      el('td', { class: row.ok ? 'ok' : 'bad', text: row.ok ? 'ok' : 'refused' }),
+      el('td', { class: 'muted', text: row.detail || '' })));
+  }
+  if (!rows.length) body.append(el('tr', {}, el('td', { class: 'muted', colspan: '5',
+    text: 'No configuration change recorded yet.' })));
+}
+async function testConnectivity() {
+  const box = $('server-test-result');
+  box.className = 'muted';
+  box.textContent = 'Testing TLS and /api/ai/status…';
+  const result = await api('/v1/owner/servers/current/probe', { method: 'POST', body: {} });
+  box.textContent = '';
+  box.append(
+    el('div', { text: 'origin ' + result.origin }),
+    el('div', { class: result.tls ? 'ok' : 'bad', text: 'TLS: ' + (result.tls ? 'verified by the Worker fetch' : 'not https') }),
+    el('div', { class: result.reachable ? 'ok' : 'bad', text: '/api/ai/status: ' +
+      (result.reachable ? 'HTTP ' + result.status : 'unreachable' + (result.error ? ' (' + result.error + ')' : '')) }),
+    el('div', { class: 'muted', text: 'service: ' + (result.service || 'unknown') +
+      ' · version ' + (result.version === null ? 'unreported' : result.version) +
+      ' · ' + result.latency_ms + ' ms' }));
+}
+async function readiness() {
+  const table = $('server-readiness-table');
+  const data = await api('/v1/owner/servers/readiness');
+  table.classList.remove('hidden');
+  const body = $('server-readiness');
+  body.textContent = '';
+  const rows = [{ ...data.active, state: 'active', compatibility: 'current' }].concat(data.candidates || []);
+  for (const row of rows) {
+    body.append(el('tr', {},
+      el('td', {}, el('code', { text: row.origin })),
+      el('td', { text: row.state }),
+      el('td', { class: row.tls ? 'ok' : 'bad', text: row.tls ? 'yes' : 'no' }),
+      el('td', { class: row.reachable ? 'ok' : 'bad', text: row.reachable ? 'yes' : 'no' }),
+      el('td', { class: 'muted', text: row.version === null || row.version === undefined ? '—' : row.version }),
+      el('td', { text: row.compatibility || 'unknown' }),
+      el('td', { class: 'muted', text: row.latency_ms === undefined ? '—' : row.latency_ms + ' ms' }),
+      el('td', { class: 'muted', text: row.platform_count === null || row.platform_count === undefined ? '—' : row.platform_count })));
+  }
+}
+async function switchPreview(id) {
+  const box = $('switch-preview');
+  box.classList.remove('hidden');
+  box.textContent = '';
+  box.append(el('div', { text: 'Building switch preview…' }));
+  let preview = null;
+  try {
+    preview = await api('/v1/owner/servers/' + id + '/switch-preview', { method: 'POST', body: {} });
+  } catch (error) {
+    box.textContent = '';
+    box.append(el('div', { class: 'bad', text: 'preview refused: ' + String(error.message || error) }));
+    return;
+  }
+  box.textContent = '';
+  box.append(el('div', { text: 'Switch preview: ' + preview.from_origin + ' → ' + preview.to_origin }),
+    el('div', { class: 'muted', text: 'TLS ' + (preview.checks.tls ? 'ok' : 'missing') +
+      ' · status ' + preview.checks.status +
+      ' · service ' + (preview.checks.service || 'unknown') +
+      ' · version ' + (preview.checks.version === null ? 'unreported' : preview.checks.version) +
+      ' (' + preview.checks.compatibility + ' vs active ' + (preview.checks.active_version === null ? 'unreported' : preview.checks.active_version) + ')' }),
+    el('div', { class: 'muted', text: preview.note }));
+  if (!preview.ready) {
+    box.append(el('div', { class: 'bad', text: 'Blocked: ' + (preview.blockers || []).join(', ') }));
+  }
+  const phrase = preview.confirmation_phrase;
+  const input = el('input', { placeholder: 'type ' + phrase, size: '40', autocomplete: 'off' });
+  const go = el('button', { class: 'bad', text: 'activate' });
+  go.disabled = !preview.ready;
+  go.addEventListener('click', async () => {
+    if (input.value !== phrase) { notice('Type "' + phrase + '" exactly to activate.', true); return; }
+    await act(async () => {
+      const done = await api('/v1/owner/servers/' + id + '/switch',
+        { method: 'POST', body: { confirm: input.value } });
+      box.classList.add('hidden');
+      notice('active backend origin is now ' + done.active_origin +
+        ' (was ' + done.previous_origin + ')');
+      await loadServers();
+    }, 'server switched');
+  });
+  box.append(el('p', { class: 'muted', text: 'No credential is sent to the new origin before this confirmation.' }),
+    el('div', { class: 'row' }, el('span', { class: 'muted', text: 'Type ' }),
+      el('code', { class: 'phrase', text: phrase }), input, go));
+}
+async function loadModules() {
+  await Promise.allSettled([loadPlatforms(), loadBackups(), loadServers()]);
+}
+
 $('login-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('login-error').textContent = '';
@@ -227,6 +693,48 @@ $('recover-form').addEventListener('submit', async (event) => {
   try { await api('/v1/recover', { method: 'POST', body: { code } }); notice('recovered'); await refresh(); }
   catch (error) { notice(String(error.message || error), true); }
 });
+$('backup-refresh').addEventListener('click', () => act(loadBackups, 'backups reloaded'));
+$('backup-preset').addEventListener('change', renderRangeNote);
+$('backup-from').addEventListener('change', renderRangeNote);
+$('backup-to').addEventListener('change', renderRangeNote);
+$('backup-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.target);
+  const preset = String(form.get('preset') || 'today');
+  const body = { kind: String(form.get('kind') || 'full'), range: { preset } };
+  if (preset === 'custom') {
+    body.range.from = String(form.get('from') || '');
+    body.range.to = String(form.get('to') || '');
+  }
+  if (body.kind === 'selective') {
+    body.platforms = Array.from($('backup-platforms').selectedOptions)
+      .map((option) => option.value).filter(Boolean);
+  }
+  try {
+    const created = await api('/v1/owner/backups', { method: 'POST', body });
+    notice('backup queued: ' + created.id + ' · ' + created.range.start_date + ' → ' +
+      created.range.end_date + ' (Africa/Cairo)');
+    renderProgress(created);
+    watchBackup(created.id);
+    await loadBackups();
+  } catch (error) { notice(String(error.message || error), true); }
+});
+$('server-test').addEventListener('click', () => act(testConnectivity, 'connectivity checked'));
+$('server-readiness').addEventListener('click', () => act(readiness, 'readiness compared'));
+$('server-register').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.target);
+  try {
+    const created = await api('/v1/owner/servers', {
+      method: 'POST',
+      body: { origin: String(form.get('origin') || '').trim(), label: String(form.get('label') || '').trim() },
+    });
+    event.target.reset();
+    notice('candidate registered: ' + created.origin + ' · dns ' + created.dns + ' · no credential sent');
+    await loadServers();
+  } catch (error) { notice(String(error.message || error), true); }
+});
+renderRangeNote();
 boot();
 setInterval(() => { if (!$('app').classList.contains('hidden')) boot(); }, 60000);
 `;
@@ -300,6 +808,62 @@ export function consoleHtml(nonce) {
     '<button id="recovery-create" class="ghost">issue recovery code</button>',
     '<form id="recover-form" class="row"><input name="code" placeholder="recovery code" size="34">' +
       '<button class="ghost" type="submit">redeem</button></form></div></section>',
+    '<section id="backup-panel"><h2>Backup &amp; recovery center</h2>',
+    '<p id="backup-note" class="muted">loading the platform registry…</p>',
+    '<div class="row"><button id="backup-refresh" class="ghost">reload backups</button></div>',
+    '<table><thead><tr><th>Backup</th><th>State</th><th>Platforms</th><th>Range</th>' +
+      '<th>Size</th><th>SHA-256</th><th>Expires</th><th>Actions</th></tr></thead>' +
+      '<tbody id="backups"></tbody></table>',
+    '<div id="backup-job"></div>',
+    '<div id="download-box" class="secret hidden" role="status"></div>',
+    '<form id="backup-form" class="stack spaced">',
+    '<div class="row"><select id="backup-kind" name="kind"><option value="full">full</option>' +
+      '<option value="selective">selective</option></select>',
+    '<select id="backup-preset" name="preset"><option value="today">today</option>' +
+      '<option value="7d">last 7 days</option><option value="30d">last 30 days</option>' +
+      '<option value="current_month">current month</option>' +
+      '<option value="previous_month">previous month</option>' +
+      '<option value="current_year">current year</option>' +
+      '<option value="custom">custom range</option></select>',
+    '<input type="date" id="backup-from" name="from" class="hidden" aria-label="from date">',
+    '<input type="date" id="backup-to" name="to" class="hidden" aria-label="to date">',
+    '<button class="primary" type="submit">create backup</button></div>',
+    '<label class="muted" for="backup-platforms">platforms for a selective backup</label>',
+    '<select id="backup-platforms" name="platforms" multiple size="8" aria-label="Platforms"></select>',
+    '<p id="backup-range" class="muted"></p>',
+    '<p class="muted">The picker is filled from the bridge platform registry, never from a list ' +
+      'in this page. Dates are shown in Africa/Cairo; the request carries explicit UTC instants. ' +
+      'Cancel and restore each require a second, explicit confirmation.</p></form>',
+    '<div id="restore-preview" class="secret hidden" role="region" aria-live="polite"></div>',
+    '</section>',
+    '<section id="server-panel"><h2>Server management center</h2>',
+    '<p class="muted">Current backend origin: <code id="server-current">…</code> ' +
+      '<span id="server-source" class="muted"></span></p>',
+    '<p id="server-note" class="muted"></p>',
+    '<div class="row"><button id="server-test" class="ghost">test connectivity</button>' +
+      '<button id="server-readiness" class="ghost">readiness comparison</button></div>',
+    '<div id="server-test-result" class="muted"></div>',
+    '<table id="server-readiness-table" class="tight hidden"><thead><tr><th>origin</th>' +
+      '<th>state</th><th>TLS</th><th>reachable</th><th>version</th><th>compatibility</th>' +
+      '<th>latency</th><th>platforms</th></tr></thead><tbody id="server-readiness"></tbody></table>',
+    '<form id="server-register" class="row spaced">' +
+      '<input name="origin" placeholder="https://new-origin.example" size="42" required ' +
+      'autocomplete="off"><input name="label" placeholder="label" size="18" autocomplete="off">' +
+      '<button class="ghost" type="submit">register origin</button></form>',
+    '<p class="muted">Only an https origin without embedded credentials is accepted. Loopback, ' +
+      'private ranges and reserved names are refused by the Worker, not by this page. The current ' +
+      'service credential is never sent to a new origin before activation is confirmed.</p>',
+    '<table><thead><tr><th>Origin</th><th>State</th><th>Version</th><th>Last probe</th>' +
+      '<th>DNS</th><th>Actions</th></tr></thead><tbody id="servers"></tbody></table>',
+    '<div id="switch-preview" class="secret hidden" role="region" aria-live="polite"></div>',
+    '<h2 class="spaced">Credential revocations</h2>',
+    '<table class="tight"><thead><tr><th>Origin</th><th>Fingerprint</th><th>State</th>' +
+      '<th>Revoked</th><th>Reason</th><th></th></tr></thead>' +
+      '<tbody id="credentials"></tbody></table>',
+    '<h2 class="spaced">Configuration change history</h2>',
+    '<table class="tight"><thead><tr><th>at</th><th>action</th><th>from → to</th>' +
+      '<th>result</th><th>detail</th></tr></thead><tbody id="config-history"></tbody></table>',
+    '</section>',
     '<section><h2>Recent audit</h2><table><thead><tr><th>at</th><th>client</th><th>action</th>' +
       '<th>result</th><th>detail</th></tr></thead><tbody id="audit"></tbody></table></section>',
     '</section></main>',
