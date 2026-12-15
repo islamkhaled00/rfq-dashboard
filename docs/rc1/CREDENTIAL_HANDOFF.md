@@ -113,8 +113,8 @@ document, screenshot, screen recording, voice note, or a "temporary" plaintext f
 drive.
 
 If the only available channel is one of the forbidden ones, **do not hand over the secret**. Instead
-have the owner run the deployment steps that need it (`OWNER_DEPLOYMENT_RUNBOOK.md` §6.4 is the only
-place it is needed) and accept that the owner, not the engineer, edits the environment.
+have the owner run the deployment steps that need it (`docs/migration/OWNER_MIGRATION_RUNBOOK.md` §9
+is the only place it is needed) and accept that the owner, not the engineer, edits the environment.
 
 ---
 
@@ -129,6 +129,7 @@ sudoedit /etc/rfq/bridge.env
 ```
 # /etc/rfq/bridge.env — never committed, never copied into the repo
 APP_ENV=production
+RFQ_PUBLIC_ORIGIN=https://<DESK_ORIGIN>
 OWNER_GATEWAY_URL=https://<WORKER_HOST>
 OWNER_GATEWAY_VERIFY_SECRET=<service secret>
 OWNER_GATEWAY_REQUIRED=1
@@ -136,6 +137,12 @@ RATE_LIMIT_BACKEND=worker
 RFQ_COOKIE_SECURE=1
 RFQ_ALLOW_HTTPS_ORIGIN=1
 ```
+
+Every variable here is real and read from the process environment (`ai_bridge/oauth.py`,
+`ai_bridge/owngateway.py`, `ai_bridge/authz.py`, `ai_bridge/server.py`, `ai_bridge/authn.py`). The
+public origin is **configuration, not a header**: without `RFQ_PUBLIC_ORIGIN` a production process
+refuses to start, and with it the issuer, both `/.well-known` documents, the advertised endpoints and
+the token audience all match `<DESK_ORIGIN>` (runbook §9.1).
 
 systemd reference:
 
@@ -192,7 +199,7 @@ Destroyed intermediate copies: yes/no (<what>)
 
 Triggers: scheduled (recommend every 90 days), engineer departure, suspected exposure, any restore of
 an older D1 snapshot that may have reverted the secret's audit trail, or a Worker redeploy under a
-different name (which loses all secrets — see the runbook §7).
+different name (which loses all secrets — see the runbook §14).
 
 Procedure, in order:
 
@@ -221,8 +228,8 @@ wrong person):
 4. Check whether the leak also included anything from §2.2. If `SIGNING_KEY` or `OWNER_TOKEN` was in
    the same place, treat it as a full compromise: rotate `SIGNING_KEY` (invalidates all client and
    OAuth tokens; admin session cookies survive, so clear `admin_sessions` explicitly), then
-   `OWNER_TOKEN`, then reissue clients per the runbook §12.
-5. If a D1 restore is involved, follow the reconciliation in the runbook §11 — a restore can bring
+   `OWNER_TOKEN`, then reissue clients per the runbook §11.
+5. If a D1 restore is involved, follow the reconciliation in the runbook §8d — a restore can bring
    back a credential generation that the rotation was meant to kill.
 
 What the service credential cannot do, and therefore what you do **not** need to assume: it cannot

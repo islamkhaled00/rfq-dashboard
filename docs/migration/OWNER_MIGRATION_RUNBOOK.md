@@ -1,8 +1,15 @@
-# Owner migration and rollback runbook — RC.1 (D1 + owner gateway Worker)
+# Owner deployment, migration and rollback runbook — RC.1 (D1 + owner gateway Worker + bridge)
 
-This runbook is the operator procedure for moving an owner deployment from the pre-RC.1
-credential model to the RC.1 model (a stored credential generation per client, `clients.token_jti`)
-and for getting back out of it safely.
+**This is the one runbook.** `docs/rc1/OWNER_DEPLOYMENT_RUNBOOK.md` was a parallel draft of the
+same procedure written against an earlier plan; it now only points here. Rationale: the migration
+file is the deeper procedure (schema/bookkeeping repair, restore-revival analysis, reconciliation),
+the test suites already cite it by section, and keeping two copies is what let the draft drift —
+it still described a hardcoded loopback OAuth issuer that the code no longer has.
+
+Scope: moving an owner deployment from the pre-RC.1 credential model to the RC.1 model (a stored
+credential generation per client, `clients.token_jti`, plus Owner-Gateway enforcement in the bridge)
+and getting back out of it safely. Bridge environment, OAuth checks, credential reissuance and the
+sign-off record are sections 9–13.
 
 Everything below is written with placeholders. No command in this document was executed while
 writing it, and no real account, database, worker or secret identifier appears here. Replace every
@@ -25,14 +32,43 @@ Placeholders used:
 | `<TIMESTAMP_UTC>` | an ISO-8601 UTC instant, e.g. `2026-01-01T00:00:00Z` |
 | `<TICKET_ID>` | the change record for this work |
 | `<OPERATOR>` | the person performing the step |
+| `<DESK_ORIGIN>` | public HTTPS origin of the engineer-hosted app (the bridge's `RFQ_PUBLIC_ORIGIN`, no trailing slash, no path) |
+| `<DATA_DIR>` | bridge data directory outside the application tree |
+| `<SERVICE_SECRET>` | the Worker secret `VERIFY_SECRET` as it is set in the bridge environment (never written here) |
+| `<BRIDGE_ENV_FILE>` | the service EnvironmentFile that holds the bridge's production variables |
 
-The executable proof for the claims in section 9 lives in `ai_bridge/test_migration_compat.py`
-(and, for the in-place upgrade itself, `ai_bridge/test_d1_migration.py`). Read section 9 before
+## 0. Scope, inputs and ground rules
+
+### 0.1 REQUIRED INPUT — the owner supplies these, nothing here invents them
+
+Every value below is unknown to this repository and is a **stop condition** until supplied:
+
+1. `<WORKER_URL>` — the deployed Worker origin (`workers.dev`, or the owner's custom host), and which
+   of the two it is.
+2. `<DATABASE_ID>` — the real D1 database id. `owner-gateway/wrangler.toml` still ships
+   `REPLACE_WITH_D1_ID`; confirm the value before any `--remote` command so a deploy cannot create a
+   second database.
+3. `<ACCOUNT_ID>` and the Cloudflare access path: which human, which machine, which account, which
+   MFA method. The owner's access, never the engineer's.
+4. `<DESK_ORIGIN>` — the real public HTTPS origin of the app, and the exact `BRIDGE_ORIGIN` /
+   `RFQ_PUBLIC_ORIGIN` values derived from it.
+5. `<DATA_DIR>` and the backup location for it.
+6. The maintenance window (UTC start/end) and who is on call on each side.
+7. The Cloudflare plan of the owner's account — Workers Free keeps 7 days of Time Travel, Workers
+   Paid 30. Retention bounds every restore option in section 8b.
+8. The per-client rate limit the owner wants under `RATE_LIMIT_BACKEND=worker` (see section 9.4: the
+   shared limiter's window is `RATE_WINDOW` = 60 s, and the cap the bridge asks for when it has none
+   stored is 60 — the local default is `RATE_LIMIT` = 120).
+9. Whether the owner intends `enable_chatgpt` / `enable_hermes` / `enable_platforms` to be treated as
+   safety controls. The Worker stores and audits them but enforces only `kill_switch` (section 14).
+
+The executable proof for the claims in section 15 lives in `ai_bridge/test_migration_compat.py`
+(and, for the in-place upgrade itself, `ai_bridge/test_d1_migration.py`). Read section 15 before
 deciding that a step is optional.
 
 ---
 
-## 0. Ground rules
+### 0.2 Ground rules
 
 1. **One writer at a time.** Never run a `wrangler d1 ...` command while a Worker (local or
    deployed) is writing to the same database, and never run two migration attempts deliberately.
@@ -44,7 +80,34 @@ deciding that a step is optional.
 3. **A failure is repaired, not re-run blind.** If a migration stops between its `ALTER TABLE` and
    its `d1_migrations` row, use the bookkeeping repair in section 8 — do **not** restore a snapshot
    to fix a schema/bookkeeping disagreement.
-4. **Restoring a snapshot is a security event**, not just a data event: see section 7.
+4. **Restoring a snapshot is a security event**, not just a data event: see section 8.
+
+---
+
+### 0.3 What RC.1 changes, in one table
+
+| Layer | Change | Consequence |
+| --- | --- | --- |
+| D1 schema | `clients.token_jti TEXT` added (nullable) | additive only; the pre-RC.1 Worker does not read it |
+| Worker | `/v1/verify` and `/v1/authorize` require the presented `jti` to equal `clients.token_jti` for the `api` credential family | **every API token issued before the upgrade stops working** (`401 superseded_token`) until the owner rotates that client |
+| Worker | refuses with `503 schema_migration_required` when `token_jti` is missing | deploying the Worker **before** the migration bricks integrations instead of failing open |
+| Worker | OAuth families (`fam != api`) are not judged by the `jti` rule | live OAuth access tokens keep working across the upgrade; refresh goes through the Worker |
+| Worker | dead-credential conditions answer `401`, policy denials answer `403` | one condition never answers two statuses (contract table: `docs/rc1/PRODUCTION_VERIFICATION_MATRIX.md` §B.0) |
+| Bridge | `RFQ_PUBLIC_ORIGIN` (or `RFQ_PUBLIC_ORIGIN_FILE`) is the one public origin; `Host` / `X-Forwarded-*` are never read | the issuer, both `/.well-known` documents, all advertised endpoints, the `resource` and the token audience match the public origin |
+| Bridge | `RFQ_REQUIRE_WORKER` is a runtime switch, equivalent to `OWNER_GATEWAY_REQUIRED` / production | every protected call needs a Worker decision; missing configuration is a startup refusal, not a local fallback |
+| Bridge | `RATE_LIMIT_BACKEND=worker` moves counting into the Worker's D1 (`/v1/ratelimit`) | N bridge processes no longer multiply an allowance |
+| Bridge | `RFQ_COOKIE_SECURE=1` sets `Secure` on both cookies and is mandatory in production | a `local_development`-style startup behind a public domain fails loudly |
+
+Two facts that drive the whole plan:
+
+1. **Migrate first, deploy second.** Schema-then-Worker is a safe order because the added column is
+   nullable and the old Worker ignores it. Worker-then-schema is not: the new Worker answers
+   `503 schema_migration_required` to every credential check (proven in
+   `ai_bridge/test_d1_migration.py`).
+2. **The migration is not what invalidates credentials — the Worker deployment is.** Between
+   `migrations apply` and `wrangler deploy`, old API tokens still verify. The moment the new Worker
+   is live, every client whose `token_jti` is `NULL` is refused with `superseded_token`. Rotation is
+   part of the deployment, not an afterthought.
 
 ---
 
@@ -176,7 +239,17 @@ changes (the owner console keeps working), and then perform the steps **in this 
 | 1 | **Migrate the database**: `wrangler d1 migrations apply <DATABASE_NAME> --remote` | the old Worker tolerates the new column (verified) |
 | 2 | **Deploy the new Worker** immediately after step 1 | the new Worker refuses an unmigrated database with `503 schema_migration_required` — it is never permissive |
 | 3 | **Reissue every legacy API credential** from `<CONSOLE_URL>` (one rotation per client) | each rotation supersedes only that client's previous generation |
-| 4 | **Verify** with section 6, then re-enable traffic | — |
+| 4 | **Set the bridge's production environment and restart it** (section 9) | the bridge fails closed against a Worker that is not yet rotated; nothing is cached |
+| 5 | **Verify** with section 6, then re-enable traffic | — |
+
+Two-person rule: the owner executes the D1 and Worker steps; the engineer sets the bridge
+environment (step 4) and reports only what section 6 asks for. Neither party alone can complete a
+production write.
+
+User impact during the window: MCP/integration calls fail closed (`503 gateway_unavailable`, `401
+superseded_token`, or `503 kill_switch_active` while the switch is on). The owner UI and the owner
+console stay up — the kill switch keeps `OWNER_SURFACE` reachable and `/v1/owner/*` still
+authenticates the owner.
 
 Why this order and not another:
 
@@ -369,7 +442,245 @@ assume "the data looks fine" means "the security state is fine".
 
 ---
 
-## 9. What the automated tests prove, and what they do not
+## 9. Bridge production environment (engineer executes, owner verifies)
+
+The bridge is a separate process with its own configuration. Every variable below is read from the
+process environment (`ai_bridge/server.py`, `ai_bridge/owngateway.py`, `ai_bridge/authn.py`,
+`ai_bridge/oauth.py`); none is a command-line flag, and none belongs in git.
+
+```
+APP_ENV=production
+RFQ_PUBLIC_ORIGIN=https://<DESK_ORIGIN>
+OWNER_GATEWAY_URL=https://<WORKER_URL>
+OWNER_GATEWAY_VERIFY_SECRET=<SERVICE_SECRET>
+OWNER_GATEWAY_REQUIRED=1
+RATE_LIMIT_BACKEND=worker
+RFQ_COOKIE_SECURE=1
+RFQ_ALLOW_HTTPS_ORIGIN=1
+```
+
+Set them in the service `EnvironmentFile` (mode 0600), never on the command line where `ps` shows
+it. Start command: `python -m ai_bridge --port 8798 --ui-origin https://<DESK_ORIGIN> --data-dir <DATA_DIR>`.
+
+### 9.1 `RFQ_PUBLIC_ORIGIN` — the one public origin
+
+- `RFQ_PUBLIC_ORIGIN` (or a one-line file named by `RFQ_PUBLIC_ORIGIN_FILE`) is resolved once at
+  startup by `resolve_public_origin()` and validated by `validate_public_origin()`
+  (`ai_bridge/oauth.py`). It must be scheme + host + optional port; a path, query, fragment,
+  credentials or empty port is refused. Outside local mode it must be `https` and must not be a
+  loopback address.
+- **One value drives**: the `issuer`, both `/.well-known` documents, the advertised
+  `authorization_endpoint` / `token_endpoint` / `registration_endpoint` / `revocation_endpoint`,
+  the protected-resource `resource` (`<issuer>/mcp`), and the token `audience`.
+- `Host` and `X-Forwarded-Host` / `X-Forwarded-Proto` / `Forwarded` are **never** read for this.
+  The `Host` allow-list is `{127.0.0.1:<port>, <public origin host>}`, read from configuration.
+- Startup refusal (exact text, `ai_bridge/oauth.py`):
+  `RFQ_PUBLIC_ORIGIN must be set outside local mode: the OAuth issuer, the well-known metadata, the advertised endpoints, the resource and the token audience all derive from it, and it is never taken from the Host header`
+  An invalid value raises `RFQ_PUBLIC_ORIGIN=<value> is not a valid public origin: <reason>`; an
+  unreadable file raises `RFQ_PUBLIC_ORIGIN_FILE=<path> could not be read: <reason>`.
+
+### 9.2 `RFQ_REQUIRE_WORKER` — a runtime switch, not a test flag
+
+`ai_bridge/authz.py` defines `worker_switch()`, `worker_required()` and `enforcement_environment()`:
+
+- `RFQ_REQUIRE_WORKER` in `(1,true,yes,on)` makes the gateway authoritative — the same code path as
+  `OWNER_GATEWAY_REQUIRED=1` and as `APP_ENV=production`. The three can never disagree.
+- With it set, an authoritative gateway that cannot answer refuses the call; there is no local
+  SQLite fallback. Owner administration and emergency recovery keep working, because they never ask
+  the Worker.
+- Missing configuration is a **startup refusal**: `OwnerGateway` raises
+  `authoritative owner gateway required but OWNER_GATEWAY_URL / OWNER_GATEWAY_VERIFY_SECRET are missing: refusing to start`,
+  and `create_app` prefixes it as `RFQ_REQUIRE_WORKER: <that text>` when the switch is what caused
+  it (`ai_bridge/server.py`).
+- The same variable is also read by `ai_bridge/test_owner_gateway.py` and `tools/run-acceptance.sh`
+  as "a missing Wrangler is a failure, not a skip". Both readings are correct and independent.
+
+Do not set it to "make the bridge stricter in staging" and then remove it in production: production
+already implies it, and removing it does not disable enforcement there.
+
+### 9.3 `RFQ_COOKIE_SECURE=1`
+
+`Authn.__init__` (`ai_bridge/authn.py`) reads it into `cookie_secure`; both cookies — the bootstrap
+`rfq_owner` cookie and the `rfq_session` login cookie — are set with `secure=authn.cookie_secure`,
+`httponly=True`, `samesite='strict'`, `path='/api/ai'`. Under `APP_ENV=production` a missing
+`RFQ_COOKIE_SECURE=1` is a startup refusal:
+`APP_ENV=production requires RFQ_COOKIE_SECURE=1 for session cookies`.
+
+The flag is explicit because TLS may terminate at the reverse proxy, which this process cannot
+detect: nothing here reads `X-Forwarded-Proto`.
+
+### 9.4 `RATE_LIMIT_BACKEND=worker`
+
+- Requires an authoritative gateway, otherwise startup fails:
+  `RATE_LIMIT_BACKEND=worker requires OWNER_GATEWAY_URL and OWNER_GATEWAY_VERIFY_SECRET: a shared limiter needs a shared store`.
+- Counting goes to `POST <WORKER_URL>/v1/ratelimit` with key `client:<id>`, `window=RATE_WINDOW`
+  and a `limit` argument. `RATE_WINDOW` (60 s) is imported from `ai_bridge/gateway.py` and used for
+  both the window and the fallback cap: when no per-client limit is passed, the bridge asks for
+  `RATE_WINDOW` (60) per 60 s, while the local limiter's default is `RATE_LIMIT` (120). Set the
+  intended cap per client at the Worker and state it in the sign-off.
+- Over the cap the Worker answers `200 {allowed:false,…}` and the bridge raises
+  `429 shared_rate_limit: <used> > <limit> in <window>s` with `Retry-After`.
+- The limiter fails closed: an unreachable or 5xx Worker refuses the protected call
+  (`503 gateway_unavailable`), it does not silently stop counting.
+
+### 9.5 Prove the configuration took effect
+
+```bash
+curl -s https://<DESK_ORIGIN>/api/ai/status
+```
+
+Expect `"authorization":{"mode":"authoritative","url_configured":true,"secret_configured":true,"cache":"none",…}`
+and an `endpoint` of `https://<DESK_ORIGIN>/mcp`. `mode:"local_development"` means RC.1 is not
+configured — stop. Also confirm discovery:
+
+```bash
+curl -s https://<DESK_ORIGIN>/.well-known/oauth-protected-resource
+```
+
+`resource` must be `https://<DESK_ORIGIN>/mcp`. If it says `127.0.0.1`, the proxy is not forwarding
+`/.well-known/` or `RFQ_PUBLIC_ORIGIN` is unset.
+
+---
+
+## 10. OAuth compatibility checks (owner-side)
+
+Run after the Worker deploy; record the results in section 13.
+
+| Check | Action | Expected |
+| --- | --- | --- |
+| Registration is inactive | `POST /api/ai/oauth/register` through `<DESK_ORIGIN>` | `201` with `client_id` and `owner_activation_required: true`; no token yet |
+| Bad registration | empty `redirect_uris`, a fragment URI, or a plain-http non-loopback URI | `422`, no client created |
+| Activation gate | token request before the owner enables the client | refusal, no token |
+| Consent happens at the Worker origin | open the authorization URL | `302` to `<WORKER_URL>/owner/consent?…` — never to the bridge |
+| Consent needs owner auth | `POST /v1/owner/consent` without a session | `401 owner_authentication_required` |
+| Consent needs CSRF | `POST /v1/owner/consent` with a session, no `csrf` | `403 csrf_required` |
+| Single-use transaction | approve the same `tx` twice | `409 transaction_already_decided`, no second grant |
+| Redirect URI exactness | request an unregistered redirect URI | refusal `redirect_uri mismatch`, no code |
+| PKCE S256 | mismatched verifier | refusal `PKCE verification failed` |
+| Refresh rotation | refresh once | new access token; the previous refresh token is dead |
+| Reuse detection | replay the consumed refresh token | `400 refresh_token_reuse`, family revoked at the Worker too |
+| Revocation | revoke one access token | that token dies; the family only with `token_type_hint=refresh_token` |
+| `BRIDGE_ORIGIN` set | approve a consent with the var empty | `503 bridge_not_configured` |
+
+`BRIDGE_ORIGIN` is a **Worker** variable (the owner's), not a bridge one: it is where the consent
+page redirects back to (`<DESK_ORIGIN>/api/ai/oauth/consent-callback`). It must be the exact origin,
+no trailing slash, no path.
+
+---
+
+## 11. Credential reissuance
+
+### 11.1 API clients (`engineer`, `hermes`, `employee`, `reporting`, `chatgpt`)
+
+1. `GET /v1/clients` at the Worker; compare with the section 3 snapshot.
+2. For each client that should live: `POST /v1/clients/<ID>/rotate`; capture the token **once**.
+3. For each client that should die: `POST /v1/clients/<ID>/revoke`, or `POST
+   /v1/clients/<ID>/enable {"enabled":false}` to keep it for later.
+4. Confirm each new token with `/v1/verify` and its intended scope; confirm an old one now answers
+   `401 superseded_token`.
+5. Deliver tokens by the process in `docs/rc1/CREDENTIAL_HANDOFF.md` — never in git, chat, a ticket
+   or an email body.
+
+Do not use the bridge's owner API-Key screen for this. In authoritative mode it still lists and
+edits *local* SQLite clients that the Worker ignores (`REMAINING_TASKS.md`, P0-2 known gap).
+Credentials are managed at the Worker or not at all.
+
+### 11.2 Owner Master credential (`OWNER_TOKEN`)
+
+Rotate it after the window if it was typed into a shell on a shared machine, or as part of incident
+response. It is not a client token: no integration may hold it, and changing it does not affect
+client tokens — it invalidates nothing else, so rotate `SIGNING_KEY` when a global invalidation is
+what you need.
+
+### 11.3 OAuth clients (ChatGPT / MCP connectors)
+
+Registration happens through the bridge, activation through the owner:
+
+```bash
+curl -s -X POST -H "authorization: Bearer $OWNER_TOKEN" -H 'content-type: application/json' \
+  -d '{"enabled":true}' <WORKER_URL>/v1/clients/<OAUTH_CLIENT_ID>/enable
+curl -s -X POST -H "authorization: Bearer $OWNER_TOKEN" -H 'content-type: application/json' \
+  -d '{"platform_mode":"selected","platforms":["<PLATFORM_ID>"]}' \
+  <WORKER_URL>/v1/clients/<OAUTH_CLIENT_ID>/platforms
+```
+
+Never grant an OAuth client `rfq.approve`, `rfq.publish`, `clients.admin` or `controls.admin`
+(`docs/CHATGPT_CONNECTION_GUIDE.md`).
+
+### 11.4 Service credential (`VERIFY_SECRET`)
+
+Owner-only. Rotated by the owner (`wrangler secret put VERIFY_SECRET`), handed to the engineer per
+`docs/rc1/CREDENTIAL_HANDOFF.md`, set in the bridge environment as
+`OWNER_GATEWAY_VERIFY_SECRET`. There is exactly one value — rotation has no overlap, so expect a
+short fail-closed gap and schedule it.
+
+---
+
+## 12. Handoff to the engineer
+
+Before the window the owner sends only what `docs/rc1/CREDENTIAL_HANDOFF.md` allows: the **service
+secret**, out of band, with an expiry date for the handoff. Never `OWNER_TOKEN`, never
+`SIGNING_KEY`, never Cloudflare account access, never a client token that belongs to someone else.
+
+During the window the engineer reports only: the `/api/ai/status` authorization block, the `/mcp`
+challenge code, and whether protected calls return `503 gateway_unavailable`. The engineer does not
+receive D1 output, bookmarks, or console screenshots containing tokens.
+
+---
+
+## 13. Sign-off record (copy per deployment)
+
+```
+RC.1 owner deployment — <DATE> <UTC>
+Operator:                     <NAME> (owner)
+Observer (engineer):          <NAME> (read-only)
+Repository base:              <BRANCH> @ <COMMIT>   (REQUIRED INPUT: the deployed commit)
+Worker before:                <VERSION_ID> deployed <TIMESTAMP>
+Worker after:                 <VERSION_ID> deployed <TIMESTAMP>
+D1 export:                    <PRE_MIGRATION_BACKUP> sha256=<HASH>
+Time Travel bookmark:         <BOOKMARK_ID> (captured <TIMESTAMP_UTC>)
+Migration applied:            0001_token_jti.sql, 0002_token_jti_backfill.sql
+with_jti count after migrate: 0
+Clients rotated:              <ID>…   Clients revoked: <ID>…
+OAuth clients re-enabled:     <ID>…   platform grant: <PLATFORM_ID>
+RFQ_PUBLIC_ORIGIN:            https://<DESK_ORIGIN>   (/.well-known resource verified)
+RFQ_REQUIRE_WORKER:           set | implied by APP_ENV=production
+RFQ_COOKIE_SECURE:            1 (both cookies Secure)
+RATE_LIMIT_BACKEND:           worker | local   per-client cap: <N>/60s
+Verification matrix cases:    PASS: __  FAIL: __  BLOCKED: __  (docs/rc1/PRODUCTION_VERIFICATION_MATRIX.md §J)
+Kill switch exercised:        yes/no
+Rollback used:                no | yes <VERSION_ID> because <REASON>
+Secrets rotated:              none | VERIFY_SECRET | SIGNING_KEY | OWNER_TOKEN (dates, never values)
+Customer/integration impact:  <DURATION> fail-closed on MCP; owner UI unaffected
+Open REQUIRED INPUT:          <list> or none
+```
+
+---
+
+## 14. Known gaps and controls that are stored but not enforced
+
+1. **`Host` allow-list.** Two values are accepted: the loopback socket and the host of the
+   configured `RFQ_PUBLIC_ORIGIN`. There is no `--public-host` flag; a proxy that rewrites `Host` to
+   a name that is neither of those is refused with `403 Invalid Host`.
+2. **`enable_chatgpt` / `enable_hermes` / `enable_platforms`** are stored and audited at the Worker;
+   only `kill_switch` changes Worker behaviour (`/v1/recover` also restores `enable_gateway` and
+   `enable_mcp`). To stop a client: revoke it, disable it, or arm the kill switch. Treat the
+   `enable_*` flags as bookkeeping until the gap is closed.
+3. **The owner UI's API-Key screen** edits local SQLite clients that the Worker ignores in
+   authoritative mode (P0-2, `REMAINING_TASKS.md`).
+4. **`/.well-known/*` is not in the proxy example** in `docs/security/PRODUCTION_PROXY.md`. If OAuth
+   discovery is exposed, the proxy must also forward `/.well-known/oauth-authorization-server` and
+   `/.well-known/oauth-protected-resource` to `127.0.0.1:8798`; otherwise discovery returns the
+   static UI's HTML, which every MCP client rejects.
+5. **Live ChatGPT/OAuth was never verified** in this repository, in any environment. See
+   `docs/rc1/CHATGPT_MCP_GUIDE.md`.
+6. **Wrangler flags move between minor versions.** `owner-gateway/package.json` pins `^4.173.1`; run
+   `npx wrangler <command> --help` for the destructive commands before the window and correct this
+   page if reality differs. No command in this runbook was executed against Cloudflare.
+
+---
+
+## 15. What the automated tests prove, and what they do not
 
 Proved by `ai_bridge/test_migration_compat.py` against a real local workerd and the repository's own
 Wrangler (every database a private temporary directory):
