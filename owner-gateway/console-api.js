@@ -262,7 +262,12 @@ export function safeDownloadUrl(raw, origin) {
   try { url = new URL(raw); } catch { return null; }
   if (url.username || url.password) return null;
   if (!String(origin || '') || url.origin !== origin) return null;
-  if (!url.pathname.startsWith('/api/ai/')) return null;
+  // Two shapes only, both on the active bridge origin: an /api/... path, or the bridge's own
+  // signed download route. The bytes are served by the engineer server, so accepting only its
+  // signed path keeps the link where the archive actually is instead of forcing the bridge to
+  // expose a second, streaming API.
+  const signed = url.pathname === '/backup/download' && url.searchParams.has('t');
+  if (!url.pathname.startsWith('/api/ai/') && !signed) return null;
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) return null;
   return url.toString();
 }

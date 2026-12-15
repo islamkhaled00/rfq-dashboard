@@ -25,6 +25,7 @@ from starlette.routing import Route
 from .store import BridgeError, LIMIT, Store, Submission
 from .backup_jobs import (BACKUP_SCOPES, BackupJobs, canonical_request,  # RC.2-B: backup jobs
                           is_owner_credential)
+from . import backup_api  # RC.2 integration: the owner console's REST surface (additive)
 from .central import Central, PLATFORMS
 from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES, RATE_WINDOW
 from .authz import (PlatformScope, canonical_target, enforcement_environment, record_target,
@@ -198,6 +199,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     CURRENT = contextvars.ContextVar('rfq_client', default=None)
     OP_CONTEXT = contextvars.ContextVar('rfq_operation_context', default={})
     RAW_TOKEN = contextvars.ContextVar('rfq_raw_token', default=None)
+    # RC.2 integration (additive): the identity the Owner Gateway's service credential resolves
+    # to for the duration of one REST call. Only a route that verified ``x-owner-service-key``
+    # ever sets it, and only `require()` reads it.
+    SERVICE = contextvars.ContextVar('rfq_owner_service', default=None)
 
     def zscope():
         """Effective platform authority of the current call.
@@ -378,6 +383,26 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         client = CURRENT.get() or {'id': 'legacy', 'scopes': list(SCOPES),
                                    'platforms': [], 'platform_mode': 'none'}
         scope = TOOL_SCOPES.get(name, '')
+        service = SERVICE.get()
+        if service is not None:
+            # The Owner Gateway's service credential was verified at the transport boundary,
+            # so it is a local identity: its scopes are its authority, exactly like a stored
+            # client's. It is not a bearer token, so there is nothing for the Worker to
+            # re-decide here - and it can never inherit an owner session cookie.
+            try:
+                # The bridge's own switch still applies: the console is not a way around the
+                # maintenance controls the owner set on this installation.
+                gateway.ensure_enabled(control)
+                if 'mcp.access' not in service['scopes']:
+                    raise BridgeError(403, 'mcp.access scope required')
+                if scope and scope not in service['scopes']:
+                    raise BridgeError(403, f'Missing scope {scope}')
+                gateway.rate_check(service['id'])
+            except BridgeError as failure:
+                gateway.audit(service['id'], name, scope, False, str(failure))
+                raise
+            gateway.audit(service['id'], name, scope, True, 'ok (owner service)')
+            return service
         try:
             if owner_gateway.authoritative:
                 # One direct decision per protected operation: no cache, no fallback.
@@ -407,6 +432,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     private_file = store.bootstrap(endpoint, ui_origin)
     server = MCPServer('rfq-ai-bridge', instructions='Use rfq_list_drafts/rfq_get_draft/rfq_update_draft for the central dashboard. All draft edits revoke owner approval. The four *_request tools retain the separate legacy proposal API for compatibility only. Source labels are caller-declared. Publishing and unpublishing run through a connected platform connector, execute only the stored revision the owner approved, and refuse with integration_unavailable when no connector is registered; binary attachment transfer, Excel and PDF writing are unavailable and return integration_unavailable; approve_rfq only records an owner-scope decision and never publishes.', log_level='CRITICAL')
 
+    # RC.2 integration (additive): the tool bodies before MCP's ToolError translation. The
+    # REST surface calls these so a refusal keeps its own HTTP status (403/404/409/410/428)
+    # instead of being flattened into an MCP error string. `functools.wraps` keeps the name.
+    RAW_TOOLS = {}
+
     def tool():
         """Register a tool whose anticipated refusals stay readable to the calling model.
 
@@ -426,8 +456,14 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     raise ToolError(f'{failure} (refused {failure.status})') from None
                 finally:
                     OP_CONTEXT.reset(token)
+            RAW_TOOLS[function.__name__] = function
             return server.tool()(guarded)
         return decorate
+
+    # RC.2 integration (additive): the routes the owner console already calls. It delegates to
+    # the tools above, so scopes, approvals, owner-only rules and platform isolation are the
+    # same code path an MCP client gets.
+    service_api = backup_api.BackupApi(backup_jobs, RAW_TOOLS, backup_origin)
 
     @tool()
     def list_platforms() -> dict:
@@ -1152,7 +1188,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 'link_ttl_seconds': backup_jobs.token_ttl}
 
     @tool()
-    def backup_create(platforms: list[str] | None = None, include_attachments: bool = True) -> dict:
+    def backup_create(platforms: list[str] | None = None, include_attachments: bool = True,
+                      note: str = '') -> dict:
         """Queue a background backup job. Full-database scope is owner-only and approved."""
         client = require('backup_create')
         request = _backup_request(platforms, include_attachments)
@@ -1170,7 +1207,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             scope = zscope()
             for platform in request['platforms']:
                 scope.require_target(platform, 'backup_create')
-        job = backup_jobs.submit(request, client.get('id') or '', PLATFORMS)
+        job = backup_jobs.submit(request, client.get('id') or '', PLATFORMS, note=note)
         gateway.audit(client['id'], 'backup_create', 'backup.create', True,
                       f"{job['id']}: {request['kind']} "
                       f"{','.join(request['platforms']) or 'all platforms'}")
@@ -1668,6 +1705,42 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 response.set_cookie(COOKIE, token, httponly=True, samesite='strict',
                                     secure=authn.cookie_secure, max_age=43200, path='/api/ai')
                 return response
+            # RC.2 integration (additive): a request that presents the Owner Gateway's
+            # service credential is a server-to-server console call. It is resolved *before*
+            # the origin/review block below, because that block protects cookie-authenticated
+            # mutations and this request carries no cookie. An unverified key is refused here
+            # and never falls through to the owner session: one request never has two
+            # authorities.
+            service = backup_api.service_client(request)
+            if service is not None:
+                route = backup_api.match(request.method, path)
+                if route is None:
+                    raise BridgeError(404, f'not_found: no owner service route for {path}')
+                name, params = route
+                data = None
+                if request.method == 'POST':
+                    if (request.headers.get('content-type', '').split(';')[0].strip().lower()
+                            != 'application/json'):
+                        raise BridgeError(422, 'application/json required')
+                    try:
+                        data = await request.json()
+                    except (ValueError, UnicodeError):
+                        raise BridgeError(422, 'Invalid JSON') from None
+                current_marker = CURRENT.set(service)
+                service_marker = SERVICE.set(service)
+                try:
+                    status_code, payload = service_api.dispatch(name, params, data)
+                finally:
+                    SERVICE.reset(service_marker)
+                    CURRENT.reset(current_marker)
+                return JSONResponse(payload, status_code=status_code,
+                                    headers={'Cache-Control': 'no-store'})
+            if path.startswith('/api/ai/backups'):
+                # The console's backup routes have exactly one authority. Without it the path
+                # is not handled at all - it must not fall through to the generic proposal
+                # handler (which would look the id up in the wrong store).
+                raise BridgeError(403, 'owner_service_credential_required: /api/ai/backups is '
+                                       'called by the Owner Gateway with x-owner-service-key')
             bearer = request.headers.get('authorization', '').startswith('Bearer ')
             transfer = path in ('/api/ai/attachments/tickets', '/api/ai/attachments/upload',
                                 '/api/ai/approvals')
@@ -2038,8 +2111,18 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     # ======================================================================================
     async def backup_download(request):
         try:
-            client = bearer_client(request, 'backup_download_link')
-            job = backup_jobs.redeem(request.query_params.get('t') or '', client.get('id') or '')
+            token = request.query_params.get('t') or ''
+            if request.headers.get('authorization', '').startswith('Bearer '):
+                client = bearer_client(request, 'backup_download_link')
+            else:
+                # RC.2 integration (additive): the owner console opens this link in a browser,
+                # which cannot attach a bearer credential. A token issued to the console's
+                # service identity is redeemed on its own signature, expiry and single use;
+                # any other token is still refused by the client check inside `redeem`, so a
+                # link issued to an MCP client keeps the binding it was issued with.
+                client = {'id': backup_api.SERVICE_ID, 'scopes': ['backup.download'],
+                          'platforms': [], 'platform_mode': 'none'}
+            job = backup_jobs.redeem(token, client.get('id') or '')
             path = Path(job['archive'] or '')
             result = job.get('result') or {}
             digest = str(result.get('sha256') or '')
@@ -2079,6 +2162,16 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     sdk_app = server.streamable_http_app(stateless_http=True, json_response=True, max_request_body_size=LIMIT, host='127.0.0.1')
     sdk_app.routes.extend([
         Route('/backup/download', backup_download, methods=['GET']),  # RC.2-B signed download
+        # RC.2 integration: the JSON surface the owner console calls with the service
+        # credential. Same handler as every other /api/ai route; the paths are explicit so
+        # Starlette routes them and `backup_api` decides the verb and the arguments.
+        Route('/api/ai/backups', api, methods=['GET', 'POST']),
+        Route('/api/ai/backups/{id}/restore/preview', api, methods=['POST']),
+        Route('/api/ai/backups/{id}/restore', api, methods=['POST']),
+        Route('/api/ai/backups/{id}/cancel', api, methods=['POST']),
+        Route('/api/ai/backups/{id}/verify', api, methods=['POST']),
+        Route('/api/ai/backups/{id}/download', api, methods=['POST']),
+        Route('/api/ai/backups/{id}', api, methods=['GET']),
         Route('/api/ai/status', api, methods=['GET']),
         Route('/api/ai/central/requests',api,methods=['GET']),
         Route('/api/ai/central/events',api,methods=['GET']),
@@ -2261,8 +2354,25 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 hosts = [v.decode('latin-1') for k, v in scope['headers'] if k.lower() == b'host']
                 if len(hosts) != 1 or hosts[0].lower() not in allowed_hosts:
                     return await JSONResponse({'error': 'Invalid Host'}, status_code=403)(scope, receive, send)
+                return await cors_app(scope, receive, send)
+            if scope['type'] == 'lifespan':
+                # RC.2 integration (additive): the backup job runner owns a worker pool and a
+                # work directory. Shutdown is the one point where both can be quiesced, so its
+                # close() runs after the application answered the shutdown - never before it,
+                # and never with a worker still inside an archive.
+                async def closing(message):
+                    await send(message)
+                    if message['type'] == 'lifespan.shutdown.complete':
+                        try:
+                            backup_jobs.close()
+                        except Exception:  # a failed cleanup must not fail a shutdown
+                            pass
+                return await cors_app(scope, receive, closing)
             await cors_app(scope, receive, send)
 
     # RC.2-A: hand the backup foundation to the ASGI object returned below (block above).
     HostGuard.backups = backups
+    # RC.2 integration (additive): the job runner is reachable from the ASGI object, so a
+    # process (or a test) can quiesce it explicitly as well as through shutdown.
+    HostGuard.backup_jobs = backup_jobs
     return HostGuard()

@@ -30,6 +30,11 @@ This module is the whole job system, and nothing else:
   successful archive is never deleted while a download of it is in progress.
 * **Resource limits.** Max concurrent jobs, max queued jobs and a max archive size, each with a
   refusal that says which limit was hit.
+* **Shutdown that actually stops.** ``stop()`` joins every worker *and* the maintenance pass and
+  says whether they exited; ``close()`` then removes the work directory. On Windows an open
+  SQLite handle keeps a file undeletable, so the order matters: every connection this module
+  opens is closed in a ``finally``, a worker is joined before its files are removed, and a
+  directory that still holds a file is kept rather than reported as clean.
 
 Deliberately absent: no network, no connector, no platform publication. ``BackupJobs`` is
 constructed with a ``runner`` callable, so the archive writer can be replaced (for instance by
@@ -213,6 +218,28 @@ def _connect(path):
 _connect = contextmanager(_connect)
 
 
+def _unlink(path, attempts=6, delay=0.05) -> bool:
+    """Remove one file, retrying briefly on the Windows sharing violation.
+
+    A file that was just written and closed can still be refused by the OS for a moment - an
+    indexer, a scanner, or the closing thread itself. Retrying is not cosmetic: a work file
+    left behind is what makes a temporary directory impossible to remove, and the caller is
+    told whether the file is really gone rather than being left to guess.
+    """
+    target = Path(path)
+    for attempt in range(max(1, attempts)):
+        try:
+            target.unlink()
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if attempt + 1 >= max(1, attempts):
+                return False
+            time.sleep(delay)
+    return False
+
+
 class BackupJobs:
     """The persistent job store, its worker pool, its tokens and its retention pass."""
 
@@ -251,6 +278,7 @@ class BackupJobs:
         self._stop = threading.Event()
         self._threads = []
         self._maintenance = None
+        self._closed = False
         self._flags = {}
         self._inflight = {}
         self._init_schema()
@@ -347,6 +375,17 @@ class BackupJobs:
                     'archive verified' if report['ok'] else 'archive does not match its manifest')
         return report
 
+    def record_verification(self, job_id, report):
+        """Persist the outcome of a re-read, so a later status/list reports it too."""
+        job = self.get(job_id)
+        result = dict(job.get('result') or {})
+        result.update({'verified': bool(report.get('ok')),
+                       'verified_at': float(report.get('checked_at') or self.clock())})
+        with self.store.tx() as db:
+            db.execute('UPDATE backup_jobs SET result=? WHERE id=?',
+                       (json.dumps(result, sort_keys=True), str(job_id)))
+        return result
+
     def list(self, client_id=None, limit=50):
         """Newest first. ``client_id=None`` is the owner view; everyone else sees their own."""
         query = f'SELECT {self._COLUMNS} FROM backup_jobs'
@@ -371,7 +410,8 @@ class BackupJobs:
             'client_id': job['client_id'], 'error': job['error'],
             'request': job['request'],
             'result': ({key: result.get(key) for key in
-                        ('bytes', 'sha256', 'files', 'manifest', 'expires_at') if key in result}
+                        ('bytes', 'sha256', 'files', 'manifest', 'expires_at', 'verified',
+                         'verified_at') if key in result}
                        or None),
             'expired': bool(job.get('expired_at')) or job['state'] == EXPIRED,
             'cancel_requested': job['cancel_requested'],
@@ -391,8 +431,14 @@ class BackupJobs:
                                    'WHERE state IN (?,?) GROUP BY state', (QUEUED, RUNNING)).fetchall())
         return int(rows.get(RUNNING, 0)), int(rows.get(QUEUED, 0))
 
-    def submit(self, request, client_id, platforms_source=None):
-        """Queue one job. Refuses with 429 when the configured limits are already reached."""
+    def submit(self, request, client_id, platforms_source=None, note=''):
+        """Queue one job. Refuses with 429 when the configured limits are already reached.
+
+        The returned job is the row this call inserted, read inside the same transaction: a
+        worker that claims it microseconds later cannot make the caller's own submission look
+        like it was already executed. ``note`` is optional caller context (a requested range,
+        for instance) and is recorded as a history entry, never as a decision.
+        """
         canonical = canonical_request(request, platforms_source)
         running, queued = self._counts()
         if running >= self.max_concurrent and queued >= self.max_queue:
@@ -401,6 +447,8 @@ class BackupJobs:
                 f'backup_busy: {running} job(s) running and {queued} queued; this server allows '
                 f'{self.max_concurrent} concurrent and {self.max_queue} queued backup jobs',
                 retry_after=10, limit=self.max_concurrent)
+        if self._closed:
+            raise BridgeError(503, 'backup_closed: this job runner has been shut down')
         ident = 'bj-' + secrets.token_hex(8)
         stamp = self.clock()
         with self.store.tx() as db:
@@ -408,10 +456,15 @@ class BackupJobs:
                        'request, client_id, attempts) VALUES (?,?,?,?,?,?,?,?,?)',
                        (ident, canonical['kind'], QUEUED, 0, 'queued', stamp,
                         json.dumps(canonical, sort_keys=True), str(client_id or ''), 0))
+            row = db.execute(f'SELECT {self._COLUMNS} FROM backup_jobs WHERE id=?',
+                             (ident,)).fetchone()
+        job = self._job(row)
         self._event(ident, QUEUED, 0, 'queued', 'accepted; waiting for a backup worker')
+        if note:
+            self._event(ident, QUEUED, 0, 'queued', str(note)[:500])
         with self._lock:
             self._wake.notify()
-        return self.get(ident)
+        return job
 
     def cancel(self, job_id, client_id=None, owner=False):
         """Cooperative cancel. A queued job stops at once; a running one between stages."""
@@ -496,6 +549,11 @@ class BackupJobs:
             if self._threads:
                 return self
             self._stop.clear()
+            if self._closed:
+                # A closed runner left its work directory behind on purpose (it only removes
+                # it once every worker is gone). Reopening creates a fresh one.
+                self._closed = False
+                self.work.mkdir(parents=True, exist_ok=True, mode=0o700)
             for index in range(self.max_concurrent):
                 thread = threading.Thread(target=self._loop, name=f'backup-worker-{index}',
                                           daemon=True)
@@ -509,13 +567,56 @@ class BackupJobs:
         return self
 
     def stop(self, timeout=5):
-        """Stop accepting work. A job already running finishes; a restart marks it interrupted."""
+        """Stop accepting work. A job already running finishes; a restart marks it interrupted.
+
+        Returns True only when every worker and the maintenance pass have actually exited. A
+        caller that intends to delete the store's files must check this: a worker still inside
+        a snapshot holds a SQLite handle, and on Windows an open handle is an undeletable file.
+        """
         with self._lock:
             self._stop.set()
             self._wake.notify_all()
             threads, self._threads = self._threads, []
+            maintenance, self._maintenance = self._maintenance, None
+        if maintenance is not None:
+            threads = threads + [maintenance]
+        stopped = True
         for thread in threads:
-            thread.join(timeout)
+            if thread.is_alive():
+                thread.join(timeout)
+            stopped = stopped and not thread.is_alive()
+        return stopped
+
+    def close(self, timeout=10):
+        """Quiesce the pool and remove the work directory, in that order.
+
+        The application calls this on shutdown, which is what makes the directory removable:
+        the files belong to this process, and no reader outside it may keep a handle. A worker
+        that refuses to exit within ``timeout`` is not deleted out from under: ``closed`` stays
+        False and the leftover files are kept, because a half-removed work directory during a
+        live archive write would be a worse outcome than a temporary directory that survives
+        this process.
+        """
+        if not self.stop(timeout=timeout):
+            return False
+        if self._closed:
+            return True
+        if not self.work.is_dir():
+            self._closed = True
+            return True
+        for path in [entry for entry in self.work.glob('*') if entry.is_file()]:
+            _unlink(path)
+        remaining = [entry for entry in self.work.glob('*')]
+        if remaining:
+            # Something outside this process still holds a file. Keep the directory (and the
+            # truth) rather than reporting a clean shutdown that did not happen.
+            return False
+        try:
+            self.work.rmdir()
+        except OSError:
+            return False
+        self._closed = True
+        return True
 
     def _maintain(self, seconds):
         while not self._stop.wait(max(1.0, seconds)):
@@ -573,7 +674,7 @@ class BackupJobs:
                                        'that is not on disk')
             size = path.stat().st_size
             if size > self.max_archive_bytes:
-                path.unlink(missing_ok=True)
+                _unlink(path)
                 raise BridgeError(413, f'archive_too_large: {size} bytes exceeds the '
                                        f'{self.max_archive_bytes}-byte limit')
             digest = self._digest(path)
@@ -643,7 +744,7 @@ class BackupJobs:
         if not changed:
             # The job was cancelled while the runner was finishing: the archive it produced is
             # not advertised, so it is removed rather than left as a stray file.
-            path.unlink(missing_ok=True)
+            _unlink(path)
             self._event(job_id, CANCELLED, 0, 'cancelled',
                         'the runner finished after the job was cancelled; archive discarded')
 
@@ -662,15 +763,14 @@ class BackupJobs:
     def _discard_partials(self, job_id):
         """Remove only this job's own work files; a finished archive is left alone.
 
-        A file another handle still holds open is skipped rather than raising: a leftover work
-        file is untidy, a failed job because of one would be wrong.
+        Deletion is retried, and a file that is still held is skipped rather than raising: a
+        leftover work file is untidy, a failed job because of one would be wrong. Every handle
+        this module opened is already closed here (each connection is closed in a ``finally``),
+        so what is left is a transient OS-level refusal, not this process's own descriptor.
         """
         for candidate in self.work.glob(f'{job_id}*'):
             if candidate.is_file():
-                try:
-                    candidate.unlink(missing_ok=True)
-                except OSError:
-                    continue
+                _unlink(candidate)
 
     @staticmethod
     def _digest(path, chunk=1024 * 1024):
@@ -823,14 +923,18 @@ class BackupJobs:
                     if self._inflight.get(ident, 0) > 0:
                         skipped.append(ident)
                         continue
-                    path.unlink(missing_ok=True)
+                    _unlink(path)
             self.expire(ident, now)
             expired.append(ident)
         with self.store.tx() as db:
             db.execute('DELETE FROM backup_download_tokens WHERE expires < ?', (now - 3600,))
             for stray in self.work.glob('*'):
-                if stray.is_file() and stray.stat().st_mtime < now - 3600:
-                    stray.unlink(missing_ok=True)
+                try:
+                    stale = stray.is_file() and stray.stat().st_mtime < now - 3600
+                except OSError:
+                    continue
+                if stale:
+                    _unlink(stray)
         return {'at': now, 'cutoff': cutoff, 'expired': expired, 'skipped': skipped,
                 'retention_hours': hours}
 
@@ -916,21 +1020,25 @@ class BackupJobs:
             return {'path': str(final), 'files': len(names), 'manifest': manifest,
                     'blobs': len(blobs)}
         finally:
+            # Only after every connection in this method has been closed: `_copy_database`,
+            # `_tables`, `_table_counts`, `_attachment_entries` and `_export_platforms` all
+            # close theirs in a finally, so nothing here can be holding the file open.
             for cleanup_path in (source, snapshot, partial):
-                try:
-                    cleanup_path.unlink(missing_ok=True)
-                except OSError:
-                    continue
+                _unlink(cleanup_path)
 
     def _copy_database(self, target_path):
-        source = sqlite3.connect(str(self.store.path))
-        target = sqlite3.connect(str(target_path))
+        """One consistent copy, with both handles closed on every path - success or failure."""
+        source = target = None
         try:
+            source = sqlite3.connect(str(self.store.path))
+            target = sqlite3.connect(str(target_path))
             with target:
                 source.backup(target)
         finally:
-            target.close()
-            source.close()
+            if target is not None:
+                target.close()
+            if source is not None:
+                source.close()
 
     @staticmethod
     def _tables(path):

@@ -155,6 +155,10 @@ class WorkerIntegrationTests(unittest.TestCase):
         cls.owner_token = 'own_' + os.urandom(18).hex()
         cls.signing_key = os.urandom(24).hex()
         cls.verify_secret = os.urandom(24).hex()
+        # RC.2-D's console calls the bridge server-to-server with its own credential; both
+        # sides must hold the same value or the modules answer 503 and the page cannot load
+        # its two panels. It is deliberately neither the owner token nor the verify secret.
+        cls.service_key = os.urandom(24).hex()
         cls.worker_port = free_port()
         cls.worker_base = f'http://127.0.0.1:{cls.worker_port}'
         cls.bridge_port = free_port()
@@ -165,6 +169,7 @@ class WorkerIntegrationTests(unittest.TestCase):
         cls.worker_vars = ['--var', f'OWNER_TOKEN:{cls.owner_token}',
                            '--var', f'SIGNING_KEY:{cls.signing_key}',
                            '--var', f'VERIFY_SECRET:{cls.verify_secret}',
+                           '--var', f'OWNER_SERVICE_KEY:{cls.service_key}',
                            '--var', f'BRIDGE_ORIGIN:{cls.bridge_base}']
 
         shutil.rmtree(GATEWAY_DIR / '.wrangler' / 'state', ignore_errors=True)
@@ -206,13 +211,14 @@ class WorkerIntegrationTests(unittest.TestCase):
         cls.origin = 'http://127.0.0.1:8788'
         cls._env_backup = {key: os.environ.get(key) for key in (
             'OWNER_GATEWAY_URL', 'OWNER_GATEWAY_VERIFY_SECRET', 'OWNER_GATEWAY_REQUIRED',
-            'OWNER_GATEWAY_TIMEOUT_MS', 'APP_ENV', 'OWNER_TOKEN')}
+            'OWNER_GATEWAY_TIMEOUT_MS', 'APP_ENV', 'OWNER_TOKEN', 'OWNER_SERVICE_KEY')}
         os.environ.update({
             'OWNER_GATEWAY_URL': cls.worker_base,
             'OWNER_GATEWAY_VERIFY_SECRET': cls.verify_secret,
             'OWNER_GATEWAY_REQUIRED': '1',
             'OWNER_GATEWAY_TIMEOUT_MS': '3000',
             'APP_ENV': 'development',
+            'OWNER_SERVICE_KEY': cls.service_key,
         })
         os.environ.pop('OWNER_TOKEN', None)
         SCRATCH.mkdir(exist_ok=True)

@@ -78,7 +78,7 @@ bridge, which the Worker calls over HTTPS with its own owner-service credential.
 
 | Variable | Meaning |
 |---|---|
-| `OWNER_SERVICE_KEY` | Secret the Worker presents to the bridge as `x-owner-service-key`. Must be ≥24 chars and different from `OWNER_TOKEN` and `VERIFY_SECRET`, or every module route answers `503 owner_service_credential_missing` / `..._must_be_distinct`. |
+| `OWNER_SERVICE_KEY` | Secret the Worker presents to the bridge as `x-owner-service-key`. Must be ≥24 chars and different from `OWNER_TOKEN` and `VERIFY_SECRET`, or every module route answers `503 owner_service_credential_missing` / `..._must_be_distinct`. The engineer bridge must hold the same value in its own `OWNER_SERVICE_KEY`; that is what makes the routes answer, and a bridge without it answers `503 owner_service_unconfigured`. |
 | `BRIDGE_ORIGIN` | The deployed bridge origin. A confirmed server switch writes `settings.bridge_origin`, which overrides this variable from then on (the consent callback reads the same resolved origin). |
 | `ALLOW_DEVELOPMENT_ORIGINS` | `1` allows `http://127.0.0.1:<port>` as a registered origin so a local harness can exercise activation. Never set it in production; without it loopback is refused. |
 
