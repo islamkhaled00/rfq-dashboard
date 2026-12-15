@@ -10,8 +10,18 @@
 #
 # What deliberately does NOT run here: any deploy, any Cloudflare/wrangler call, any
 # production credential or repository variable. Nothing in this file reads a secret, no
-# service is started, and every test builds its own store under $RUNNER_TEMP. The
-# workerd/D1 runtime suites belong to the orchestrator that owns that environment.
+# service is started, and the runner's own temp directory is used as-is.
+#
+# The suites that do need a real runtime - a local workerd driven by the repository's Wrangler
+# plus a local D1 database - are excluded from the CI selection and named in the log with the
+# reason. They belong to the local acceptance gate, which owns that environment. The exclusion
+# is computed from the test sources at run time, never typed in as a list of silent skips. One
+# further test needs a compiled frontend dist/, which this job does not build; it is excluded by
+# name, with its own reason, and is the only non-workerd exclusion in the file.
+#
+# Scope rule for this file: no `${{ }}` expression may read a context that is unavailable in
+# the scope that holds it. `runner` is not available in workflow-level or job-level `env`; it
+# is available inside a job step (as `${{ runner.temp }}` or the `RUNNER_TEMP` variable).
 name: RC1 acceptance
 
 on:
@@ -27,13 +37,12 @@ concurrency:
   group: rc1-acceptance-${{ github.ref }}
   cancel-in-progress: true
 
+# Literals only. Workflow-level env rejects the `runner` context, which is what made this file
+# invalid before the first job: the file was rejected at parse time and no job was created.
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
   PYTHONUNBUFFERED: '1'
-  TMPDIR: ${{ runner.temp }}
-  TEMP: ${{ runner.temp }}
-  TMP: ${{ runner.temp }}
 
 jobs:
   bridge-acceptance:
@@ -60,10 +69,120 @@ jobs:
           print('openpyxl', openpyxl.__version__, '| reportlab', reportlab.Version, '| pypdf', pypdf.__version__)
           PY
 
-      # The whole bridge suite. The RC.1-E isolation test seeds three RFQs in two tenants,
-      # exports one of them and reads the PDF back; nothing here touches a network service.
-      - name: Bridge unittest suite
-        run: python -m unittest discover -s ai_bridge -p 'test_*.py' -t . -v
+      # The bridge suite, minus the workerd/D1 runtime suites. The RC.1-E isolation test seeds
+      # three RFQs in two tenants, exports one of them and reads the PDF back; nothing selected
+      # here touches a network service. A test class leaves this selection only if it (or one of
+      # its base classes) really references the local Wrangler harness - i.e. it cannot pass
+      # without workerd/D1 - and the step prints what it ran, what it dropped and why, so the
+      # count is auditable. Exclusion is per class, not per file, so a module that mixes the two
+      # (test_owner_gateway) keeps running its pure tests. Exactly one test also needs a compiled
+      # frontend dist/, which a fresh checkout does not have; it is named individually, with its
+      # own reason, and nothing else is dropped.
+      - name: Bridge unittest suite (workerd/D1 runtime suites excluded, computed here)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          """Run the bridge suite minus every test class that needs a local workerd/D1 runtime."""
+          import importlib
+          import inspect
+          import re
+          import sys
+          import unittest
+          from pathlib import Path
+
+          REASON = 'requires local workerd/D1 (covered by the local acceptance gate)'
+          # Only a real dependency on the local Wrangler harness counts: the constant the suites
+          # shell out to, its bin path, or a `wrangler dev` invocation. A prose mention (a
+          # docstring, or '.wrangler' inside a directory skip list) does NOT exclude anything.
+          WRANGLER_MARKERS = (r'\bWRANGLER\b', r'wrangler\.js', r'wrangler\s+dev')
+
+          # The one test that needs an artifact this job does not build: a compiled frontend.
+          # tools/build-engineer-package.py refuses to package source-only trees, so with a fresh
+          # checkout (dist/ is not committed) there is nothing to assert about. Named test by
+          # test, never as a whole class or module, and the reason is printed. Delete the entry
+          # the day this job runs `pnpm build` before the suite.
+          NEEDS_BUILT_DIST = {
+              'ai_bridge.test_bridge.PackagingTests.'
+              'test_engineer_package_is_built_from_source_and_leaks_nothing':
+                  'requires a built frontend dist (dist/ is not committed and this job does not '
+                  'run pnpm build)',
+          }
+
+          def flatten(suite):
+              for item in suite:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from flatten(item)
+                  else:
+                      yield item
+
+          def needs_local_runtime(cls):
+              for base in cls.__mro__:
+                  if base in (object, unittest.TestCase):
+                      continue
+                  try:
+                      source = inspect.getsource(base)
+                  except (OSError, TypeError):
+                      continue
+                  if any(re.search(marker, source) for marker in WRANGLER_MARKERS):
+                      return True
+              return False
+
+          modules = ['.'.join(path.with_suffix('').parts)
+                     for path in sorted(Path('ai_bridge').rglob('test_*.py'))]
+
+          ran_modules, excluded_modules, excluded_classes, kept_classes = [], [], [], []
+          for name in modules:
+              module = importlib.import_module(name)
+              cases = sorted(
+                  (obj for obj in vars(module).values()
+                   if inspect.isclass(obj) and issubclass(obj, unittest.TestCase)
+                   and obj.__module__ == name),
+                  key=lambda cls: cls.__name__)
+              here_kept = [cls for cls in cases if not needs_local_runtime(cls)]
+              for cls in cases:
+                  if needs_local_runtime(cls):
+                      excluded_classes.append('%s.%s' % (name, cls.__name__))
+                  else:
+                      kept_classes.append(cls)
+              if here_kept:
+                  ran_modules.append(name)
+              elif cases:
+                  excluded_modules.append(name)
+
+          print('CI unittest selection')
+          print('  ran      (%2d modules): %s' % (len(ran_modules), ', '.join(ran_modules) or '-'))
+          print('  excluded (%2d modules): %s' % (len(excluded_modules), ', '.join(excluded_modules) or '-'))
+          for name in excluded_classes:
+              print('  excluded because %s: %s' % (REASON, name))
+
+          loader = unittest.TestLoader()
+          selected, dropped = [], []
+          for cls in kept_classes:
+              for case in flatten(loader.loadTestsFromTestCase(cls)):
+                  reason = NEEDS_BUILT_DIST.get(case.id())
+                  if reason:
+                      dropped.append((case.id(), reason))
+                  else:
+                      selected.append(case)
+          for identifier, reason in dropped:
+              print('  excluded because %s: %s' % (reason, identifier))
+          print()
+
+          if not selected:
+              print('error: no test was selected; refusing to report a green run')
+              sys.exit(2)
+
+          result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(selected))
+
+          print()
+          print('ran %d test(s) from %d class(es) in %d module(s); %d module(s) excluded entirely, '
+                '%d class(es) excluded from mixed modules because %s, %d test(s) excluded because %s'
+                % (result.testsRun, len(kept_classes), len(ran_modules), len(excluded_modules),
+                   len(excluded_classes), REASON, len(dropped),
+                   ' / '.join(sorted({reason for _, reason in dropped})) or 'nothing'))
+          sys.exit(0 if result.wasSuccessful() else 1)
+          PY
 
       # Evidence is only evidence if it still parses to the same claim: reopen every committed
       # artifact, re-extract its text, and re-assert what it may and may not contain.
