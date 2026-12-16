@@ -60,6 +60,10 @@ Status codes are `owner session / service credential` as measured on the real br
 | 21 | Backup and recovery centre | `GET|POST /api/ai/backups`, `…/{id}/{cancel,verify,download}`, `…/restore{,/preview}` — `ai_bridge/backup_api.py:66-76` | GET/POST | `backup.*`, `restore.*` | **IMPLEMENTED** (RC.2-D) | `GET /api/ai/backups` service `200`; owner `403 owner_service_credential_required` |
 | 22 | Server management centre | Worker only (`/v1/owner/servers*`, `console-api.js:547-738`) | GET/POST | owner session | **IMPLEMENTED** (RC.2-D) | 22/22 pre-existing unit tests |
 
+> RC.2-E re-measured the rows above against the same real bridge after publishing the service
+> routes they were blocked on. The audit text above is the pre-fix record and is deliberately
+> unchanged; the new measured statuses are in §5.
+
 ### The measured table (real bridge, loopback, synthetic data)
 
 ```
@@ -178,3 +182,138 @@ REAL_BRIDGE=1 node console-modules-browser-check.mjs   # same page, real ai_brid
 `python -m unittest ai_bridge.test_owner_gateway` needs `wrangler` in `owner-gateway/node_modules`;
 it is not installed here, so the 44 Worker-integration tests skip (unchanged by this unit — no file
 under `ai_bridge/` was touched).
+
+---
+
+## 5. Post-fix measurement — RC.2-E
+
+Measured at `rc2/bridge-admin` (base `7f184a5`) by `ai_bridge/test_service_admin_routes.py`:
+the real `create_app` application served by uvicorn on loopback, a real owner session, the real
+service credential, synthetic data. Every pair below is two HTTP calls and is asserted, so the
+table cannot drift from the code.
+
+```bash
+python -m unittest ai_bridge.test_service_admin_routes            # 56 tests
+node --test owner-gateway/test_console_modules.mjs               # 32/32, unchanged
+```
+
+### 5.1 The rows that changed
+
+| # | Operation | Was | Now | Route | Scope | Measured owner / service |
+|---|---|---|---|---|---|---|
+| 1 | RFQ listing | BLOCKED (404) | **IMPLEMENTED** | `GET /api/ai/central/requests` | `rfq.read` | `200` / `200` |
+| 2 | RFQ creation | BLOCKED (404) | **IMPLEMENTED** | `POST /api/ai/central/draft` `revision: 0` | `rfq.create` | `200` / `201` |
+| 3 | RFQ editing | BLOCKED (404) | **IMPLEMENTED** | `POST /api/ai/central/draft` `revision > 0` | `rfq.update` | `200` / `200` |
+| 4 | RFQ deletion | MISSING (404) | **IMPLEMENTED** | `DELETE /api/ai/central/{id}`, `POST …/{id}/delete` | `rfq.delete` + `delete_rfq` approval | `404` / `428`, then `200` |
+| 5 | Advanced search and filtering | ignored `?q=` | **IMPLEMENTED** | `GET /api/ai/central/requests?q=&platform=&limit=` | `rfq.read` | `200` (1 row) / `200` (1 row) |
+| 8 | Attachment management | BLOCKED (404) | **IMPLEMENTED (manifest + signed link)** | `GET /api/ai/attachments/{rfq}`, `POST …/{rfq}/links`, `GET /api/ai/downloads/attachment?t=` | `attachments.read` | owner blob `201/200/200` / manifest+link `200` |
+| 9 | Sector management | MISSING (404) | **READ IMPLEMENTED, WRITE REFUSED (501)** | `GET /api/ai/sectors`; `POST/PATCH/DELETE` answer `501 sector_store_unavailable` | `sectors.read` / `sectors.write` | `403` / `200` (+ `501` on write) |
+| 10 | Supplier management | BLOCKED (404) | **IMPLEMENTED** | `GET, POST /api/ai/suppliers`, `GET /{id}`, `POST /{id}/contacts`, `POST /{id}/visibility` | `suppliers.read` / `suppliers.write` | `200` / `200` (`201` on create, `200` on contact/visibility) |
+| 11 | Quotation management | BLOCKED (404) | **IMPLEMENTED** | `GET, POST /api/ai/quotations` | `quotations.read` / `rfq.update` (the tool's own scope) | `200` / `200` (`201` on create) |
+| 14 | Publishing and unpublishing | MISSING (404) | **IMPLEMENTED (honest 503)** | `POST /api/ai/rfqs/{id}/publish`, `…/unpublish` | `rfq.publish` / `rfq.unpublish` + approval | `405` (no owner route) / `428`, then `503 integration_unavailable` |
+| 15 | Email controls with manual holds | BLOCKED (404) | **IMPLEMENTED** | `GET, POST /api/ai/emails`, `GET /{id}`, `POST /{id}/{submit,hold,release,approve,send,resume,cancel}` | `mail.read` / `mail.hold` / `mail.approve` / `mail.send` | `200` / `200`; hold is a stored state |
+| 16 | Excel export | MISSING (404) | **IMPLEMENTED** | `POST /api/ai/export/excel` → signed link | `data.export` + `export_sensitive` approval when cross-tenant | `403` (service-only path) / `428`, then `200` |
+| 17 | Bridge audit | BLOCKED (404) | **IMPLEMENTED** | `GET /api/ai/audit` | `audit.read` | `200` / `200` |
+
+### 5.2 The measured table (this bridge, loopback, synthetic data)
+
+```
+operation                                                owner        service   note
+RFQ listing (GET /api/ai/central/requests)               200          200
+RFQ creation (revision 0)                                200          201
+RFQ editing (revision 1)                                 200          200
+advanced search ?q=Cement                                200 (1 row)  200 (1 row)   the filter now applies on both authorities
+RFQ deletion (DELETE /api/ai/central/{id})               404          428           service: 200 once delete_rfq is approved
+publish (POST /api/ai/rfqs/{id}/publish)                 405          503           service: 503 integration_unavailable once approved
+Excel export (POST /api/ai/export/excel)                 403          428           service: 200 once export_sensitive is approved
+activity / audit read (GET /api/ai/audit)                200          200
+supplier listing (GET /api/ai/suppliers)                 200          200
+quotation listing (GET /api/ai/quotations?rfq=…)         200          200
+sector listing (GET /api/ai/sectors)                     403          200           owner session: this path is service-only
+email list (GET /api/ai/emails)                          200          200
+email manual hold (POST /api/ai/emails/{id}/hold)        200          200           a stored state, visible to a later read
+attachment upload / download / delete (owner blob path)  201/200/200  200           service: manifest 200 with signed links, no bytes through the Worker
+approval queue read (GET /api/ai/approvals)              200          404           approvals stay an owner-session surface
+approval decision, unknown id                            404          404
+platform registry (GET /api/ai/platforms)                200          200
+backup list (GET /api/ai/backups)                        403          200           backups keep their service-only authority
+```
+
+Two owner-session codes changed because the paths are now routed: `POST /api/ai/export/excel`
+answers `403 owner_service_credential_required` (it was `404` because no route existed) and
+`POST /api/ai/central/publish` answers `405` (the path `/api/ai/central/{id}` now exists for
+`DELETE`; publishing itself is `POST /api/ai/rfqs/{id}/publish`).
+
+### 5.3 The console's own routes, against the real bridge
+
+`handleConsoleModules` against the bridge above (Node, real HTTP, stand-in D1):
+
+```
+route                       status  detail
+GET /v1/owner/rfq            200     items=0 filtered_by=worker bridge=GET /api/ai/central/requests
+POST /v1/owner/rfq (create)  201     id=RFQ-… revision=1 target=made-eg
+POST /v1/owner/rfq (edit)    200     revision=2 title_en=Cement supply (revised)
+GET /v1/owner/rfq?q=revised  200     items=1 filtered_by=worker
+DELETE /v1/owner/rfq/{id}    501     bridge_endpoint_missing
+```
+
+`GET`, `POST` and the edit now return the bridge's real answer instead of
+`404 not_found: no owner service route for …`. The console still answers `DELETE` with its own
+`501 bridge_endpoint_missing`: that shim lives in `owner-gateway/console-api.js:534-545`, which
+this unit does not own — the bridge route it asks for now exists and is measured `428` → `200`.
+
+The same page, driven in a real Chromium over CDP against `ai_bridge` itself
+(`REAL_BRIDGE=1 node console-modules-browser-check.mjs`), now completes 15 steps and the RFQ
+panel renders the bridge's own row: `1 of 1 draft(s); filter applied by the worker over
+GET /api/ai/central/requests.`, with `#rfq-rows` holding `BROWSER-RFQ-1`. That run used a
+scratch copy of the check that seeds one synthetic request and flips only the two expectations
+which encode the pre-fix truth — `test_remote_admin_bridge.mjs` expects `404` from the real
+bridge, and `console-modules-browser-check.mjs` waits for the `refused by the bridge` note. Both
+files are under `owner-gateway/`, which this unit does not own; the console unit needs to update
+them. Nothing in the page changed.
+
+### 5.4 What a service call must satisfy
+
+In order, for every route (§5.1), before the operation runs:
+
+1. **The credential.** `x-owner-service-key`, compared with `hmac.compare_digest`. Absent on a
+   console path: `401 owner session required` or `403 owner_service_credential_required`;
+   wrong: `403 owner_service_denied`; no key configured on the bridge:
+   `503 owner_service_unconfigured`. A present-but-wrong key never falls back to a session.
+2. **The scope.** `require()` against `OWNER_SERVICE_SCOPES` (default: the list in
+   `backup_api.DEFAULT_SCOPES`). A missing scope is `403 Missing scope <name>`.
+3. **The platform.** The grant is `OWNER_SERVICE_PLATFORMS` (unset = the owner's whole
+   installation). A record outside it is `403 platform_denied`; a `?platform=` outside it is
+   `403 platform_denied`; an id that is not a publication target is `422 unknown_platform`. The
+   target of a publish, a delete, an email or a hold is always re-read from the stored record,
+   and a service edit that would move a record between tenants is `403 platform_change_denied`.
+4. **The approval.** The console's service credential is owner-kind but still a backend
+   credential, so it never takes `approvals`' owner exemption
+   (`server.py:209-226 approval_client()`). `delete_rfq`, `publish_rfq`, `unpublish_rfq`,
+   `send_email`, `resume_email_sending` and `export_sensitive` therefore answer `428` until the
+   owner grants that exact operation — the same single-use, digest-bound approval an MCP client
+   needs.
+5. **The audit row.** `require()` writes the refusal or `ok (owner service)` under
+   `owner-service`, and every mutation writes a second row naming the operation
+   (`rfq.create`, `rfq.update`, `rfq.delete`, `rfq.publish`, `mail.hold`, `mail.send`,
+   `supplier.create`, `quotation.create`, `data.export`).
+
+### 5.5 Deliberately not implemented
+
+* **Sector create/rename/delete.** This store has no sector resource; `list_sectors` is an
+  aggregate over stored requests. The route authorises `sectors.write` first and then answers
+  `501 sector_store_unavailable` — a real refusal, never a silent no-op.
+* **Attachment bytes through the console.** `POST /api/ai/attachments/tickets|upload` and
+  `GET|DELETE /api/ai/attachments/blob/…` stay bound to a transfer ticket or a bearer client.
+  The console gets a manifest plus single-use signed links (`/api/ai/downloads/attachment`), so
+  the Worker is never a data path.
+* **Approvals through the service credential.** `GET, POST /api/ai/approvals` stay owner-session
+  (measured `404` for the service credential). Filing and deciding an approval is the one
+  operation the console must not be able to do for itself; in authoritative mode the Worker owns
+  it.
+* **Email `queue`/`deliver` as console actions.** The service route accepts
+  `submit|hold|release|approve|send|resume|cancel`; a `queue`/`deliver` state transition is the
+  engine's own bookkeeping and is not offered to a backend credential.
+* **A supplier update path.** `PATCH /api/ai/suppliers/{id}` does not exist: the directory
+  stores a supplier's fields at creation, and reclassification is the owner's
+  `POST /{id}/visibility`.

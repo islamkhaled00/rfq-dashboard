@@ -28,15 +28,36 @@ The one thing that is genuinely new is the *request* vocabulary: the console spe
 ``database``/``platforms``. The translation is explicit and the range is recorded in the job
 history - an archive is a point-in-time snapshot of the whole (or granted) database, so the
 range describes the request, it does not filter rows.
+
+RC.2-E widened the same surface from the two backup panels to the rest of the remote
+administration the Owner Gateway console offers: RFQ listing/creation/editing/deletion,
+publishing, Excel export, audit, email holds and sends, suppliers, quotations, sectors and an
+attachment manifest. Nothing about the guarantees above changed:
+
+* every new route names the undecorated tool body it delegates to, so the scope, the control
+  switch, the platform grant and the owner approval are the ones that tool already applies -
+  there is no second copy of those rules here and no route that skips a tool check;
+* a route with no tool behind it (an email released from a hold back to the queue, a sector
+  resource this store does not have) still calls ``require()`` through the handler it is
+  handed, so an unauthorized caller learns nothing except that it lacks the scope;
+* the caller's platform grant is configuration (``OWNER_SERVICE_PLATFORMS``), never a body
+  field: a body that names a platform can only narrow what is asked for, and the platform an
+  operation executes against is always re-read from the stored record.
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import hmac
+import json
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 
+from .authz import canonical_target, record_target
 from .store import BridgeError
 
 #: The header the Owner Gateway presents. Lower-case: Starlette normalises header names.
@@ -44,8 +65,21 @@ HEADER = 'x-owner-service-key'
 
 #: What the credential may do. The console needs exactly this; a deployment narrows it with
 #: ``OWNER_SERVICE_SCOPES`` (space or comma separated) and nothing is widened by default.
+#: RC.2-E added the CRM administration the console offers beyond its two backup panels. Every
+#: name is a scope an existing tool already enforces, so this list widens the console's reach
+#: over operations that were already defined - it does not define a second set of rules.
 DEFAULT_SCOPES = ('mcp.access', 'platforms.read', 'backup.create', 'backup.read',
-                  'backup.verify', 'backup.download', 'restore.preview', 'restore.execute')
+                  'backup.verify', 'backup.download', 'restore.preview', 'restore.execute',
+                  # RC.2-E — remote administration
+                  'rfq.read', 'rfq.create', 'rfq.update', 'rfq.delete',
+                  'rfq.publish', 'rfq.unpublish',
+                  'attachments.read', 'suppliers.read', 'suppliers.write',
+                  'quotations.read', 'sectors.read', 'sectors.write',
+                  'mail.read', 'mail.hold', 'mail.approve', 'mail.send',
+                  'audit.read', 'data.export')
+
+#: How long a signed download link stays valid (seconds).
+LINK_TTL = 120
 
 #: The credential is a service identity, not a client row: it owns no jobs and is audited by id.
 SERVICE_ID = 'owner-service'
@@ -73,6 +107,36 @@ _ROUTES = (
     ('POST', re.compile(r'^/api/ai/backups/(?P<id>[^/]+)/download$'), 'download'),
     ('POST', re.compile(r'^/api/ai/backups/(?P<id>[^/]+)/restore/preview$'), 'restore_preview'),
     ('POST', re.compile(r'^/api/ai/backups/(?P<id>[^/]+)/restore$'), 'restore'),
+    # ---- RC.2-E: the rest of the console's remote administration. A name below is dispatched
+    # to the handler `server.py` registers for it, and that handler delegates to the undecorated
+    # tool body (`rfq_list_drafts`, `delete_rfq`, `publish_rfq`, `hold_email`, ...) so the
+    # refusal a service call gets is the refusal an MCP client would get.
+    ('GET', re.compile(r'^/api/ai/central/requests$'), 'rfq_list'),
+    ('POST', re.compile(r'^/api/ai/central/draft$'), 'rfq_draft'),
+    # Soft delete: the REST verb the console uses, and the POST form the gateway documents.
+    ('DELETE', re.compile(r'^/api/ai/central/(?P<id>[^/]+)$'), 'rfq_delete'),
+    ('POST', re.compile(r'^/api/ai/central/(?P<id>[^/]+)/delete$'), 'rfq_delete'),
+    ('POST', re.compile(r'^/api/ai/rfqs/(?P<id>[^/]+)/publish$'), 'rfq_publish'),
+    ('POST', re.compile(r'^/api/ai/rfqs/(?P<id>[^/]+)/unpublish$'), 'rfq_unpublish'),
+    ('POST', re.compile(r'^/api/ai/export/excel$'), 'export_excel'),
+    ('GET', re.compile(r'^/api/ai/audit$'), 'audit'),
+    ('GET', re.compile(r'^/api/ai/emails$'), 'email_list'),
+    ('POST', re.compile(r'^/api/ai/emails$'), 'email_create'),
+    ('GET', re.compile(r'^/api/ai/emails/(?P<id>[^/]+)$'), 'email_get'),
+    ('POST', re.compile(r'^/api/ai/emails/(?P<id>[^/]+)/(?P<action>[a-z]+)$'), 'email_action'),
+    ('GET', re.compile(r'^/api/ai/suppliers$'), 'supplier_list'),
+    ('POST', re.compile(r'^/api/ai/suppliers$'), 'supplier_create'),
+    ('GET', re.compile(r'^/api/ai/suppliers/(?P<id>[^/]+)$'), 'supplier_get'),
+    ('POST', re.compile(r'^/api/ai/suppliers/(?P<id>[^/]+)/contacts$'), 'supplier_contact'),
+    ('POST', re.compile(r'^/api/ai/suppliers/(?P<id>[^/]+)/visibility$'), 'supplier_visibility'),
+    ('GET', re.compile(r'^/api/ai/quotations$'), 'quotation_list'),
+    ('POST', re.compile(r'^/api/ai/quotations$'), 'quotation_create'),
+    ('GET', re.compile(r'^/api/ai/sectors$'), 'sector_list'),
+    ('POST', re.compile(r'^/api/ai/sectors$'), 'sector_write'),
+    ('PATCH', re.compile(r'^/api/ai/sectors/(?P<id>[^/]+)$'), 'sector_write'),
+    ('DELETE', re.compile(r'^/api/ai/sectors/(?P<id>[^/]+)$'), 'sector_write'),
+    ('GET', re.compile(r'^/api/ai/attachments/(?P<rfq>[^/]+)$'), 'attachment_manifest'),
+    ('POST', re.compile(r'^/api/ai/attachments/(?P<rfq>[^/]+)/links$'), 'attachment_link'),
 )
 
 #: Route names whose request body is read; everything else must not carry one.
@@ -93,6 +157,28 @@ def configured_scopes():
     return tuple(dict.fromkeys(wanted))
 
 
+def configured_platforms():
+    """The service credential's platform grant.
+
+    ``None`` means unset: the console speaks for the owner across the whole installation, which
+    is exactly the grant the backup routes already rely on. A deployment that serves several
+    tenants from one bridge narrows it with ``OWNER_SERVICE_PLATFORMS`` (publication targets
+    such as ``made-eg``). A configured value that resolves to no target denies every platform
+    instead of widening back to the owner: a typo must fail closed, never open.
+    """
+    raw = str(os.environ.get('OWNER_SERVICE_PLATFORMS') or '').strip()
+    if not raw:
+        return None
+    resolved = []
+    for item in re.split(r'[\s,]+', raw):
+        if not item:
+            continue
+        target = canonical_target(item)
+        if target and target not in resolved:
+            resolved.append(target)
+    return tuple(resolved)
+
+
 def service_client(request):
     """The service identity behind this request, or None when it is not a service call.
 
@@ -110,7 +196,13 @@ def service_client(request):
                                'console cannot call it')
     if not hmac.compare_digest(presented.encode('utf-8'), expected.encode('utf-8')):
         raise BridgeError(403, 'owner_service_denied: the owner service credential was refused')
-    return {'id': SERVICE_ID, 'kind': 'owner', 'platform_mode': 'all', 'platforms': [],
+    targets = configured_platforms()
+    if targets is None:
+        mode, granted = 'all', []
+    else:
+        # `selected` with an empty target set is `for_client`'s `none` mode: nothing granted.
+        mode, granted = ('selected' if targets else 'none'), list(targets)
+    return {'id': SERVICE_ID, 'kind': 'owner', 'platform_mode': mode, 'platforms': granted,
             'scopes': list(configured_scopes()), 'name': 'owner service (Owner Gateway)'}
 
 
@@ -298,14 +390,163 @@ def _plan_view(ident, plan):
     }
 
 
+# ------------------------------------------------------------------ shared list filtering
+#: The record fields the console's free-text search may match. The stored record decides; no
+#: value is invented here, and a field the record does not carry simply does not match.
+_SEARCH_FIELDS = (('id',), ('reference',), ('expiry',),
+                  ('title', 'ar'), ('title', 'en'), ('company', 'ar'), ('company', 'en'),
+                  ('sector', 'ar'), ('sector', 'en'), ('location', 'ar'), ('location', 'en'),
+                  ('description', 'ar'), ('description', 'en'),
+                  ('reporting', 'reference'), ('reporting', 'platformId'))
+
+
+def _field(record, path):
+    """One field of a stored record as text, or '' when it is absent or not a string."""
+    value = record
+    for key in path:
+        if not isinstance(value, dict):
+            return ''
+        value = value.get(key)
+    return value if isinstance(value, str) else ''
+
+
+def filter_drafts(items, query=None, platform=None, limit=None):
+    """The one listing filter both authorities use: the owner session and the console.
+
+    RC.2-D measured that ``GET /api/ai/central/requests?q=Cement`` returned every row: the
+    route accepted query parameters and ignored them, so the console had to filter in the
+    Worker and report ``filtered_by: worker``. The filter lives here instead, so the answer is
+    the same whichever credential asks and it says so: ``filtered_by: bridge``.
+
+    ``platform`` is resolved with the same :func:`canonical_target` every grant uses, so an
+    unresolvable value is a 422 rather than an empty page; whether the caller *may* see that
+    platform is decided by the caller's own :class:`PlatformScope`, not here.
+    """
+    items = list(items or [])
+    target = ''
+    if platform not in (None, ''):
+        target = canonical_target(platform) or ''
+        if not target:
+            raise BridgeError(422, f'unknown_platform: {str(platform)[:64]!r} is not a '
+                                   f'publication target')
+    if limit in (None, ''):
+        bounded = 100
+    else:
+        try:
+            bounded = int(limit)
+        except (TypeError, ValueError):
+            raise BridgeError(422, 'invalid_limit: limit must be a number') from None
+        if bounded < 1:
+            raise BridgeError(422, 'invalid_limit: limit must be at least 1')
+        bounded = min(bounded, 200)
+    needle = str(query or '').strip().casefold()
+    rows = []
+    for item in items:
+        record = (item or {}).get('record') or {}
+        if target and record_target(record) != target:
+            continue
+        if needle:
+            haystack = [_field(record, path).casefold() for path in _SEARCH_FIELDS]
+            if not any(needle in value for value in haystack if value):
+                continue
+        rows.append(item)
+    return {'items': rows[:bounded], 'total': len(rows), 'scanned': len(items),
+            'limit': bounded, 'q': str(query or ''), 'platform': target,
+            'filtered_by': 'bridge'}
+
+
+# ------------------------------------------------------------------------------- links
+class Links:
+    """Signed, short-lived, single-use links to bytes this bridge already serves itself.
+
+    The Owner Gateway is not a data path: pushing an attachment or a workbook through a Worker
+    would make it one, and would put a second copy of the owner's commercial data somewhere
+    else. So a route authorises the read (scope, platform, approval) and mints a link that the
+    *browser* redeems against this origin. The link names what it may read and the digest the
+    bytes must still match, carries its own expiry, and is spent on first use.
+    """
+
+    def __init__(self, secret, ttl=LINK_TTL, clock=None):
+        self.secret = str(secret or '')
+        self.ttl = max(1, int(ttl))
+        self.clock = clock or time.time
+        self._spent = {}
+
+    def _sign(self, payload):
+        return hmac.new(self.secret.encode('utf-8'), payload, hashlib.sha256).digest()
+
+    #: Keys the token itself owns. A claim that collides with one is a bug in the caller, not a
+    #: value to drop silently: `n` is the nonce, so a claim for a file *name* is `f`.
+    RESERVED = ('k', 'e', 'n')
+
+    def issue(self, kind, claims=None):
+        """Mint one link: what it may read, how long it lives, and nothing the caller chooses."""
+        if len(self.secret) < 16:
+            raise BridgeError(503, 'download_link_unconfigured: this bridge has no signing '
+                                   'secret for download links')
+        claims = dict(claims or {})
+        clash = [key for key in claims if key in self.RESERVED]
+        if clash:
+            raise BridgeError(500, f'link_claim_reserved: {", ".join(sorted(clash))}')
+        body = {'k': str(kind), 'e': int(self.clock()) + self.ttl,
+                'n': secrets.token_hex(8)}
+        body.update(claims)
+        payload = base64.urlsafe_b64encode(
+            json.dumps(body, sort_keys=True, separators=(',', ':')).encode('utf-8'))
+        token = (payload.decode('ascii').rstrip('=')
+                 + '.' + base64.urlsafe_b64encode(self._sign(payload)).decode('ascii').rstrip('='))
+        return {'token': token, 'expires_at': int(body['e'] * 1000),
+                'expires_in': self.ttl, 'single_use': True}
+
+    def redeem(self, token, kind):
+        """The claims of one link, or the refusal. Spends the link, so a replay finds nothing."""
+        text = str(token or '').strip()
+        if not text or len(text) > 2048 or text.count('.') != 1:
+            raise BridgeError(403, 'invalid_link: the download link is not one this bridge '
+                                   'issued')
+        encoded, signature = text.split('.')
+        try:
+            padded = encoded + '=' * (-len(encoded) % 4)
+            presented = base64.urlsafe_b64decode(signature + '=' * (-len(signature) % 4))
+            body = json.loads(base64.urlsafe_b64decode(padded.encode('ascii')))
+        except (ValueError, TypeError, binascii.Error, UnicodeError):
+            raise BridgeError(403, 'invalid_link: the download link is not one this bridge '
+                                   'issued') from None
+        if not isinstance(body, dict) or not hmac.compare_digest(
+                presented, self._sign(padded.encode('ascii'))):
+            raise BridgeError(403, 'invalid_link: the download link signature does not match')
+        if str(body.get('k') or '') != str(kind):
+            raise BridgeError(403, f"link_wrong_kind: this link is for {body.get('k')!r}, "
+                                   f'not {kind!r}')
+        now = int(self.clock())
+        try:
+            expires = int(body.get('e') or 0)
+        except (TypeError, ValueError):
+            expires = 0
+        if expires < now:
+            raise BridgeError(410, 'link_expired: the download link has expired; ask for a new one')
+        nonce = str(body.get('n') or '')
+        if nonce in self._spent:
+            raise BridgeError(410, 'link_already_used: the download link works once')
+        self._spent[nonce] = expires + 60
+        self._spent = {key: value for key, value in self._spent.items() if value > now}
+        return body
+
+
 # --------------------------------------------------------------------------------- dispatch
 class BackupApi:
     """Routes over the existing tools. Nothing here reaches a database or a file itself."""
 
-    def __init__(self, jobs, tools, origin=''):
+    def __init__(self, jobs, tools, origin='', handlers=None, links=None):
         self.jobs = jobs
         self.tools = tools          # name -> undecorated tool function, filled by server.py
         self.origin = str(origin or '').rstrip('/')
+        # RC.2-E: operations with no MCP tool behind them. Each callable receives
+        # (params, body, query) and returns (status, payload); it enforces the scope itself
+        # through the same `require()` the tools use. This dict is a name table, not an
+        # authority list: nothing here is reachable without the credential and the scope.
+        self.handlers = dict(handlers or {})
+        self.links = links or Links('')
 
     # -- helpers
     def _call(self, name, **kwargs):
@@ -319,9 +560,11 @@ class BackupApi:
         return name in _BODIES or name.startswith('restore')
 
     # -- the routes
-    def dispatch(self, name, params, data=None):
+    def dispatch(self, name, params, data=None, query=None):
         """Run one route and return (status, payload). Refusals are BridgeError, as everywhere."""
         body = _object(data)
+        if name in self.handlers:
+            return self.handlers[name](params, body, query or {})
         if name == 'platforms':
             return 200, self._platforms()
         if name == 'list':
