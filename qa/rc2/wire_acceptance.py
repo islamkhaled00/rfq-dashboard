@@ -9,7 +9,7 @@ This is the acceptance run, not a unit test. It starts two real bridges on loopb
 Between them sits RC.2-E's own CLI, executed as a subprocess exactly as the owner would run it
 (``owner_backup.py run --mode full``), then ``verify`` and ``restore-plan`` on the file it
 downloaded. The downloaded file - not a copy produced inside this script - is what the clean
-installation is asked to restore, through the ``restore_preview`` and ``restore_execute`` tools.
+installation is asked to restore, through the ``restore_preview`` and ``restore_apply`` tools.
 
 Nothing leaves the machine: two loopback listeners, temporary directories, synthetic records,
 no connector, no mail, no publication. Every stage prints its own evidence and the run exits
@@ -328,8 +328,8 @@ def main(argv):
             if any(c.get('severity') == 'error' for c in preview['conflicts']):
                 raise SystemExit('FAILED: the preview reports blocking conflicts')
 
-            step('6. restore_execute into the clean installation')
-            result = bridge.call('restore_execute', {
+            step('6. restore_apply into the clean installation')
+            result = bridge.call('restore_apply', {
                 'path': str(downloaded), 'confirm': sidecar['plain_sha256'], 'mode': 'full'})
             say(f'  journal      {result["journal_id"]}  status={result["status"]}  '
                 f'writes={result["writes"]}')

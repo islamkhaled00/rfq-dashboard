@@ -49,7 +49,7 @@ name, so the scopes are the tools' scopes and the refusals are the tools' refusa
 | `POST /api/ai/backups/{id}/verify` | `backup_verify` | `backup.verify` | `200 {verified,sha256}` |
 | `POST /api/ai/backups/{id}/download` | `backup_download_link` | `backup.download` | `200 {url,expires_at,...}` |
 | `POST /api/ai/backups/{id}/restore/preview` | `restore_preview` | `restore.preview` | `200 plan` |
-| `POST /api/ai/backups/{id}/restore` | `restore_execute` | `restore.execute` | `200 restore` |
+| `POST /api/ai/backups/{id}/restore` | `restore_apply` | `restore.execute` | `200 restore` |
 
 `GET /api/ai/platforms` is also the owner session's route; the service credential is checked
 first and only decides the answer when the header is present. `OWNER_SERVICE_SCOPES` narrows the
@@ -70,7 +70,7 @@ A job archive is the RC.2-A portable artifact, not a copy of this layer's own ma
 `checksums.sha256`, a manifest with a `schema_version`, the Africa/Cairo range it really covered,
 and - for an incremental - the parent it continues and the deletions it recorded. `backup_create`
 honours `kind` (`full`, `selective`, `incremental`); an incremental with no live parent is refused
-rather than built as a full copy. `restore_preview` and `restore_execute` accept that artifact
+rather than built as a full copy. `restore_preview` and `restore_apply` accept that artifact
 directly: an archive already in the engine's own intake layout is passed through untouched, and a
 portable one is verified and re-shaped for the engine in a throw-away directory, with an `intake`
 block saying what was carried and what was not. The confirmation argument stays the SHA-256 of the

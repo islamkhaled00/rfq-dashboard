@@ -692,7 +692,7 @@ class BackupApi:
         if not digest:
             raise BridgeError(409, 'archive_digest_missing: this job recorded no SHA-256, so a '
                                    'restore cannot be confirmed')
-        result = self._call('restore_execute', path=str(path), confirm=digest, mode=mode,
+        result = self._call('restore_apply', path=str(path), confirm=digest, mode=mode,
                             platform=platform, update_existing=update_existing)
         return {'id': str(job['id']), 'job_id': str(job['id']),
                 'state': 'completed' if result.get('status') == 'complete' else 'failed',

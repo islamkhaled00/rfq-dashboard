@@ -45,7 +45,7 @@ export const OPERATION_POLICY = {
   list_sectors: { scope: 'sectors.read', platform: 'optional', record: 'none' },
   list_suppliers: { scope: 'suppliers.read', platform: 'optional', record: 'none' },
   publish_rfq: { scope: 'rfq.publish', platform: 'required', record: 'required' },
-  restore_execute: { scope: 'restore.execute', platform: 'optional', record: 'none' },
+  restore_apply: { scope: 'restore.execute', platform: 'optional', record: 'none' },
   restore_preview: { scope: 'restore.preview', platform: 'optional', record: 'none' },
   restore_rfq: { scope: 'rfq.restore', platform: 'required', record: 'required' },
   resume_email_sending: { scope: 'mail.send', platform: 'required', record: 'required' },

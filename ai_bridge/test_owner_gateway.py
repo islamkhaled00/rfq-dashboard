@@ -253,6 +253,16 @@ class WorkerIntegrationTests(unittest.TestCase):
                                     headers=cls.headers)
             assert created.status_code == 200, created.text
 
+        # The console's credential form is a picker filled from the bridge's platform registry
+        # (`GET /v1/owner/platforms` -> `GET /api/ai/platforms`), never from a hardcoded list,
+        # so the registry has to carry the two synthetic targets this suite grants. Without it
+        # the picker has no options and the browser checks cannot create a scoped client.
+        for ident, label in (('made-eg', 'Made in Egypt'), ('tenders-sa', 'Tenders Saudi Arabia')):
+            registered = cls.http.post('/api/ai/platforms', headers=cls.headers, json={
+                'id': ident, 'name': label, 'api_base': f'https://{ident}.example.com',
+                'auth_method': 'api_key', 'capabilities': ['list', 'read'], 'site_url': ''})
+            assert registered.status_code == 200, registered.text
+
     @classmethod
     def tearDownClass(cls):
         try:
@@ -277,6 +287,9 @@ class WorkerIntegrationTests(unittest.TestCase):
                 else:
                     os.environ[key] = value
             if getattr(cls, 'tmp', None):
+                # The backup runner is app-owned: close it before the data directory goes away.
+                if getattr(cls, 'app', None) is not None:
+                    cls.app.backup_jobs.close()
                 cls.tmp.cleanup()
 
     # ---------- helpers ----------

@@ -1006,7 +1006,7 @@ class Restore:
                                 if target not in set(allowed_targets))
                 if denied:
                     _refuse(403, 'platform_denied',
-                            f'restore_execute would write {", ".join(denied)}')
+                            f'restore_apply would write {", ".join(denied)}')
             blocking = [conflict for conflict in plan['conflicts']
                         if conflict.get('severity') == 'error']
             if blocking:

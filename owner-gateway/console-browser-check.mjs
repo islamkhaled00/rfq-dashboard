@@ -32,8 +32,18 @@ const login = await context.request.post(BASE + '/v1/owner/login', { data: { tok
 if (login.status() !== 200) throw new Error('owner login failed: ' + login.status() + ' ' + (await login.text()).slice(0, 200));
 const page = await context.newPage();
 page.on('pageerror', (error) => errors.push('pageerror: ' + error.message));
+const refusals = [];
 page.on('console', (message) => {
-  if (message.type() === 'error') errors.push('console: ' + message.text());
+  // The RFQ relay's documented refusal arrives as a generic "Failed to load resource" line; the
+  // response listener below records its URL and status, which is what is asserted by name.
+  if (message.type() === 'error' && !message.text().includes('Failed to load resource')) {
+    errors.push('console: ' + message.text());
+  }
+});
+// The URL behind a failed request, not just the browser's generic message, so a missing route
+// is named in the failure instead of counted.
+page.on('response', (response) => {
+  if (response.status() >= 400) refusals.push(response.status() + ' ' + new URL(response.url()).pathname);
 });
 
 await page.goto(BASE + '/owner', { waitUntil: 'networkidle' });
@@ -82,14 +92,38 @@ assert.ok(afterEdit.includes(firstId), 'row disappeared after saving the grant')
 step('platform grant edited from the console');
 
 // --- create a client through the form ----------------------------------------------
+// RC.2-D (7f184a5) replaced the free-text `platforms` input with a `<select multiple>` filled
+// from the bridge's platform registry through `/v1/owner/platforms`; the Worker refuses a grant
+// the registry does not list. So the picker is driven, not typed into - and its population is
+// asserted, because an empty registry is exactly why this step used to fail. Because every
+// `refresh()` re-renders that picker, the page is allowed to settle first: a refresh landing
+// between the selection and the submit would clear the grant.
+await page.waitForLoadState('networkidle');
 const name = 'browser-check-' + Date.now().toString(36);
 await page.fill('#create-form [name=name]', name);
 await page.selectOption('#create-form [name=kind]', 'chatgpt').catch(() => {});
 await page.fill('#create-form [name=scopes]', 'mcp.access rfq.read');
-await page.fill('#create-form [name=platforms]', 'made-eg');
+const picker = page.locator('#create-form [name=platforms]');
+// The picker is filled after boot by `loadPlatforms()`; wait for the registry's answer instead
+// of reading it the instant the client list renders.
+await page.waitForFunction(() => [...document.querySelectorAll('#create-platforms option')]
+  .some((option) => option.value === 'made-eg'), null, { timeout: 30000 }).catch(async (error) => {
+  console.error('BODY:', (await page.innerText('body')).slice(0, 900));
+  throw error;
+});
+const grants = await picker.locator('option').evaluateAll((nodes) => nodes.map((node) => node.value).filter(Boolean));
+assert.ok(grants.includes('made-eg'), 'the bridge platform registry did not fill the grant picker: ' + grants.join('|'));
+await picker.selectOption(['made-eg']);
 await page.selectOption('#create-form [name=platform_mode]', 'selected').catch(() => {});
 await page.click('#create-form button[type=submit]');
-await page.waitForFunction((label) => document.body.innerText.includes(label), name, { timeout: 30000 });
+try {
+  await page.waitForFunction((label) => document.body.innerText.includes(label), name, { timeout: 30000 });
+} catch (error) {
+  // A refused creation is the interesting case, so the console's own notice is printed.
+  console.error('BODY:', (await page.innerText('body')).slice(0, 1200));
+  console.error('NOTICE:', await page.innerText('#notice').catch(() => 'n/a'));
+  throw error;
+}
 const secret = await page.innerText('#secret').catch(() => '');
 assert.ok(secret.includes('New secret'), 'the created client token was not shown');
 step('client created from the console');
@@ -105,16 +139,35 @@ await page.waitForTimeout(800);
 step('enable/disable toggles from the console');
 
 // --- security controls -------------------------------------------------------------
+// RC.2-D (7f184a5) made `refresh()` reload the module panels as well (backup centre, servers,
+// RFQ relay, approvals), so a control's label is re-rendered after several round trips. Wait for
+// the label the click is supposed to produce instead of sleeping a fixed 800ms - the fixed wait
+// is what made this step read the pre-click DOM.
+async function toggleControl(label) {
+  const locator = page.locator('#controls button', { hasText: label });
+  const before = (await locator.innerText()).trim();
+  const want = before.endsWith('on') ? 'off' : 'on';
+  await locator.click();
+  try {
+    await page.waitForFunction(([text, expected]) => {
+      const button = [...document.querySelectorAll('#controls button')]
+        .find((item) => item.textContent.trim().startsWith(text));
+      return Boolean(button) && button.textContent.trim().endsWith(expected);
+    }, [label, want], { timeout: 30000 });
+  } catch (error) {
+    console.error('NOTICE:', await page.innerText('#notice').catch(() => 'n/a'));
+    throw new Error(label + ' never became ' + want + ' (still ' + before + ')');
+  }
+  return [before, (await locator.innerText()).trim()];
+}
+
 const controls = await page.$$eval('#controls button', (items) => items.map((b) => b.innerText));
 assert.ok(controls.some((text) => text.startsWith('kill_switch')), 'no kill-switch control: ' + controls.join('|'));
-const mcp = page.locator('#controls button', { hasText: 'enable_mcp' });
-const before = await mcp.innerText();
-await mcp.click();
-await page.waitForTimeout(800);
-const after = await page.locator('#controls button', { hasText: 'enable_mcp' }).innerText();
+const [before, after] = await toggleControl('enable_mcp');
 assert.notEqual(before, after, 'the control did not change: ' + before);
-await page.locator('#controls button', { hasText: 'enable_mcp' }).click();
-await page.waitForTimeout(600);
+const [restored, again] = await toggleControl('enable_mcp');
+assert.equal(restored, after, 'the control did not return to its previous label: ' + restored);
+assert.notEqual(again, restored, 'the control could not be switched back: ' + again);
 step('security controls render and toggle');
 
 if (OUT) {
@@ -123,5 +176,13 @@ if (OUT) {
 }
 
 await browser.close();
+// RC.2-D ships `GET /v1/owner/rfq` as WIRED, BLOCKED AT THE BRIDGE
+// (`docs/rc2/REMOTE_ADMIN_MATRIX.md` row 1): the Worker relays the bridge's
+// `404 not_found: no owner service route for /api/ai/central/requests` and the panel prints that
+// refusal. It is the documented answer for this bridge, so it is allowed by name - and only that
+// one: any other refused request still fails the check.
+const unexpected = refusals.filter((entry) => entry !== '404 /v1/owner/rfq');
+assert.deepEqual(unexpected, [], 'unexpected refused requests: ' + refusals.join('; '));
 assert.deepEqual(errors, [], 'browser reported errors: ' + errors.join('; '));
-console.log(JSON.stringify({ ok: true, steps, rows: rows.length }));
+console.log(JSON.stringify({ ok: true, steps, rows: rows.length,
+  documented_refusals: [...new Set(refusals)] }));

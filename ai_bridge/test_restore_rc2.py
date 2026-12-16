@@ -673,13 +673,13 @@ class ToolRegistrationTests(unittest.TestCase):
         from ai_bridge import approvals, gateway, server
 
         self.assertEqual(server.TOOL_SCOPES['restore_preview'], 'restore.preview')
-        self.assertEqual(server.TOOL_SCOPES['restore_execute'], 'restore.execute')
+        self.assertEqual(server.TOOL_SCOPES['restore_apply'], 'restore.execute')
         self.assertIn('restore_preview', server.TOOLS)
-        self.assertIn('restore_execute', server.TOOLS)
+        self.assertIn('restore_apply', server.TOOLS)
         self.assertIn('restore.preview', server.SCOPES)
         self.assertIn('restore.execute', server.SCOPES)
         self.assertIn('restore.execute', gateway.SCOPES)
-        self.assertIn('restore_execute', approvals.SENSITIVE)
+        self.assertIn('restore_apply', approvals.SENSITIVE)
 
         SCRATCH.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=SCRATCH,
@@ -688,7 +688,10 @@ class ToolRegistrationTests(unittest.TestCase):
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
             sock.close()
-            server.create_app(Path(folder), port, 'http://127.0.0.1:8788')
+            # The app is built without its ASGI lifespan here, so nothing closes the backup job
+            # runner for us; the pool is lazy, but closing it is what keeps this temporary data
+            # directory deletable on Windows either way.
+            app = server.create_app(Path(folder), port, 'http://127.0.0.1:8788')
             store = Store(folder)
             client = gateway.Gateway(store).create_client(
                 'restore-runner', ['mcp.access', 'restore.preview', 'restore.execute'],
@@ -701,22 +704,23 @@ class ToolRegistrationTests(unittest.TestCase):
                     'bad-runner', ['mcp.access', 'restore.publish'], kind='engineer',
                     platform_mode='none')
             self.assertIn('Invalid scope list', str(caught.exception))
+            app.backup_jobs.close()
 
-    def test_restore_execute_needs_an_owner_approval_even_for_an_owner_key(self):
+    def test_restore_apply_needs_an_owner_approval_even_for_an_owner_key(self):
         from ai_bridge import approvals
         SCRATCH.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=SCRATCH,
                                      ignore_cleanup_errors=True) as folder:
             gate = approvals.Approvals(Store(folder))
             with self.assertRaises(BridgeError) as caught:
-                gate.consume({'id': 'engineer-1', 'kind': 'engineer'}, 'restore_execute',
+                gate.consume({'id': 'engineer-1', 'kind': 'engineer'}, 'restore_apply',
                              'archive', {'sha256': 'a' * 64})
             self.assertIn('approval_required', str(caught.exception))
             # The tool passes exempt_owner=False: a backend owner key is still a credential,
             # so only the independent owner gateway can authorise the batch.
             with self.assertRaises(BridgeError) as caught:
                 gate.consume({'id': 'owner-1', 'kind': 'owner', 'platform_mode': 'all'},
-                             'restore_execute', 'archive', {'sha256': 'a' * 64},
+                             'restore_apply', 'archive', {'sha256': 'a' * 64},
                              exempt_owner=False)
             self.assertIn('approval_required', str(caught.exception))
 

@@ -208,7 +208,14 @@ def scan_text(path, text):
 
 
 def scan_payload(payload, forbidden_substrings=FORBIDDEN_SUBSTRINGS):
-    """Secret findings plus the legacy substring tripwire for every packaged file."""
+    """Secret findings plus the legacy substring tripwire for every packaged file.
+
+    One exemption, and only one: a line that *declares* the marker set is a guard, not a
+    credential. The bridge's own scrubber names the markers it strips
+    (``ai_bridge/backup.py``: ``SECRET_MARKERS = (...)``), and the repository's production-safety
+    test already exempts exactly those lines from the same scan. Every other line, in every
+    packaged file, is still scanned byte for byte.
+    """
     findings = []
     for path in sorted(payload):
         blob = payload[path]
@@ -217,11 +224,18 @@ def scan_payload(payload, forbidden_substrings=FORBIDDEN_SUBSTRINGS):
         except UnicodeDecodeError:
             continue    # binary assets carry no assignable secret
         lowered = text.lower()
+        # Split on '\n' only, so the index matches the line number computed from the offset.
+        lines = lowered.split('\n')
         for needle in forbidden_substrings:
-            if needle.lower() in lowered:
-                findings.append({'rule': 'forbidden_substring', 'severity': 'high', 'path': path,
-                                 'line': lowered.count('\n', 0, lowered.index(needle.lower())) + 1,
-                                 'value': needle})
+            needle_low = needle.lower()
+            start = lowered.find(needle_low)
+            while start != -1:
+                line_no = lowered.count('\n', 0, start) + 1
+                if not lines[line_no - 1].lstrip().startswith('secret_markers'):
+                    findings.append({'rule': 'forbidden_substring', 'severity': 'high',
+                                     'path': path, 'line': line_no, 'value': needle})
+                    break
+                start = lowered.find(needle_low, start + len(needle_low))
         findings.extend(scan_text(path, text))
     return findings
 

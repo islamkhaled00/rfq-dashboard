@@ -302,7 +302,7 @@ class BackupJobs:
     def __init__(self, store, *, root=None, secret='', max_concurrent=None, max_queue=None,
                  retention_hours=None, token_ttl=None, max_archive_bytes=None,
                  max_attempts=DEFAULT_MAX_ATTEMPTS, runner=None, backup_service=None,
-                 clock=None):
+                 auto_start=False, maintenance_seconds=0, clock=None):
         self.store = store
         #: The RC.2-A builder. ``None`` means "build one from this store on first use", which
         #: keeps the store, the archive directory and the archive format in a single hand.
@@ -331,6 +331,13 @@ class BackupJobs:
                                                       DEFAULT_MAX_ARCHIVE_BYTES // (1024 * 1024),
                                                       minimum=1) * 1024 * 1024)
         self.max_attempts = max(1, int(max_attempts))
+        #: True for the runner a live application owns: nothing is started at construction, and
+        #: the first submitted job or the first status poll arms it (see ``ensure_started``).
+        #: False (the library default) keeps ``start()`` the only way to run the pool, so a
+        #: caller that means "nothing owns this work" gets exactly that.
+        self.auto_start = bool(auto_start)
+        #: Seconds between retention passes, once the pool is running.
+        self.maintenance_seconds = float(maintenance_seconds or 0)
         self.clock = clock or time.time
         self._runner = runner or self.service_archive
         self._lock = threading.RLock()
@@ -388,6 +395,11 @@ class BackupJobs:
                 'archive, size')
 
     def get(self, job_id):
+        # A status poll is the second point where the runner is genuinely needed: it starts the
+        # pool (once) so a job resumable after a restart is picked up even when nothing is being
+        # submitted. Reading a row on its own never needs a thread, so `ensure_started` is a
+        # no-op once the pool is up and stays a no-op after `close()`.
+        self.ensure_started()
         with self.store.tx() as db:
             row = db.execute(f'SELECT {self._COLUMNS} FROM backup_jobs WHERE id=?',
                              (str(job_id),)).fetchone()
@@ -457,6 +469,7 @@ class BackupJobs:
 
     def list(self, client_id=None, limit=50):
         """Newest first. ``client_id=None`` is the owner view; everyone else sees their own."""
+        self.ensure_started()
         query = f'SELECT {self._COLUMNS} FROM backup_jobs'
         params = []
         if client_id is not None:
@@ -531,6 +544,8 @@ class BackupJobs:
                 retry_after=10, limit=self.max_concurrent)
         if self._closed:
             raise BridgeError(503, 'backup_closed: this job runner has been shut down')
+        # The first submitted job is the first point a job runner is actually needed.
+        self.ensure_started()
         ident = 'bj-' + secrets.token_hex(8)
         stamp = self.clock()
         with self.store.tx() as db:
@@ -625,8 +640,33 @@ class BackupJobs:
         return recovered
 
     # ------------------------------------------------------------------ worker pool
-    def start(self, maintenance_seconds=0):
+    def ensure_started(self):
+        """Arm an application-owned pool on first use, and never twice.
+
+        ``auto_start`` is what makes this method meaningful: a runner built for a live
+        application (``create_app``) is armed here, at the first submitted job or the first
+        status poll, and a runner built directly by a caller is untouched - there ``start()``
+        is still the only thing that runs the pool.
+
+        The pool is lazy on purpose. Building the application (a test, a script, a read-only
+        probe, the owner's own tooling) must not start a thread that polls this store: on
+        Windows an open SQLite handle is an undeletable file, so an eager pass outliving the
+        process that built the app turns every later ``rmtree`` of the data directory into
+        ``WinError 32``. After ``close()`` this is a no-op: a shut-down runner stays shut down.
+        """
+        if not self.auto_start:
+            return self
+        with self._lock:
+            # `_stop` set means a caller stopped this runner (or closed it) deliberately: a later
+            # poll must not resurrect the threads behind that decision. An explicit `start()`
+            # clears the flag and is the only way back.
+            if self._closed or self._threads or self._stop.is_set():
+                return self
+        return self.start(self.maintenance_seconds)
+
+    def start(self, maintenance_seconds=None):
         """Start the pool. Idempotent: a second call is a no-op."""
+        seconds = self.maintenance_seconds if maintenance_seconds is None else maintenance_seconds
         with self._lock:
             if self._threads:
                 return self
@@ -641,9 +681,9 @@ class BackupJobs:
                                           daemon=True)
                 thread.start()
                 self._threads.append(thread)
-            if maintenance_seconds:
+            if seconds:
                 self._maintenance = threading.Thread(target=self._maintain,
-                                                     args=(float(maintenance_seconds),),
+                                                     args=(float(seconds),),
                                                      name='backup-maintenance', daemon=True)
                 self._maintenance.start()
         return self
