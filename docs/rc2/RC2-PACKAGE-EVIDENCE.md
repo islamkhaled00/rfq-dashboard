@@ -8,23 +8,28 @@ owner archive was used.
 
 | | value |
 |---|---|
-| Source commit | `2342fb23a1717761c249d4a7987d7396061dad58` — `test(rc2-jobs): wait for the host, not for a leak…` |
-| Branch | `rc2/pack` (worktree `rc2-pack`, base `v19-rc2` scope-frozen) |
+| Product commit | `2342fb23a1717761c249d4a7987d7396061dad58` — `test(rc2-jobs): wait for the host…` (v19-rc2, scope frozen) |
+| Build commit | `ce65b7559ff0…` on `rc2/pack` — its parent is the product commit; it adds only this builder and packaging documents, so the runtime bytes are the frozen ones |
+| Branch | `rc2/pack` (worktree `rc2-pack`, base `v19-rc2`) |
 | Builder | `tools/build-rc2-packages.py` (conventions imported from `tools/build-engineer-package.py`) |
 | Build command | `python tools/build-rc2-packages.py --deterministic` → exit 0 |
 | Verify command | `python tools/build-rc2-packages.py --verify interop` → exit 0, 4/4 groups |
-| Evidence files | `dist/rc2-packages.json`, `dist/rc2-verify-interop.json` (`dist/` is git-ignored) |
+| Evidence files | `dist/rc2-packages.json` (build), `dist/rc2-verification.json` (all four groups; `dist/` is git-ignored) |
 
 ## 1. The three artifacts
 
 | Package | Bytes | Entries | SHA-256 |
 |---|---|---|---|
-| `RFQ-Desk-Engineer-RC2.zip` | **4,614,568** | 532 (530 listed + manifest + sums) | `a26133e755f70b816af3ab56f8f10a795e295996fdcb147b45be3479692c2322` |
-| `RFQ-Owner-Cloudflare-RC2.zip` | **81,293** | 16 (14 listed + manifest + sums) | `cdfc070a43173e7bcc443e5491d3c8539c075fedefb4985cf9d41301cd4cb657` |
-| `RFQ-Owner-Local-Backup-RC2.zip` | **51,004** | 9 (7 listed + manifest + sums) | `cdf82044906bed1e4aae0efc086eeed39ba8f8d10d64b2ccd2827aac58851c72` |
+| `RFQ-Desk-Engineer-RC2.zip` | **4,614,545** | 532 (530 listed + manifest + sums) | `c78a071a99c5ecbf86734d372cee159e94883c7b1efa8015c961e34a8fb66a5c` |
+| `RFQ-Owner-Cloudflare-RC2.zip` | **81,278** | 16 (14 listed + manifest + sums) | `c4d387f3cf90b4dba26b9218851bb20237a06957a1e3a9538b2eb3add6c69e4f` |
+| `RFQ-Owner-Local-Backup-RC2.zip` | **50,993** | 9 (7 listed + manifest + sums) | `aec49af197d825d73ee2309722fdb25f2e0df8aa3548799c4e5b41927ff41ac3` |
 
-Each archive is byte-identical on a rebuild of this tree (`--deterministic` pins the entry
-timestamps to the source commit date) and carries:
+Each archive is byte-identical on a rebuild of this tree: `--deterministic` pins the entry
+timestamps to the build commit's date, and a second `--deterministic` build at `ce65b75`
+reproduced all three hashes (`sha256sum -c`: OK/OK/OK). `manifest.json` records the commit it was
+built from — `ce65b75`, whose parent is the product commit `2342fb2` and whose only additions are
+the builder and the packaging documents, none of which changes a runtime byte. Each archive
+carries:
 
 * `manifest.json` — every file with its size and SHA-256, the source commit/branch/date, the
   totals, the packaged checks, and every low-severity scan note;
@@ -32,7 +37,7 @@ timestamps to the source commit date) and carries:
   (the engineer name is the one its own `scripts/verify-package.py` expects);
 * `VERSION.json` — package name, release `RC.2`, version `v19-rc2`, source commit.
 
-### Engineer (532 entries, 10,351,148 bytes uncompressed)
+### Engineer (532 entries, 10,351,137 bytes uncompressed)
 
 `app/backend/ai_bridge/` (28 modules incl. `backup.py`, `backup_api.py`, `backup_jobs.py`,
 `backup_intake.py`, `restore.py`) · `app/frontend/` source + **the built UI** (106 files,
@@ -182,9 +187,9 @@ env.AUDIENCE ("rfq-owner-gateway")               Environment Variable
 **packaged** owner tool, with the **packaged** console module in the same loop.
 
 ```
-[engineer]  bridge_started                 packaged bridge answering on http://127.0.0.1:63275
+[engineer]  bridge_started                 packaged bridge answering on http://127.0.0.1:49384
             owner_bootstrap                GET /api/ai/bootstrap -> 303, owner session cookie received
-            owner_credential               client c3034496d8277871 kind=owner mode=all scopes=7
+            owner_credential               client 4ff6272a0003403b kind=owner mode=all scopes=7
             intake_enabled                 POST /api/ai/config -> 200, intake enabled by the owner
             platform_registered            POST /api/ai/platforms -> 200, target 'made-eg'
                                            registered (disabled, synthetic, no connector)
@@ -193,17 +198,17 @@ env.AUDIENCE ("rfq-owner-gateway")               Environment Variable
 [owner-lb]  tool_prepared                  keygen + owner-only credential file + config (loopback)
             run_refused_without_approval   exit 2: approval_required: backup_create on database
                                            needs an owner approval (request one for params 2aaef98dd5a3) (428)
-            approval_requested             POST /api/ai/approvals -> 200 id=ErwAavqYfjDzyXVz53zoe_f8
+            approval_requested             POST /api/ai/approvals -> 200 id=db1SKqM10-5XUeFL8-fp0lJp
             approval_granted               owner decision -> 200 approved=true
-            backup_job_end_to_end          exit 0, archive owner-backup-full-20261216T214403Z-bj73649d.zip.enc
-                                           11,148 bytes (job bj-73649d14e0c85c70, kind full, completed)
+            backup_job_end_to_end          exit 0, archive owner-backup-full-20261216T215458Z-bjfcf74d.zip.enc
+                                           11,152 bytes (job bj-fcf74dca382c7649, kind full, completed)
             packaged_verify                container + members + digest verified from the extracted tool
-            packaged_restore_plan          Restore plan for owner-backup-full-20261216T214403Z-…zip.enc
-[owner-cf]  console_sees_local_job         GET /v1/owner/backups -> 200, 1 job: bj-73649d14e0c85c70
+            packaged_restore_plan          Restore plan for owner-backup-full-20261216T215458Z-…zip.enc
+[owner-cf]  console_sees_local_job         GET /v1/owner/backups -> 200, 1 job: bj-fcf74dca382c7649
                                            state=completed kind=full
             console_refused_without_approval  POST {kind: full} -> 428 (the Worker has no second way in)
             console_creates_selective_job  POST {kind: selective, platforms: [made-eg]} -> 202
-                                           job bj-eb77e4791c3852c1 state=queued
+                                           job bj-7d3fc142130a6d36 state=queued
 ```
 
 Exit codes: 18/18 steps, group exit 0. What this proves, in one run:
