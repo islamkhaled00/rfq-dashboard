@@ -1,0 +1,37 @@
+{
+  "base_url": "https://rfq-desk-engineer.example.com",
+  "token_file": "C:\\RFQ-Owner-Backup\\secrets\\backup-token.txt",
+  "backup_dir": "C:\\RFQ-Owner-Backup\\backups",
+  "log_dir": "C:\\RFQ-Owner-Backup\\logs",
+  "key_file": "C:\\RFQ-Owner-Backup\\keys\\backup.key",
+  "encrypt": true,
+  "allow_plaintext": false,
+  "encrypt_chunk": 4194304,
+  "retention": {
+    "full": 8,
+    "incremental": 14,
+    "archive": null
+  },
+  "poll": {
+    "interval": 5,
+    "timeout": 7200
+  },
+  "download_timeout": 120,
+  "download_backoff": 2,
+  "schedule": {
+    "incremental": {
+      "time": "02:15"
+    },
+    "full": {
+      "day": "SUN",
+      "time": "03:15"
+    },
+    "archive": {
+      "day": "1",
+      "time": "04:15"
+    }
+  },
+  "notify": {
+    "toast": false
+  }
+}

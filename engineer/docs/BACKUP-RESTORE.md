@@ -106,7 +106,7 @@ by design, so you need to re-consume the new one.
 
 1. `backup.py --data-dir /srv/rfq-data --out /tmp/drill`
 2. `restore.py --archive /tmp/drill/rfq-backup-*.zip --data-dir /tmp/drill-data`
-3. `db/init-db.py --check --data-dir /tmp/drill-data` → 27 tables, integrity ok
+3. `db/init-db.py --check --data-dir /tmp/drill-data` → 31 tables, integrity ok
 4. Start a bridge against the restored copy on an unused port and read one RFQ through the
    owner UI; confirm attachments open.
 5. Delete `/tmp/drill*` (it is a full copy of commercial data).

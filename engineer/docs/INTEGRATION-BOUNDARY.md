@@ -25,7 +25,7 @@ is the most expensive mistake available here, so it is written down explicitly.
 | Contracts, tool registry, OpenAPI, scopes | yes, generated | cannot drift from the code |
 | Contract acceptance test, mock connector | yes | clearly labelled non-production |
 | Install/start/health/backup/restore scripts | yes | tested offline (§5 of `INSTALL.md`) |
-| Bridge schema snapshot | yes (`db/schema.sql`) | 27 tables, generated |
+| Bridge schema snapshot | yes (`db/schema.sql`) | 31 tables, generated |
 | Deployment: systemd, nginx, env template | yes | placeholders only |
 
 ## 2. What the engineer never receives, and must never ask for

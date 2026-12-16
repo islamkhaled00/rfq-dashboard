@@ -1,4 +1,4 @@
-# RFQ Desk — RC.1 engineer package: install and run
+# RFQ Desk — RC.2 engineer package: install and run
 
 This archive is the **engineer-hosted half** of RFQ Desk: the Python bridge, the frontend
 source and its build assets, the deployment material, and the integration contracts. The
@@ -22,9 +22,10 @@ app/backend/ai_bridge/            the bridge (MCP + owner REST + SQLite store). 
 app/requirements.txt             Python dependency inventory (pinned)
 app/frontend/                     frontend source, public build assets, lockfile and build config
 app/frontend/public/              assets Vite copies verbatim (fonts, icons, rfq-module)
-db/schema.sql                     generated snapshot of the bridge schema (27 tables + indexes)
+db/schema.sql                     generated snapshot of the bridge schema (31 tables + indexes)
 db/init-db.py                     offline schema initialisation / verification
 db/README.md                      what the schema is, and what is deliberately owner-side
+db/MIGRATIONS.md                  every in-process DDL statement this release applies (generated)
 
 scripts/install.sh                create the venv, the data directory and the env file
 scripts/start-bridge.sh           start the bridge with the env file applied
@@ -41,7 +42,8 @@ deploy/systemd/rfq-bridge.service systemd unit (bridge)
 deploy/systemd/rfq-ui.service     systemd unit (static UI)
 deploy/nginx/rfq-desk.conf        reverse-proxy example (TLS, /api/ai, streaming uploads)
 
-docs/                             operations, troubleshooting, backup/restore, integration
+docs/                             operations, troubleshooting, backup/restore, integration,
+                                  and the RC.2 backup/restore API reference (BACKUP-API.md)
 contracts/                        connector + auth contracts (the integration you will implement)
 generated/                        tool registry, scopes, OpenAPI, dependency inventory
 examples/                         env and platform-registration examples (placeholders)
@@ -165,7 +167,7 @@ owner session or a client bearer token, and that is the correct answer.
 | package re-check | `python3 scripts/verify-package.py` | `verified: N files` |
 | environment | `python3 scripts/health-check.py` | exit 0, `"status": "ok"` |
 | runtime contract | `python3 scripts/smoke-test.py` | exit 0, `"passed": true` |
-| schema | `python3 db/init-db.py --check --data-dir /srv/rfq-data` | 27 tables, `integrity ok` |
+| schema | `python3 db/init-db.py --check --data-dir /srv/rfq-data` | 31 tables, `integrity ok` |
 | UI assets | `test -f app/frontend/dist/index.html` | present in the archive (no build needed) |
 | backup | `python3 scripts/backup.py --data-dir /srv/rfq-data` | archive + sha256 printed |
 
