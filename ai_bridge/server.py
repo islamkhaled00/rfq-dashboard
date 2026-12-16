@@ -5,6 +5,7 @@ import binascii
 import csv
 import functools
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -205,6 +206,26 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     # ever sets it, and only `require()` reads it.
     SERVICE = contextvars.ContextVar('rfq_owner_service', default=None)
 
+    # ============================ RC.2-E addition (begin) ============================
+    def approval_client():
+        """The identity an owner approval is judged against.
+
+        `approvals` exempts an owner-kind credential with an all-platform grant, because a
+        human owner is the authority. The Owner Gateway's service credential *is* owner-kind -
+        it acts for the owner across the console - but it is still a backend credential held by
+        a Worker, so it never takes that exemption. `download_backup` and `backup_create`
+        already say so for a whole-database copy (`exempt_owner=False`); this makes the same
+        statement for every tool a service route delegates to, in one place.
+
+        The id is unchanged, so the approval a route consumes is filed against
+        `owner-service` and the audit row still names the call.
+        """
+        client = CURRENT.get() or {}
+        if SERVICE.get() is None:
+            return client
+        return {**client, 'kind': 'service'}
+    # ============================= RC.2-E addition (end) =============================
+
     def zscope():
         """Effective platform authority of the current call.
 
@@ -342,9 +363,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     def approval_gate(tool, target, params=None):
         """Sensitive operations need a single-use owner approval bound to this exact call."""
-        client = CURRENT.get() or {'id': 'legacy', 'scopes': list(SCOPES), 'platforms': [],
-                                   'platform_mode': 'none'}
-        granted = approvals.consume(client, tool, target, params if params is not None else {'id': target})
+        client = approval_client() or {'id': 'legacy', 'scopes': list(SCOPES), 'platforms': [],
+                                       'platform_mode': 'none'}
+        granted = approvals.consume(client, tool, target,
+                                    params if params is not None else {'id': target})
         if granted:
             gateway.audit(client.get('id') or 'unknown', tool, TOOL_SCOPES.get(tool, ''), True,
                           f'approval {granted} consumed')
@@ -381,10 +403,17 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     platform = ''
         return {'record': record, 'platform': platform}
 
-    def require(name, control=None):
+    def require(name, control=None, scope=None):
+        """Authorise one operation by scope.
+
+        ``scope`` is only for a route-backed operation whose scope the tool table does not
+        carry (a supplier write is ``suppliers.write``, not the ``rfq.update`` the MCP alias
+        uses). It changes which scope is required - never whether one is: `name` still picks
+        the audit row and the authoritative decision's operation.
+        """
         client = CURRENT.get() or {'id': 'legacy', 'scopes': list(SCOPES),
                                    'platforms': [], 'platform_mode': 'none'}
-        scope = TOOL_SCOPES.get(name, '')
+        scope = TOOL_SCOPES.get(name, '') if scope is None else scope
         service = SERVICE.get()
         if service is not None:
             # The Owner Gateway's service credential was verified at the transport boundary,
@@ -465,7 +494,383 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     # RC.2 integration (additive): the routes the owner console already calls. It delegates to
     # the tools above, so scopes, approvals, owner-only rules and platform isolation are the
     # same code path an MCP client gets.
-    service_api = backup_api.BackupApi(backup_jobs, RAW_TOOLS, backup_origin)
+    #
+    # ================================================================================
+    # RC.2-E addition — the console's remote administration, as service routes.
+    # Every handler below runs inside a request that already verified `x-owner-service-key`
+    # and set CURRENT/SERVICE to that service identity, so `require()` applies the narrowed
+    # OWNER_SERVICE_SCOPES allow-list and audits the call under the service id. Each handler
+    # then delegates to the same function the MCP tool calls: scope, control switch, platform
+    # grant, approval and audit stay one code path, and a refusal keeps its own HTTP status
+    # instead of being flattened into a generic error. Nothing here is a new authority - it is
+    # a second transport over the rules that already exist.
+    # ================================================================================
+    def service_tool(name, **kwargs):
+        """Call an undecorated tool body: its own require(), platform check and approval."""
+        function = RAW_TOOLS.get(name)
+        if function is None:  # pragma: no cover - the registry is built with the app
+            raise BridgeError(503, f'service_route_unavailable: {name} is not registered')
+        return function(**kwargs)
+
+    def service_audit(operation, scope, detail):
+        """One audit row per service operation: the operation, its scope and this identity."""
+        gateway.audit(backup_api.SERVICE_ID, operation, scope, True, str(detail)[:500])
+
+    def service_query(query, name):
+        return str((query.get(name) if hasattr(query, 'get') else '') or '').strip()
+
+    def service_limit(query, default=100):
+        raw = service_query(query, 'limit')
+        if not raw:
+            return default
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            raise BridgeError(422, 'invalid_limit: limit must be a number') from None
+        if value < 1:
+            raise BridgeError(422, 'invalid_limit: limit must be at least 1')
+        return min(value, 200)
+
+    def service_target(value, tool):
+        """Resolve a platform the caller named, then refuse it unless the grant holds it.
+
+        Resolution is the same :func:`canonical_target` a grant uses, so an unknown id is a 422
+        about the vocabulary; whether this credential may see that platform is the 403 its own
+        grant decides. A body can only ever narrow what is asked for.
+        """
+        target = canonical_target(value)
+        if not target:
+            raise BridgeError(422, f'unknown_platform: {str(value)[:64]!r} is not a publication '
+                                   f'target')
+        zscope().require_target(target, tool)
+        return target
+
+    # ---- RFQ listing, creation, editing, deletion -------------------------------------
+    def service_rfq_list(params, body, query):
+        """GET /api/ai/central/requests — rfq.read, the caller's tenants, the shared filter."""
+        payload = service_tool('rfq_list_drafts')
+        items = payload.get('items') if isinstance(payload, dict) else payload
+        platform = service_query(query, 'platform')
+        if platform:
+            service_target(platform, 'rfq_list_drafts')
+        return 200, backup_api.filter_drafts(items, query=service_query(query, 'q'),
+                                             platform=platform,
+                                             limit=service_query(query, 'limit') or None)
+
+    def service_rfq_draft(params, body, query):
+        """POST /api/ai/central/draft — rfq.create at revision 0, rfq.update afterwards."""
+        record = body.get('record')
+        revision = body.get('revision')
+        if not isinstance(record, dict) or not record:
+            raise BridgeError(422, 'invalid_request: record must be an object')
+        if type(revision) is not int or revision < 0:
+            raise BridgeError(422, 'invalid_revision: revision must be a nonnegative integer')
+        reporting = record.get('reporting')
+        named = reporting.get('platformId') if isinstance(reporting, dict) else ''
+        if named and not canonical_target(named):
+            raise BridgeError(422, f'unknown_platform: {str(named)[:64]!r} is not a publication '
+                                   f'target')
+        if revision == 0:
+            item = service_tool('create_rfq', record=record)
+            status = 201
+        else:
+            ident = str(record.get('id') or '')
+            if not ident:
+                raise BridgeError(422, 'invalid_rfq_id: an edit names the record it edits')
+            stored = central.get(ident).get('record') or {}
+            if record_target(stored) != record_target(record):
+                # A service edit never moves a record between tenants: the stored record owns
+                # its platform, and a body may only narrow what is asked for.
+                raise BridgeError(403, 'platform_change_denied: a service edit cannot move a '
+                                       'record between publication platforms')
+            item = service_tool('update_rfq', id=ident, patch=record, revision=revision)
+            status = 200
+        operation = 'rfq.create' if revision == 0 else 'rfq.update'
+        service_audit(operation, operation,
+                      f"{item.get('id')} r{item.get('revision')} "
+                      f"{record_target(item.get('record') or {}) or 'no platform'}")
+        return status, item
+
+    def service_rfq_delete(params, body, query):
+        """DELETE|POST /api/ai/central/{id}[/delete] — rfq.delete, with its own approval."""
+        ident = str(params.get('id') or '')
+        if not ident:
+            raise BridgeError(422, 'invalid_rfq_id: the route names the record to delete')
+        item = service_tool('delete_rfq', id=ident)
+        service_audit('rfq.delete', 'rfq.delete',
+                      f"{ident} archived at revision {item.get('revision')}")
+        return 200, {**item, 'deleted': True, 'collection': 'archived'}
+
+    # ---- publishing and unpublishing --------------------------------------------------
+    def service_publication(params, tool, operation):
+        """The stored record is the intent: no body field can redirect the platform."""
+        ident = str(params.get('id') or '')
+        if not ident:
+            raise BridgeError(422, 'invalid_rfq_id: the route names the record to publish')
+        result = (service_tool('publish_rfq', record={'id': ident}) if operation == 'publish'
+                  else service_tool('unpublish_rfq', id=ident))
+        service_audit(operation, TOOL_SCOPES.get(tool, ''),
+                      f"{ident} {result.get('outcome')} on {result.get('platform')} "
+                      f"(approval {result.get('approval_id')})")
+        return 200, result
+
+    def service_rfq_publish(params, body, query):
+        return service_publication(params, 'publish_rfq', 'publish')
+
+    def service_rfq_unpublish(params, body, query):
+        return service_publication(params, 'unpublish_rfq', 'unpublish')
+
+    # ---- export, audit ---------------------------------------------------------------
+    def service_export_excel(params, body, query):
+        """POST /api/ai/export/excel — the twelve-column master report, as a signed link."""
+        result = service_tool('export_excel', language=str(body.get('language') or 'ar'))
+        name = Path(result['path']).name
+        issued = service_api.links.issue('excel', {'f': name, 'd': result['sha256'],
+                                                   'b': int(result['bytes'])})
+        service_audit('data.export', 'data.export',
+                      f"{name}: {result['count']} row(s), {result['bytes']} bytes, "
+                      f"sha256 {result['sha256'][:12]}")
+        return 200, {'format': 'xlsx', 'language': result['language'], 'count': result['count'],
+                     'columns': result['columns'], 'bytes': result['bytes'],
+                     'sha256': result['sha256'], 'file': name,
+                     'download': {'url': (f'{service_api.origin}/api/ai/downloads/excel'
+                                          f"?t={issued['token']}"),
+                                  'expires_at': issued['expires_at'],
+                                  'expires_in': issued['expires_in'], 'single_use': True},
+                     'served_by': 'engineer-server',
+                     'note': 'The workbook stays on this bridge; that link works once.'}
+
+    def service_audit_log(params, body, query):
+        return 200, service_tool('get_audit_logs', limit=service_limit(query, 100))
+
+    # ---- the email pipeline, with an explicit hold ------------------------------------
+    def service_email_list(params, body, query):
+        """GET /api/ai/emails — mail.read, through the RFQ that owns each message."""
+        require('get_email_status')
+        candidates = [mailer.get(ident) for ident in _email_ids(store)]
+        items = zscope().visible_emails(candidates)
+        rfq_id = service_query(query, 'rfq')
+        state = service_query(query, 'state')
+        if rfq_id:
+            items = [item for item in items if item.get('rfq_id') == rfq_id]
+        if state:
+            items = [item for item in items if item.get('state') == state]
+        limit = service_limit(query, 50)
+        return 200, {'items': items[:limit], 'total': len(items), 'scanned': len(candidates)}
+
+    def service_email_get(params, body, query):
+        return 200, service_tool('get_email_status', id=str(params.get('id') or ''))
+
+    def service_email_create(params, body, query):
+        require('send_email', 'enable_email')
+        rfq_id = str(body.get('rfq_id') or '')
+        subject = body.get('subject')
+        content = body.get('body')
+        recipients = body.get('recipients')
+        if not rfq_id or not isinstance(subject, str) or not isinstance(content, str):
+            raise BridgeError(422, 'invalid_request: rfq_id, subject and body are required')
+        if (not isinstance(recipients, list) or not recipients
+                or any(not isinstance(item, str) or '@' not in item for item in recipients)):
+            raise BridgeError(422, 'invalid_request: recipients must be email addresses')
+        zscope().require_rfq(rfq_id, 'send_email')
+        mail = mailer.create('mail-' + __import__('secrets').token_hex(6), rfq_id, subject,
+                             content, recipients, body.get('cc') or [], body.get('bcc') or [])
+        service_audit('mail.create', 'mail.send', f"{mail['id']} for {rfq_id} ({mail['state']})")
+        return 201, mail
+
+    _EMAIL_ACTIONS = {'hold': 'hold_email', 'release': 'hold_email', 'send': 'send_email',
+                      'resume': 'resume_email_sending', 'approve': 'approve_email',
+                      'cancel': 'cancel_email', 'submit': 'send_email'}
+
+    def service_email_action(params, body, query):
+        """POST /api/ai/emails/{id}/{action} — a real state change, never a display flag."""
+        ident = str(params.get('id') or '')
+        action = str(params.get('action') or '')
+        tool = _EMAIL_ACTIONS.get(action)
+        if tool is None:
+            raise BridgeError(422, f"unknown_email_action: {action!r}; this bridge accepts "
+                                   f"{', '.join(sorted(_EMAIL_ACTIONS))}")
+        if action == 'hold':
+            item = service_tool('hold_email', id=ident)
+        elif action == 'release':
+            # Releasing a hold puts the message back in the queue. Sending is still its own
+            # operation with its own owner approval, so a release can never deliver anything.
+            require('hold_email', 'enable_email')
+            scoped_mail(zscope(), ident, 'hold_email')
+            item = mailer.transition(ident, 'queued', 'agent')
+        elif action == 'send':
+            item = service_tool('send_email', id=ident)
+        elif action == 'resume':
+            item = service_tool('resume_email_sending', id=ident)
+        elif action == 'approve':
+            item = service_tool('approve_email', id=ident)
+        elif action == 'cancel':
+            item = service_tool('cancel_email', id=ident)
+        else:  # submit: the pipeline's own first step, still short of anything leaving
+            require('send_email', 'enable_email')
+            scoped_mail(zscope(), ident, 'send_email')
+            item = mailer.transition(ident, 'pending_approval', 'agent')
+        service_audit(f'mail.{action}', TOOL_SCOPES.get(tool, ''),
+                      f"{ident} -> {item.get('state')}")
+        return 200, item
+
+    # ---- the supplier directory and quotations ---------------------------------------
+    def service_supplier_list(params, body, query):
+        return 200, service_tool('list_suppliers', query=service_query(query, 'q') or None)
+
+    def service_supplier_get(params, body, query):
+        return 200, service_tool('get_supplier', id=str(params.get('id') or ''))
+
+    def service_supplier_create(params, body, query):
+        require('add_supplier', scope='suppliers.write')
+        ident = str(body.get('id') or '')
+        name = body.get('name')
+        if not ident or not isinstance(name, str) or not name.strip():
+            raise BridgeError(422, 'invalid_request: id and name are required')
+        collections = {}
+        for label in ('sectors', 'categories'):
+            values = body.get(label) or []
+            if not isinstance(values, list) or any(not isinstance(item, str) for item in values):
+                raise BridgeError(422, f'invalid_request: {label} must be a list of strings')
+            collections[label] = values
+        platform = body.get('platform') or None
+        if platform:
+            platform = service_target(platform, 'add_supplier')
+        record = directory.add_supplier(ident, name, body.get('country'), collections['sectors'],
+                                        collections['categories'], platform=platform,
+                                        visibility=str(body.get('visibility') or 'private'))
+        service_audit('supplier.create', 'suppliers.write',
+                      f"{ident} ({record['visibility']}, {record['platform'] or 'no platform'})")
+        return 201, record
+
+    def service_supplier_contact(params, body, query):
+        require('add_supplier', scope='suppliers.write')
+        ident = str(params.get('id') or '')
+        current = directory.supplier(ident)
+        if current.get('platform'):
+            service_target(current['platform'], 'add_supplier')
+        contact = directory.add_contact(ident, body.get('email'), body.get('name'),
+                                        body.get('phone'))
+        service_audit('supplier.contact', 'suppliers.write', f"{ident}: {contact['id']}")
+        return 201, contact
+
+    def service_supplier_visibility(params, body, query):
+        require('add_supplier', scope='suppliers.write')
+        ident = str(params.get('id') or '')
+        visibility = str(body.get('visibility') or '')
+        if visibility not in ('shared', 'private'):
+            raise BridgeError(422, 'invalid_request: visibility must be shared or private')
+        platform = body.get('platform') or None
+        if platform:
+            platform = service_target(platform, 'add_supplier')
+        record = directory.set_classification(ident, visibility, platform)
+        service_audit('supplier.visibility', 'suppliers.write',
+                      f"{ident} -> {record['visibility']} "
+                      f"({record['platform'] or 'no platform'})")
+        return 200, record
+
+    def service_quotation_list(params, body, query):
+        rfq_id = service_query(query, 'rfq')
+        if rfq_id:
+            return 200, service_tool('list_quotations', rfq_id=rfq_id)
+        require('list_quotations')
+        items = []
+        for item in zscope().visible_drafts(central.list())[:100]:
+            items.extend(directory.quotations(item.get('id') or ''))
+        return 200, {'items': items, 'total': len(items)}
+
+    def service_quotation_create(params, body, query):
+        require('add_quotation')      # rfq.update — the scope the tool itself enforces
+        ident = str(body.get('id') or '')
+        rfq_id = str(body.get('rfq_id') or '')
+        supplier_id = str(body.get('supplier_id') or '')
+        zscope().require_rfq(rfq_id, 'add_quotation')
+        record = directory.add_quotation(ident, rfq_id, supplier_id,
+                                         str(body.get('status') or 'received'),
+                                         body.get('amount'), body.get('currency'),
+                                         body.get('attachments') or [])
+        service_audit('quotation.create', 'rfq.update', f"{ident} for {rfq_id}")
+        return 201, record
+
+    # ---- sectors: a real read, and an honest refusal for the write the store cannot do --
+    def service_sector_list(params, body, query):
+        return 200, service_tool('list_sectors')
+
+    def service_sector_write(params, body, query):
+        """No sector resource exists here; sectors are counted from stored requests.
+
+        The scope is checked first, so the answer is a 501 about this store and never a hint
+        about what the caller is allowed to do.
+        """
+        require('list_sectors', scope='sectors.write')
+        raise BridgeError(501, 'sector_store_unavailable: this bridge keeps no sector resource '
+                               '(sectors are counted from stored requests), so a sector cannot '
+                               'be created, renamed or deleted here')
+
+    # ---- attachments: a manifest and single-use links, never bytes through the Worker ---
+    def service_attachment_manifest(params, body, query):
+        rfq_id = str(params.get('rfq') or '')
+        payload = service_tool('get_attachments', id=rfq_id)
+        links = []
+        for item in payload.get('items') or []:
+            if not item.get('bytes_stored') or len(links) >= 12:
+                continue
+            issued = service_api.links.issue('attachment', {
+                'r': rfq_id, 'l': item['language'], 's': int(item['slot']),
+                'd': item['sha256'], 'b': int(item.get('size') or 0)})
+            links.append({'language': item['language'], 'slot': int(item['slot']),
+                          'name': item.get('name'), 'sha256': item['sha256'],
+                          'bytes': int(item.get('size') or 0),
+                          'url': (f'{service_api.origin}/api/ai/downloads/attachment'
+                                  f"?t={issued['token']}"),
+                          'expires_at': issued['expires_at'],
+                          'expires_in': issued['expires_in'], 'single_use': True})
+        payload['downloads'] = links
+        payload['note'] = ('The bytes stay on this bridge; each link is single-use and names the '
+                           'digest it will serve.')
+        return 200, payload
+
+    def service_attachment_link(params, body, query):
+        rfq_id = str(params.get('rfq') or '')
+        require('download_attachment')        # attachments.read
+        zscope().require_rfq(rfq_id, 'download_attachment')
+        slot = body.get('slot')
+        if type(slot) is not int:
+            raise BridgeError(422, 'invalid_request: slot must be an integer')
+        language = str(body.get('language') or '')
+        meta = attachments_store.get(rfq_id, language, slot)
+        issued = service_api.links.issue('attachment', {
+            'r': rfq_id, 'l': language, 's': slot, 'd': meta['sha256'],
+            'b': int(meta['size'])})
+        return 200, {'rfq_id': rfq_id, 'language': language, 'slot': slot, 'name': meta['name'],
+                     'type': meta['type'], 'bytes': int(meta['size']),
+                     'sha256': meta['sha256'],
+                     'url': (f'{service_api.origin}/api/ai/downloads/attachment'
+                             f"?t={issued['token']}"),
+                     'expires_at': issued['expires_at'], 'expires_in': issued['expires_in'],
+                     'single_use': True, 'served_by': 'engineer-server'}
+
+    service_handlers = {
+        'rfq_list': service_rfq_list, 'rfq_draft': service_rfq_draft,
+        'rfq_delete': service_rfq_delete, 'rfq_publish': service_rfq_publish,
+        'rfq_unpublish': service_rfq_unpublish, 'export_excel': service_export_excel,
+        'audit': service_audit_log, 'email_list': service_email_list,
+        'email_create': service_email_create, 'email_get': service_email_get,
+        'email_action': service_email_action, 'supplier_list': service_supplier_list,
+        'supplier_get': service_supplier_get, 'supplier_create': service_supplier_create,
+        'supplier_contact': service_supplier_contact,
+        'supplier_visibility': service_supplier_visibility,
+        'quotation_list': service_quotation_list, 'quotation_create': service_quotation_create,
+        'sector_list': service_sector_list, 'sector_write': service_sector_write,
+        'attachment_manifest': service_attachment_manifest,
+        'attachment_link': service_attachment_link,
+    }
+    # A download link is signed with this installation's own secret: it cannot be minted
+    # anywhere else, and a restart invalidates the links that were in flight.
+    download_links = backup_api.Links(store.setting('csrf_secret'))
+    service_api = backup_api.BackupApi(backup_jobs, RAW_TOOLS, backup_origin,
+                                       handlers=service_handlers, links=download_links)
+    # ============================= RC.2-E addition (end) =============================
 
     @tool()
     def list_platforms() -> dict:
@@ -551,7 +956,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         require('publish_rfq', 'enable_publish')
         rfq_id = str((record or {}).get('id') or '')
         zscope().require_record(_stored_record(rfq_id), 'publish_rfq')
-        return publication_executor().execute(CURRENT.get() or {}, 'publish_rfq', rfq_id)
+        # RC.2-E: an owner approval is owed even when the caller is the console's service
+        # credential (approval_client()); the executor peeks before it spends.
+        return publication_executor().execute(approval_client() or {}, 'publish_rfq', rfq_id)
 
     @tool()
     def create_rfq(record: dict) -> dict:
@@ -714,6 +1121,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             # single-use approval now, immediately before the provider call.
             approval_gate(tool, id, email_payload(id))
             mailer.transition(id, 'queued', 'agent')
+        elif state == 'queued' and SERVICE.get() is not None:
+            # RC.2-E: a message already in the queue owes the same consent when the console
+            # sends it. Releasing a hold returns a message to the queue, so without this a
+            # hold could be cleared and the message sent with no owner approval at all.
+            approval_gate(tool, id, email_payload(id))
         return mailer.send(id)
 
     @tool()
@@ -759,7 +1171,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         if not export_is_sensitive():
             return None
         target, params = export_binding(fmt, rfq_id)
-        return approvals.consume(CURRENT.get() or {}, 'export_sensitive', target, params)
+        return approvals.consume(approval_client() or {}, 'export_sensitive', target, params)
 
     def export_is_sensitive():
         """Server-side classification, not a caller flag.
@@ -818,7 +1230,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         """
         require('unpublish_rfq', 'enable_publish')
         zscope().require_record(_stored_record(id), 'unpublish_rfq')
-        return publication_executor().execute(CURRENT.get() or {}, 'unpublish_rfq', id)
+        return publication_executor().execute(approval_client() or {}, 'unpublish_rfq', id)
 
     @tool()
     def list_sectors() -> dict:
@@ -1769,23 +2181,36 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     raise BridgeError(404, f'not_found: no owner service route for {path}')
                 name, params = route
                 data = None
-                if request.method == 'POST':
-                    if (request.headers.get('content-type', '').split(';')[0].strip().lower()
-                            != 'application/json'):
-                        raise BridgeError(422, 'application/json required')
-                    try:
-                        data = await request.json()
-                    except (ValueError, UnicodeError):
-                        raise BridgeError(422, 'Invalid JSON') from None
+                # RC.2-E: a POST may legitimately carry nothing (`.../hold` is the whole
+                # request), so an empty body is `{}` and a non-empty one must still be JSON.
+                if request.method in ('POST', 'PATCH'):
+                    raw = await request.body()
+                    if raw:
+                        if (request.headers.get('content-type', '').split(';')[0].strip().lower()
+                                != 'application/json'):
+                            raise BridgeError(422, 'application/json required')
+                        try:
+                            data = json.loads(raw)
+                        except (ValueError, UnicodeError):
+                            raise BridgeError(422, 'Invalid JSON') from None
+                    else:
+                        data = {}
                 current_marker = CURRENT.set(service)
                 service_marker = SERVICE.set(service)
                 try:
-                    status_code, payload = service_api.dispatch(name, params, data)
+                    status_code, payload = service_api.dispatch(name, params, data,
+                                                               request.query_params)
                 finally:
                     SERVICE.reset(service_marker)
                     CURRENT.reset(current_marker)
                 return JSONResponse(payload, status_code=status_code,
                                     headers={'Cache-Control': 'no-store'})
+            # RC.2-E: signed single-use links to bytes this bridge already holds. The link is
+            # the whole authority (it was minted only after scope, platform and approval were
+            # checked) and it is redeemed before the owner-session gate below, because the
+            # browser that opens it carries no cookie and the Owner Gateway is not a data path.
+            if path.startswith('/api/ai/downloads/'):
+                return await download_link(request)
             if path.startswith('/api/ai/backups'):
                 # The console's backup routes have exactly one authority. Without it the path
                 # is not handled at all - it must not fall through to the generic proposal
@@ -1907,7 +2332,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     return JSONResponse(authn.set_status(ident, 'disabled' if action == 'disable' else 'active'))
                 raise BridgeError(404, 'Unknown account action')
             if path.startswith('/api/ai/central/'):
-                if path.endswith('/requests'):return JSONResponse({'items':central.list()})
+                if path.endswith('/requests'):
+                    # RC.2-E: `?q=`, `?platform=` and `?limit=` mean the same thing here as they
+                    # do for the service credential - one shared filter, not two behaviours.
+                    return JSONResponse(backup_api.filter_drafts(central.list(),
+                        query=request.query_params.get('q'),
+                        platform=request.query_params.get('platform'),
+                        limit=request.query_params.get('limit')))
                 if path.endswith('/events'):return JSONResponse({'items':central.events()})
                 if '/history/' in path:return JSONResponse({'items':central.history(request.path_params['id'])})
                 if path.endswith('/draft'):
@@ -2137,6 +2568,16 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                              f"attachment; filename*=UTF-8''{quote(meta['name'])}",
                                              'X-RFQ-SHA256': meta['sha256'],
                                              'Cache-Control': 'no-store'})
+            # RC.2-E: the console's service paths, reached *without* the service credential.
+            # They are not owner-session routes, and falling through to the legacy proposal
+            # handler below would answer 500 for a path parameter it does not have; name the
+            # authority instead, exactly as the backup routes already do.
+            for prefix in ('/api/ai/rfqs/', '/api/ai/export/', '/api/ai/sectors',
+                           '/api/ai/attachments/', '/api/ai/downloads/'):
+                if path.startswith(prefix):
+                    raise BridgeError(403, 'owner_service_credential_required: this path is '
+                                           'called by the Owner Gateway with '
+                                           'x-owner-service-key')
             if path == '/api/ai/proposals':
                 return JSONResponse({'items': store.list()})
             ident = request.path_params['id']
@@ -2165,6 +2606,58 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     # The token names the client it was issued to, so a leaked link is useless to anyone else,
     # and it is spent on first use.
     # ======================================================================================
+    async def download_link(request):
+        """GET /api/ai/downloads/{kind}?t=<token> — bytes this bridge serves from its own store.
+
+        The token names the file and the digest it must still match, so a rebuilt workbook or a
+        replaced attachment is refused (409) instead of served as if it were the approved one,
+        and it is spent on first use (410 on replay). No file is ever proxied through the
+        Owner Gateway: the console mints the link, the browser redeems it here.
+        """
+        kind = request.url.path.rstrip('/').rsplit('/', 1)[-1]
+        try:
+            claims = download_links.redeem(request.query_params.get('t'), kind)
+            if kind == 'attachment':
+                rfq_id = str(claims.get('r') or '')
+                language = str(claims.get('l') or '')
+                slot = int(claims.get('s') or 0)
+                meta = attachments_store.get(rfq_id, language, slot)
+                if not hmac.compare_digest(str(meta['sha256']), str(claims.get('d') or '')):
+                    raise BridgeError(409, 'attachment_changed: the stored bytes are not the '
+                                           'ones this link was issued for')
+                path_on_disk = attachments_store.blob_path(meta)
+                gateway.audit(backup_api.SERVICE_ID, 'attachment_download', 'attachments.read',
+                              True, f'{rfq_id}:{slot}: {meta["size"]} bytes, sha256 '
+                                    f'{meta["sha256"][:12]}')
+                return FileResponse(path_on_disk,
+                                    media_type=meta['type'] or 'application/octet-stream',
+                                    headers={'X-RFQ-SHA256': meta['sha256'],
+                                             'Cache-Control': 'no-store'})
+            if kind == 'excel':
+                name = str(claims.get('f') or '')
+                if not name or Path(name).name != name:
+                    raise BridgeError(403, 'invalid_link: this link names no workbook on this '
+                                           'bridge')
+                path_on_disk = store.directory / 'exports' / name
+                if not path_on_disk.is_file():
+                    raise BridgeError(410, 'export_expired: the workbook is no longer on this '
+                                           'bridge')
+                digest = hashlib.sha256(path_on_disk.read_bytes()).hexdigest()
+                if not hmac.compare_digest(digest, str(claims.get('d') or '')):
+                    raise BridgeError(409, 'export_changed: the workbook was rebuilt after this '
+                                           'link was issued; export again')
+                gateway.audit(backup_api.SERVICE_ID, 'data_export_download', 'data.export', True,
+                              f'{name}: {path_on_disk.stat().st_size} bytes, sha256 {digest[:12]}')
+                return FileResponse(path_on_disk, media_type=(
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+                    headers={'X-RFQ-SHA256': digest, 'Cache-Control': 'no-store',
+                             'Content-Disposition': (
+                                 f"attachment; filename*=UTF-8''{quote(name)}")})
+            raise BridgeError(404, f'not_found: {kind!r} is not a kind this bridge serves')
+        except BridgeError as failure:
+            return JSONResponse({'error': str(failure)}, status_code=failure.status,
+                                headers={'Cache-Control': 'no-store'})
+
     async def backup_download(request):
         try:
             token = request.query_params.get('t') or ''
@@ -2287,6 +2780,19 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/proposals', api, methods=['GET']),
         Route('/api/ai/proposals/{id}/review', api, methods=['POST']),
         Route('/api/ai/proposals/{id}', api, methods=['GET', 'PATCH']),
+        # RC.2-E: the remaining remote-administration paths. The verb and the arguments are
+        # decided by `backup_api._ROUTES`; these entries exist only so Starlette routes them
+        # here instead of answering 405/404 before the handler sees the request.
+        Route('/api/ai/central/{id}/delete', api, methods=['POST']),
+        Route('/api/ai/central/{id}', api, methods=['DELETE']),
+        Route('/api/ai/rfqs/{id}/publish', api, methods=['POST']),
+        Route('/api/ai/rfqs/{id}/unpublish', api, methods=['POST']),
+        Route('/api/ai/export/excel', api, methods=['POST']),
+        Route('/api/ai/downloads/{kind}', api, methods=['GET']),
+        Route('/api/ai/sectors', api, methods=['GET', 'POST']),
+        Route('/api/ai/sectors/{id}', api, methods=['PATCH', 'DELETE']),
+        Route('/api/ai/attachments/{rfq}/links', api, methods=['POST']),
+        Route('/api/ai/attachments/{rfq}', api, methods=['GET']),
     ])
 
     class Guard:
@@ -2431,4 +2937,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     # RC.2 integration (additive): the job runner is reachable from the ASGI object, so a
     # process (or a test) can quiesce it explicitly as well as through shutdown.
     HostGuard.backup_jobs = backup_jobs
+    # RC.2-E (additive): the approval store, so a test (or an operator script) can file the
+    # single-use approval a publication or a cross-tenant export owes, without a second copy of
+    # the binding logic. Reading it grants nothing: `consume` still decides.
+    HostGuard.approvals = approvals
     return HostGuard()
