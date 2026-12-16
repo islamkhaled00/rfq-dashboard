@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import tempfile
 import threading
 import time
@@ -37,6 +38,36 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = ROOT.parent / 'rfq-ai-test-scratch'
+
+
+def delete_scratch(folder, grace=2.0):
+    """Delete a temporary store directory, waiting (bounded) for the host to release it.
+
+    Nothing in this process is holding ``rfq.sqlite3`` when this runs: ``Store.tx`` closes every
+    connection it opens in its ``finally`` and every worker is joined first, and the suite run
+    under ``qa/rc2/handle/run_with_probe.py`` shows no open connection, no failed close and no
+    OS-level handle under the directory at any teardown. Closing is fast here too - a correct
+    close releases the file in well under a millisecond (``qa/rc2/handle/close_delay_probe.py``,
+    150 of 150 unlinks at zero delay).
+
+    What is left is the case the probe cannot rule out by construction: while *some* handle is
+    open the unlink is refused with ``WinError 32``, and that holder need not be this process - a
+    scanner reading the store the moment it was written looks identical from here. So the
+    deletion waits for the OS rather than for one of our descriptors, and the wait is bounded on
+    purpose: a handle we really leaked holds the file for the whole grace period, so the
+    deadline still fails the test. ``test_00_a_leaked_handle_is_never_forgiven`` proves that by
+    leaking one on purpose.
+    """
+    deadline = time.monotonic() + grace
+    while True:
+        try:
+            folder.cleanup()
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
 
 from ai_bridge.store import BridgeError, Store
 from ai_bridge.central import Central
@@ -177,7 +208,18 @@ class BackupJobSystemTests(unittest.TestCase):
             # not something to retry around.
             self.assertTrue(instance.stop(10),
                             'a backup worker outlived stop(); its store handle would leak')
-        self._tmp.cleanup()
+        delete_scratch(self._tmp)
+
+    def test_00_a_leaked_handle_is_never_forgiven(self):
+        """The teardown waits for the host, never for us: a handle we forget still fails it."""
+        handle = sqlite3.connect(self.store.path)      # a connection nobody will close
+        try:
+            with self.assertRaises(PermissionError):
+                delete_scratch(self._tmp, grace=0.2)
+        finally:
+            handle.close()
+        delete_scratch(self._tmp, grace=0.2)
+        self.assertFalse(self.directory.exists(), 'the teardown did not remove its own store')
 
     # ---------- helpers ----------
     def jobs(self, runner=None, **kwargs):
@@ -762,7 +804,7 @@ class BackupJobToolTests(unittest.TestCase):
         # This class really runs jobs, so the pool really exists: quiesce it before the store's
         # directory is deleted, not after. A daemon worker still inside a snapshot holds a file.
         cls.app.backup_jobs.close()
-        cls.tmp.cleanup()
+        delete_scratch(cls.tmp)
         for key in ('RFQ_BACKUP_MAX_CONCURRENT', 'RFQ_BACKUP_MAX_QUEUE',
                     'RFQ_BACKUP_MAX_ARCHIVE_MB', 'RFQ_BACKUP_RETENTION_HOURS'):
             os.environ.pop(key, None)
