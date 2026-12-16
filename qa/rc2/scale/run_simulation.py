@@ -20,9 +20,10 @@ Usage::
     python qa/rc2/scale/run_simulation.py --rfqs 10000
     python qa/rc2/scale/run_simulation.py --rfqs 500 --label ceiling
 
-The second form is the topology the restore engine can actually complete: ``restore.MAX_RECORDS``
-is 500, so a 10,000-request archive is refused. The full-size run records that refusal verbatim
-and the ceiling run proves the end-to-end path.
+The second form is the smaller end-to-end run: it reaches every phase in about two minutes. The
+first form is the requested production scale; it used to stop at the restore (``MAX_RECORDS`` was
+500, so a 10,000-request archive was refused), and that ceiling is now a selection guard
+(``RFQ_RESTORE_MAX_RECORDS``, default 20,000 - see docs/rc2/SCALE_SIMULATION.md §13).
 """
 from __future__ import annotations
 

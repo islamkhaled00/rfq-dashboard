@@ -4,12 +4,28 @@ Every test builds a real ZIP in the documented RC.2-A layout, runs the real engi
 real SQLite store, and asserts on rows and bytes - not on a mocked plan. The negative cases
 (traversal, zip bomb, checksum mismatch, credential rows, unknown platform) assert the exact
 refusal code, so a later refactor cannot quietly turn a refusal into a skip.
+
+Three areas are covered beyond the archive guards, because they are the RC.2 scale findings:
+
+* **size.** A production archive (thousands of requests) restores, a selection taken out of one
+  is not refused because the archive is large, the record cap is still enforced against the
+  *selected* count and named in the refusal, and the request file is streamed rather than parsed
+  whole;
+* **chain deletions.** A full backup plus increments is restored link by link and the soft
+  deletions each link records are applied - as a soft delete (``collection=deleted``, history
+  appended, never a ``DELETE``), after that link's records, so a later link that re-adds a record
+  wins;
+* **encrypted owner archives.** The intake adapter refuses an AES-256-GCM container by name and
+  the documented decryption step is executed, not just printed.
 """
 import hashlib
 import json
 import os
 import socket
+import subprocess
+import sys
 import tempfile
+import tracemalloc
 import unittest
 import zipfile
 from pathlib import Path
@@ -19,13 +35,15 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = ROOT.parent / 'rfq-ai-test-scratch'
 
 import ai_bridge.restore as restore_module
-from ai_bridge import connectors, mailer
+from ai_bridge import backup_intake, connectors, mailer
 from ai_bridge.attachments import Attachments
 from ai_bridge.authz import canonical_target
+from ai_bridge.backup import BackupService
 from ai_bridge.central import Central
 from ai_bridge.directory import Directory
+from ai_bridge.platforms import Platforms
 from ai_bridge.restore import Restore
-from ai_bridge.store import BridgeError, Store
+from ai_bridge.store import BridgeError, Store, encode
 
 
 def record(ident, target, title='طلب', expiry='2027-12-31', published_at=None,
@@ -163,7 +181,9 @@ class RestoreTestCase(unittest.TestCase):
 
     def setUp(self):
         SCRATCH.mkdir(exist_ok=True)
-        self.folder = tempfile.TemporaryDirectory(dir=SCRATCH)
+        # ``ignore_cleanup_errors``: a store connection held by the thing under test makes the
+        # Windows rmtree fail; that is a property of the host, not of the assertion.
+        self.folder = tempfile.TemporaryDirectory(dir=SCRATCH, ignore_cleanup_errors=True)
         self.root = Path(self.folder.name)
         self.data = self.root / 'data'
         self.store = Store(self.data)
@@ -662,7 +682,8 @@ class ToolRegistrationTests(unittest.TestCase):
         self.assertIn('restore_execute', approvals.SENSITIVE)
 
         SCRATCH.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=SCRATCH) as folder:
+        with tempfile.TemporaryDirectory(dir=SCRATCH,
+                                     ignore_cleanup_errors=True) as folder:
             sock = socket.socket()
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
@@ -684,7 +705,8 @@ class ToolRegistrationTests(unittest.TestCase):
     def test_restore_execute_needs_an_owner_approval_even_for_an_owner_key(self):
         from ai_bridge import approvals
         SCRATCH.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=SCRATCH) as folder:
+        with tempfile.TemporaryDirectory(dir=SCRATCH,
+                                     ignore_cleanup_errors=True) as folder:
             gate = approvals.Approvals(Store(folder))
             with self.assertRaises(BridgeError) as caught:
                 gate.consume({'id': 'engineer-1', 'kind': 'engineer'}, 'restore_execute',
@@ -784,5 +806,503 @@ class RestoreContractTests(RestoreTestCase):
         self.assertEqual(leftovers, [])
 
 
+def bulk_requests(count, target='made-eg', padding=0):
+    """``count`` distinct request records; ``padding`` widens each description, nothing else."""
+    items = []
+    for index in range(count):
+        payload = record(f'RC-{index:05d}', target, title=f'طلبية {index}')
+        if padding:
+            payload['description'] = {'ar': 'x' * padding, 'en': 'x' * padding}
+        items.append(payload)
+    return items
+
+
+def build_stored_archive(directory, requests, name):
+    """The same archive the helpers build, but stored instead of deflated.
+
+    A padding-widened request list compresses about 150:1, which the engine refuses as a zip
+    bomb - correctly. This builder keeps the members stored so a *memory* test measures the
+    reader rather than tripping a compression guard.
+    """
+    body = {'requests.json': json.dumps(requests).encode('utf-8'),
+            'manifest.json': json.dumps({'schema_version': 'rc2.1',
+                                         'created_at': '2026-12-01T00:00:00Z',
+                                         'counts': {'requests': len(requests)}}).encode()}
+    body['checksums.sha256'] = ''.join(
+        f'{hashlib.sha256(data).hexdigest()}  {entry}\n' for entry, data in body.items()
+    ).encode()
+    target = Path(directory) / name
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_STORED) as archive:
+        for entry, data in body.items():
+            archive.writestr(entry, data)
+    return target
+
+
+class RecordScaleTests(RestoreTestCase):
+    """The 500-request ceiling is gone; a real resource guard took its place."""
+    def test_a_two_thousand_record_archive_restores(self):
+        path = build_archive(self.archives, bulk_requests(2000), {}, name='bulk.zip')
+        plan = self.preview(path)
+        self.assertEqual(plan['totals']['create'], 2000)
+        self.assertEqual(plan['conflicts'], [])
+        result = self.execute(path)
+        self.assertEqual(result['counts']['requests'], 2000)
+        self.assertEqual(result['writes'], 2000)
+        self.assertEqual(self.counts()['requests'], 2000)
+        self.assertEqual(Central(self.store).get('RC-01999')['status'], 'pending_review')
+
+    def test_selection_runs_before_the_cap(self):
+        requests = bulk_requests(400) + [record('OLD-1', 'made-eg', expiry='2025-03-01')]
+        path = build_archive(self.archives, requests, {}, name='pick.zip')
+        with mock.patch.dict(os.environ, {restore_module.RECORD_CAP_ENV: '10'}):
+            # 401 records in the archive, small selections: allowed, nothing refused.
+            plan = self.preview(path, mode='rfq', rfq_ids=['RC-00042'])
+            self.assertEqual(plan['selection']['requests'], 1)
+            self.assertEqual(self.execute(path, mode='rfq',
+                                          rfq_ids=['RC-00042'])['counts']['requests'], 1)
+            window = self.preview(path, mode='date', date_from='2025-01-01',
+                                  date_to='2025-12-31')
+            self.assertEqual(window['selection']['requests'], 1)
+            self.execute(path, mode='date', date_from='2025-01-01', date_to='2025-12-31')
+            self.assertEqual(self.counts()['requests'], 2)
+            # The same archive as a full restore is refused, because the *selection* is 401.
+            message = self.refusal(self.preview, path)
+        self.assertIn('restore_too_many_records', message)
+        self.assertIn('401 selected records > 10', message)
+        self.assertIn(restore_module.RECORD_CAP_ENV, message)
+        self.assertEqual(self.counts()['requests'], 2)
+
+    def test_the_cap_refusal_needs_no_extraction(self):
+        path = build_archive(self.archives, bulk_requests(300), {}, name='cap.zip')
+        work = self.root / 'capwork'
+        work.mkdir()
+        with mock.patch.dict(os.environ, {restore_module.RECORD_CAP_ENV: '50'}):
+            message = self.refusal(restore_module.load_archive, path, work, False)
+        self.assertIn('restore_too_many_records', message)
+        self.assertIn('> 50', message)
+        # The manifest was enough: not one member was written to the work directory.
+        self.assertEqual(list(work.iterdir()), [])
+
+    def test_a_manifest_above_the_structural_ceiling_is_refused_before_extraction(self):
+        path = build_archive(self.archives, [record('RC-1', 'made-eg')], {},
+                             counts={'requests': 600000}, name='absurd.zip')
+        message = self.refusal(restore_module.preflight, path, mode='any')
+        self.assertIn('structural ceiling', message)
+        self.assertEqual(self.counts()['requests'], 0)
+
+    def test_the_restore_archive_ceiling_matches_the_producer(self):
+        from ai_bridge import backup_jobs
+        # A backup the job API is willing to build is one the engine must be willing to read.
+        self.assertEqual(restore_module.MAX_ARCHIVE_BYTES,
+                         backup_jobs.DEFAULT_MAX_ARCHIVE_BYTES)
+        self.assertGreaterEqual(restore_module.MAX_TOTAL_BYTES,
+                                restore_module.MAX_ARCHIVE_BYTES)
+
+    def test_the_configured_cap_is_read_per_call_and_must_be_a_number(self):
+        path = standard_archive(self.archives)
+        self.assertEqual(restore_module.record_cap(), restore_module.DEFAULT_MAX_RECORDS)
+        self.assertGreaterEqual(restore_module.DEFAULT_MAX_RECORDS, 10000,
+                                'the default cap must cover the measured owner scale')
+        with mock.patch.dict(os.environ, {restore_module.RECORD_CAP_ENV: '2500'}):
+            self.assertEqual(restore_module.record_cap(), 2500)
+        for bad in ('lots', '0', '-5', ' '):
+            with mock.patch.dict(os.environ, {restore_module.RECORD_CAP_ENV: bad}):
+                if not bad.strip():
+                    self.assertEqual(restore_module.record_cap(),
+                                     restore_module.DEFAULT_MAX_RECORDS)
+                    continue
+                self.assertIn('restore_misconfigured', self.refusal(self.preview, path))
+
+    def test_a_large_request_file_is_streamed_not_parsed_whole(self):
+        requests = bulk_requests(2000, padding=2000)
+        path = build_stored_archive(self.archives, requests, 'streamed.zip')
+        encoded = len(json.dumps(requests).encode('utf-8'))
+        self.assertGreater(encoded, 8 * 1024 * 1024)
+        tracemalloc.start()
+        try:
+            plan = self.preview(path)
+            peak, _ = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(plan['totals']['create'], 2000)
+        # Parsed records would cost several times the 9 MiB of JSON they come from; the plan
+        # keeps one small ref per record and decodes a record only when it needs it.
+        self.assertLess(peak, 4 * 1024 * 1024,
+                        f'the plan allocated {peak / 1024 / 1024:.1f} MiB for '
+                        f'{encoded / 1024 / 1024:.1f} MiB of request JSON')
+
+
+def chain_record(index, collection='active', title=None):
+    """One request record of the synthetic chain, in the shape ``validate_record`` accepts."""
+    ident = f'R-{index}'
+    return {'id': ident,
+            'title': {'ar': title or f'طلب {index}', 'en': title or f'Request {index}'},
+            'company': {'ar': 'شركة', 'en': 'Company'},
+            'sector': {'ar': 'قطاع', 'en': 'Sector'},
+            'description': {'ar': 'وصف', 'en': 'Description'},
+            'location': {'ar': 'مصر', 'en': 'Egypt'},
+            'platform': 'supply', 'status': 'pending',
+            'expiry': '2027-12-31', 'reference': f'REF-{index}',
+            'reporting': {'platformId': 'made-eg', 'reference': f'EXT-{index}'},
+            'collection': collection, 'offers': [], 'activity': []}
+
+
+def write_draft(store, index, collection='active', title=None):
+    """Store one request exactly as the application stores a new draft."""
+    payload = chain_record(index, collection, title)
+    item = {'id': f'R-{index}', 'revision': 1, 'status': 'pending_review',
+            'record': payload,
+            'content_hash': hashlib.sha256(encode(payload).encode()).hexdigest(),
+            'targets': [], 'approved_hash': None,
+            'updated_at': '2026-01-01T00:00:00Z', 'actor': 'owner', 'delivery': []}
+    with store.tx() as db:
+        db.execute('INSERT OR REPLACE INTO central_drafts (id, payload) VALUES (?,?)',
+                   (item['id'], encode(item)))
+        db.execute('INSERT OR REPLACE INTO central_versions (id, revision, payload) '
+                   'VALUES (?,?,?)', (item['id'], 1, encode(item)))
+    return item
+
+
+def mark_record(store, index, collection, title=None):
+    """Soft-delete or re-add one record exactly as the application does: never a DELETE."""
+    payload = chain_record(index, collection, title)
+    with store.tx() as db:
+        row = db.execute('SELECT payload FROM central_drafts WHERE id=?',
+                         (f'R-{index}',)).fetchone()
+        revision = int(json.loads(row[0]).get('revision') or 1) + 1
+        item = {'id': f'R-{index}', 'revision': revision, 'status': 'pending_review',
+                'record': payload,
+                'content_hash': hashlib.sha256(encode(payload).encode()).hexdigest(),
+                'targets': [], 'approved_hash': None,
+                'updated_at': '2026-01-02T00:00:00Z', 'actor': 'owner', 'delivery': []}
+        db.execute('UPDATE central_drafts SET payload=? WHERE id=?',
+                   (encode(item), f'R-{index}'))
+        db.execute('INSERT INTO central_versions (id, revision, payload) VALUES (?,?,?)',
+                   (f'R-{index}', revision, encode(item)))
+        db.execute('INSERT INTO central_events (payload) VALUES (?)',
+                   (encode({'id': f'R-{index}', 'action': collection,
+                            'revision': revision, 'actor': 'owner'}),))
+
+
+def request_state(store):
+    """``(live {id: content digest}, soft-deleted ids)`` for one store."""
+    live, deleted = {}, []
+    for item in Central(store).list():
+        payload = item.get('record') or {}
+        if payload.get('collection') == 'deleted':
+            deleted.append(item['id'])
+        else:
+            live[item['id']] = hashlib.sha256(encode(payload).encode()).hexdigest()
+    return live, sorted(deleted)
+
+
+class ChainDeletionTests(RestoreTestCase):
+    """A full archive plus increments, restored link by link onto a clean destination."""
+
+    def setUp(self):
+        super().setUp()
+        self.source = Store(self.root / 'source')
+        Central(self.source)
+        Attachments(self.source)
+        Directory(self.source)
+        Platforms(self.source).add('made-eg', 'Made in Egypt', 'https://made.example.com')
+        self.builder = BackupService(self.source)
+        for index in (1, 2, 3, 4):
+            write_draft(self.source, index)
+        # Relations travel with a chain link too: an increment carries the requests that changed
+        # and their suppliers/quotations, so the restore has to plan them for a partial record set.
+        directory = Directory(self.source)
+        directory.add_supplier('SUP-1', 'Al Noor Co', country='EG',
+                               platform='made-eg')
+        directory.add_contact('SUP-1', 'sales@example.invalid', 'Sales')
+        directory.dispatch('R-1', ['SUP-1'])
+        directory.add_quotation('QUO-1', 'R-1', 'SUP-1', amount='1250.50', currency='EGP')
+
+    # ------------------------------------------------------------------ destination helpers
+    def restore_link(self, row, update_existing):
+        with backup_intake.prepare(row['path'], workdir=self.data) as prepared:
+            plan = self.preview(prepared.path, mode='full',
+                                update_existing=update_existing)
+            result = self.execute(prepared.path, mode='full',
+                                  update_existing=update_existing,
+                                  confirm=prepared.sha256)
+        return plan, result
+
+    def stored(self, ident):
+        with self.store.tx() as db:
+            row = db.execute('SELECT payload FROM central_drafts WHERE id=?',
+                             (ident,)).fetchone()
+        return None if row is None else json.loads(row[0])
+
+    # ------------------------------------------------------------------------- the proofs
+    def test_a_chain_restore_applies_the_soft_deletions(self):
+        full = self.builder.create(kind='full')
+        mark_record(self.source, 3, 'deleted')
+        increment = self.builder.create(kind='incremental', parent_id=full['id'])
+        self.assertEqual(increment['deletions'], ['R-3'])
+
+        plan, result = self.restore_link(full, False)
+        self.assertEqual(result['counts']['requests'], 4)
+        self.assertEqual(result['deletions']['requested'], 0)
+        plan, result = self.restore_link(increment, True)
+        # A deletion-only increment: no record changed, one deletion was applied.
+        self.assertEqual(result['counts']['requests'], 0)
+        self.assertEqual(result['deletions']['requested'], 1)
+        self.assertEqual(result['deletions']['applied'], ['R-3'])
+        self.assertEqual(result['writes'], 1)
+        self.assertEqual(plan['deletions']['apply'], ['R-3'])
+
+        self.assertEqual(sorted(request_state(self.store)[0]), ['R-1', 'R-2', 'R-4'])
+        self.assertEqual(request_state(self.store)[1], ['R-3'])
+        item = self.stored('R-3')
+        self.assertEqual(item['record']['collection'], 'deleted')
+        self.assertEqual(item['status'], 'pending_review')
+        # Soft, not a DELETE: the row and its history are still there, appended to.
+        self.assertEqual(item['revision'], 2)
+        with self.store.tx() as db:
+            versions = db.execute('SELECT COUNT(*) FROM central_versions WHERE id=?',
+                                  ('R-3',)).fetchone()[0]
+            events = [json.loads(row[0])['action'] for row in
+                      db.execute('SELECT payload FROM central_events').fetchall()
+                      if json.loads(row[0]).get('id') == 'R-3']
+        self.assertEqual(versions, 2)
+        self.assertEqual(events, ['restored', 'deleted'])
+        self.assertFalse(self.restore.prohibitions()['record_delete'])
+        # The relations travelled with the link and were planned for the increment's request set.
+        counts = self.counts()
+        self.assertEqual(counts['suppliers'], 1)
+        self.assertEqual(counts['supplier_contacts'], 1)
+        self.assertEqual(counts['dispatches'], 1)
+        self.assertEqual(counts['quotations'], 1)
+
+    def test_a_record_readded_by_a_later_link_is_live(self):
+        full = self.builder.create(kind='full')
+        mark_record(self.source, 2, 'deleted')
+        first = self.builder.create(kind='incremental', parent_id=full['id'])
+        mark_record(self.source, 2, 'active', title='أعيد إضافته')
+        second = self.builder.create(kind='incremental', parent_id=first['id'])
+        self.assertEqual(first['deletions'], ['R-2'])
+        self.assertEqual(second['deletions'], [])
+
+        self.restore_link(full, False)
+        _, after_first = self.restore_link(first, True)
+        self.assertEqual(after_first['deletions']['applied'], ['R-2'])
+        self.assertIn('R-2', request_state(self.store)[1])
+        _, after_second = self.restore_link(second, True)
+        self.assertIn('R-2', sorted(request_state(self.store)[0]))
+        self.assertEqual(self.stored('R-2')['record']['title']['ar'], 'أعيد إضافته')
+        self.assertEqual(after_second['deletions']['applied'], [])
+
+    def test_a_deletion_for_a_record_the_destination_never_had_is_a_noop(self):
+        full = self.builder.create(kind='full')
+        mark_record(self.source, 3, 'deleted')
+        increment = self.builder.create(kind='incremental', parent_id=full['id'])
+        # The increment alone, onto an empty destination: nothing to delete, nothing to lose.
+        _, result = self.restore_link(increment, True)
+        self.assertEqual(result['deletions']['applied'], [])
+        self.assertEqual(result['deletions']['skipped'],
+                         [{'id': 'R-3', 'reason': 'not_present_on_destination'}])
+        self.assertEqual(sorted(request_state(self.store)[0]), [])
+
+    def test_the_second_application_of_the_same_deletion_is_idempotent(self):
+        full = self.builder.create(kind='full')
+        mark_record(self.source, 3, 'deleted')
+        increment = self.builder.create(kind='incremental', parent_id=full['id'])
+        self.restore_link(full, False)
+        self.restore_link(increment, True)
+        _, again = self.restore_link(increment, True)
+        self.assertEqual(again['deletions']['applied'], [])
+        self.assertEqual(again['deletions']['skipped'],
+                         [{'id': 'R-3', 'reason': 'already_deleted'}])
+        self.assertEqual(self.stored('R-3')['revision'], 2)
+
+    def test_the_intake_view_carries_the_deletion_evidence(self):
+        full = self.builder.create(kind='full')
+        mark_record(self.source, 3, 'deleted')
+        increment = self.builder.create(kind='incremental', parent_id=full['id'])
+        with backup_intake.prepare(increment['path'], workdir=self.data) as prepared:
+            report = dict(prepared.report)
+            with zipfile.ZipFile(prepared.path) as archive:
+                names = archive.namelist()
+                carried = json.loads(archive.read('deletions.json'))
+        self.assertTrue(prepared.converted)
+        self.assertEqual(report['deletions']['count'], 1)
+        self.assertEqual(report['deletions']['ids'], ['R-3'])
+        self.assertEqual(carried[0]['id'], 'R-3')
+        self.assertEqual(carried[0]['reason'], 'soft_deleted_on_source')
+        self.assertEqual(carried[0]['revision'], 2)
+        self.assertIn('deletions.json', names)
+        self.assertNotIn('deleted.json', report['not_carried'],
+                         'the deletion evidence must not be listed as dropped')
+
+    def test_no_transport_or_publish_call_during_a_chain_restore(self):
+        full = self.builder.create(kind='full')
+        mark_record(self.source, 3, 'deleted')
+        increment = self.builder.create(kind='incremental', parent_id=full['id'])
+        with mock.patch.object(mailer.Mailer, 'send') as send, \
+                mock.patch.object(connectors.PublicationExecutor, 'execute') as publish, \
+                mock.patch.object(connectors.Connectors, 'fetch') as fetch:
+            self.restore_link(full, False)
+            _, result = self.restore_link(increment, True)
+        self.assertEqual(result['status'], 'complete')
+        for patched in (send, publish, fetch):
+            self.assertEqual(patched.call_count, 0)
+        self.assertEqual(result['prohibitions']['imports_send_or_publish'], [])
+        self.assertFalse(result['prohibitions']['email_dispatch'])
+        self.assertFalse(result['prohibitions']['external_publish'])
+
+
+class DeletionContractTests(RestoreTestCase):
+    """The deletion list itself: absent, malformed, duplicated, partial, and never a DELETE."""
+
+    def deletion_archive(self, entries, name='deletions.zip', requests=None):
+        blobs = [{'rfq_id': 'EG-1', 'language': 'ar', 'slot': 0, 'name': 'contract.pdf',
+                  'bytes': BLOB}]
+        return build_archive(self.archives, requests if requests is not None else [],
+                             {}, blobs, name=name,
+                             extra=[('deletions.json',
+                                     json.dumps(entries).encode('utf-8'))])
+
+    def test_an_archive_without_a_deletion_list_is_unchanged(self):
+        path = standard_archive(self.archives)
+        plan = self.preview(path)
+        self.assertEqual(plan['deletions']['requested'], 0)
+        self.assertEqual(plan['deletions']['apply'], [])
+        self.assertIsNone(plan['deletions']['source'])
+        result = self.execute(path)
+        self.assertEqual(result['counts']['requests'], 3)
+        self.assertEqual(result['deletions']['applied'], [])
+        self.assertEqual(result['writes'], 14)
+
+    def test_a_deletion_only_archive_soft_deletes_the_record_it_names(self):
+        self.execute(standard_archive(self.archives, name='base.zip'))
+        self.assertEqual(sorted(request_state(self.store)[0]), ['AE-1', 'EG-1', 'SA-1'])
+        path = self.deletion_archive([{'id': 'EG-1', 'deleted_at': '2026-02-01T00:00:00Z',
+                                       'reason': 'soft_deleted_on_source'}])
+        plan = self.preview(path)
+        self.assertEqual(plan['tables']['requests']['create'], [])
+        self.assertEqual(plan['deletions']['source'], 'deletions.json')
+        result = self.execute(path)
+        self.assertEqual(result['counts']['requests'], 0)
+        self.assertEqual(result['deletions']['applied'], ['EG-1'])
+        self.assertEqual(sorted(request_state(self.store)[0]), ['AE-1', 'SA-1'])
+        with self.store.tx() as db:
+            rows = db.execute("SELECT COUNT(*) FROM central_drafts WHERE id='EG-1'").fetchone()[0]
+        self.assertEqual(rows, 1, 'a soft deletion must never remove the row')
+        self.assertEqual(Central(self.store).get('EG-1')['record']['collection'], 'deleted')
+
+    def test_a_partial_restore_defers_the_deletion_list_and_says_so(self):
+        self.execute(standard_archive(self.archives, name='base2.zip'))
+        path = self.deletion_archive([{'id': 'EG-1', 'reason': 'soft_deleted_on_source'}],
+                                     name='deletions-rfq.zip',
+                                     requests=[record('EG-1', 'made-eg')])
+        plan = self.preview(path, mode='rfq', rfq_ids=['EG-1'])
+        self.assertEqual(plan['deletions']['requested'], 1)
+        self.assertEqual(plan['deletions']['apply'], [])
+        self.assertIn('partial selection', plan['deletions']['deferred'])
+        self.assertIn('restore_deletions_deferred',
+                      [warning['code'] for warning in plan['warnings']])
+        result = self.execute(path, mode='rfq', rfq_ids=['EG-1'])
+        self.assertEqual(result['deletions']['applied'], [])
+        self.assertIn('EG-1', sorted(request_state(self.store)[0]))
+
+    def test_a_malformed_deletion_entry_is_refused(self):
+        self.execute(standard_archive(self.archives, name='base3.zip'))
+        path = self.deletion_archive([{'id': 5}], name='bad-deletion.zip')
+        self.assertIn('restore_malformed_json', self.refusal(self.preview, path))
+        path = self.deletion_archive(['   '], name='blank-deletion.zip')
+        self.assertIn('restore_malformed_json', self.refusal(self.preview, path))
+        path = self.deletion_archive({'id': 'EG-1'}, name='not-a-list.zip')
+        self.assertIn('restore_malformed_json', self.refusal(self.preview, path))
+
+    def test_a_duplicated_deletion_id_is_one_deletion(self):
+        self.execute(standard_archive(self.archives, name='base4.zip'))
+        path = self.deletion_archive([{'id': 'EG-1'}, {'id': 'EG-1'},
+                                      'EG-1'], name='dup-deletion.zip')
+        plan = self.preview(path)
+        self.assertEqual(plan['deletions']['requested'], 1)
+        result = self.execute(path)
+        self.assertEqual(result['deletions']['applied'], ['EG-1'])
+
+    def test_the_deletion_list_is_not_read_as_a_relation_table(self):
+        self.execute(standard_archive(self.archives, name='base5.zip'))
+        path = self.deletion_archive([{'id': 'EG-1'}], name='clean-deletion.zip')
+        plan = self.preview(path)
+        codes = [warning['code'] for warning in plan['warnings']]
+        self.assertNotIn('restore_unknown_table', codes)
+        self.assertNotIn('deletions', plan['dependencies'])
+
+    def test_an_increment_that_understates_its_deletions_is_refused(self):
+        self.execute(standard_archive(self.archives, name='base6.zip'))
+        tables = {}
+        path = build_archive(self.archives, [], tables, name='counted.zip',
+                             extra=[('deletions.json',
+                                     json.dumps([{'id': 'EG-1'}, {'id': 'SA-1'}]).encode())],
+                             manifest={'schema_version': 'rc2.1',
+                                       'created_at': '2026-12-01T00:00:00Z',
+                                       'counts': {'requests': 0, 'deleted_in_increment': 1},
+                                       'incremental': {'parent_id': 'bk-x', 'deletions':
+                                                       ['EG-1', 'SA-1']}})
+        self.assertIn('restore_count_mismatch', self.refusal(self.preview, path))
+
+
+class EncryptedOwnerArchiveTests(RestoreTestCase):
+    """An AES-256-GCM owner container is refused by name, and the documented step opens it."""
+
+    def owner_backup(self):
+        path = ROOT / 'tools' / 'owner-backup'
+        if not (path / 'owner_backup.py').is_file():       # pragma: no cover - layout guard
+            self.skipTest('the owner backup tool is not present in this tree')
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+        import owner_backup
+        if not owner_backup.encryption_available():         # pragma: no cover - optional dep
+            self.skipTest('cryptography is not installed')
+        return owner_backup
+
+    def portable_archive(self):
+        source = Store(self.root / 'portable-source')
+        Central(source)
+        Attachments(source)
+        Directory(source)
+        Platforms(source).add('made-eg', 'Made in Egypt', 'https://made.example.com')
+        write_draft(source, 1)
+        write_draft(source, 2)
+        return BackupService(source).create(kind='full')
+
+    def test_an_encrypted_archive_is_refused_with_the_exact_decryption_step(self):
+        tool = self.owner_backup()
+        row = self.portable_archive()
+        key = tool.create_key(self.root / 'secrets' / 'owner-backup-key.json')
+        container = self.root / 'encrypted.zip.enc'
+        tool.encrypt_file(Path(row['path']), container, tool.load_key(key))
+
+        message = self.refusal(backup_intake.prepare, container)
+        self.assertIn('restore_encrypted_archive', message)
+        self.assertIn('AES-256-GCM', message)
+        self.assertIn('decrypt_file', message)
+        self.assertIn('owner_backup', message)
+        self.assertIn('docs/rc2/SCALE_SIMULATION.md', message)
+
+        # The documented step, executed as printed: the owner's tool, the owner's key, and
+        # then the plain archive the engine can read.
+        plain = self.root / 'decrypted.zip'
+        command = backup_intake.DECRYPT_STEP
+        command = command.replace('<archive>.zip.enc', container.as_posix()) \
+                         .replace('<archive>.zip', plain.as_posix()) \
+                         .replace('<owner-key>.json', key.as_posix())
+        finished = subprocess.run(command, shell=True, cwd=str(ROOT),
+                                  capture_output=True, text=True, timeout=120)
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertTrue(plain.is_file())
+
+        with backup_intake.prepare(plain, workdir=self.data) as prepared:
+            result = self.execute(prepared.path, confirm=prepared.sha256, mode='full')
+        self.assertEqual(result['status'], 'complete')
+        self.assertEqual(result['counts']['requests'], 2)
+        self.assertEqual(sorted(request_state(self.store)[0]), ['R-1', 'R-2'])
+
+
 if __name__ == '__main__':
     unittest.main()
+
