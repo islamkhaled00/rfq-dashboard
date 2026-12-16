@@ -20,7 +20,7 @@ Everything below is produced by `qa/rc2/scale/run_simulation.py` and recorded in
 | full backup built and downloaded by the owner's CLI? | yes — 86.5 MiB, verified against the bridge's SHA-256 **and** its own `checksums.sha256` |
 | incremental chain? | yes — two increments (10.1 MiB, 12.0 MiB) continuing the full archive, each re-verified, each reproducing A's state digest |
 | A destroyed before the restore? | yes — process stopped, port closed, data directory renamed away |
-| restored onto a clean B? | **no at 10,000 requests — refused by the engine**, see §9 D1. Proven end-to-end at 500 requests (the engine's own ceiling), where 506 records, 147 attachments and all relations land |
+| restored onto a clean B? | **no at 10,000 requests — refused by the engine**, see §9 D1 (fixed in §13). Proven end-to-end at 500 requests (the engine's own ceiling), where 506 records, 147 attachments and all relations land |
 | canonical content digests match? | yes — at 10,000: full and both increments equal A before and after each change; at 500: restored B equals A on every one of the 506 shared records |
 | zero email sends / zero publish calls? | yes — zero attempts counted inside both bridge processes, and zero publish/send rows in B's audit log |
 
@@ -28,9 +28,12 @@ Everything below is produced by `qa/rc2/scale/run_simulation.py` and recorded in
 
 ## 2. Why there are two runs
 
-`ai_bridge/restore.py` refuses any archive holding more than `MAX_RECORDS = 500` requests
-(`_cross_check_counts`). That ceiling is hit before any row is planned, so a 9,865-request
-archive cannot be restored **at all** — the refusal is not a warning or a partial import.
+`ai_bridge/restore.py` refused any archive holding more than `MAX_RECORDS = 500` requests
+(`_cross_check_counts`). That ceiling was hit before any row was planned, so a 9,865-request
+archive could not be restored **at all** — the refusal was not a warning or a partial import.
+**This is fixed; §13 is the contract that replaced it, and the two scoped repro scripts are its
+proof.** The numbers in §4–§8 are the run at `4dedfcc`, before that change, and are left as
+measured.
 
 The instruction was to reduce sizes only if a run genuinely fails, and then to document the
 actual sizes, the failure evidence and the extrapolation. So:
@@ -254,6 +257,10 @@ result carries the engine's own `prohibitions` block (`mailer`/`connectors` neve
 
 ### D1 — a production-scale archive cannot be restored at all
 
+**Status: fixed (§13.1).** The 500-record pre-selection ceiling is gone; a full restore of a
+10,000-request archive is accepted, selective restores are decided before the cap, and an oversize
+selection is still refused — with the cap named. Measured at `4dedfcc`:
+
 ```
 tool_failed: Error executing tool restore_preview: restore_too_many_records: 9865 > 500 (refused 413)
 ```
@@ -273,6 +280,9 @@ tool_failed: Error executing tool restore_preview: restore_too_many_records: 986
   database.
 
 ### D2 — a soft deletion made between backups is not applied by a chain restore
+
+**Status: fixed (§13.2).** A chain restore now applies each increment's deletions, as a soft
+delete, after that link's records. Measured at `4dedfcc`:
 
 ```
 extra 14 ['RC2S-000003', 'RC2S-000006', 'RC2S-000070', 'RC2S-000131', …]
@@ -302,19 +312,25 @@ production volume needs an ingestion path that is not the local draft workspace.
 
 ### L2 — the backup and restore size ceilings disagree
 
-`backup_jobs.DEFAULT_MAX_ARCHIVE_BYTES` = 512 MiB; `restore.MAX_ARCHIVE_BYTES` = 256 MiB. A
-backup the job API is happy to build can therefore be one the restore engine refuses
-(`restore_archive_too_large`). Not reached here (86.5 MiB), recorded so the pair is fixed
-together rather than one at a time.
+**Status: resolved (§13.3).** `restore.MAX_ARCHIVE_BYTES` is now 512 MiB — equal to the
+producer's `backup_jobs.DEFAULT_MAX_ARCHIVE_BYTES` — and the uncompressed extraction budget is
+2 GiB. A backup the job API is willing to build is one the engine will read.
+
+`backup_jobs.DEFAULT_MAX_ARCHIVE_BYTES` = 512 MiB; `restore.MAX_ARCHIVE_BYTES` was 256 MiB. A
+backup the job API is happy to build could therefore be one the restore engine refused
+(`restore_archive_too_large`).
 
 ### L3 — an encrypted owner archive cannot be handed to the restore engine
 
+**Status: decided — decrypt first (§13.4).** The bridge never holds the owner key, by design; the
+intake adapter refuses a `RFQBK01` container by name and prints the exact decryption command, and
+`test_restore_rc2.EncryptedOwnerArchiveTests` runs that command and then restores the plaintext
+archive. Measured at `4dedfcc`:
+
 The owner's tool defaults to `encrypt: true` and writes a framed AES-256-GCM container
 (`RFQBK01`), not a ZIP. `backup_intake.layout_of` opens the file with `zipfile`, so a
-default-configured owner backup would fail with `restore_invalid_archive` before the ceiling is
-even considered (read from the code path; this run used `encrypt: false` deliberately). The chain
-is therefore plaintext ZIP here, with every byte still covered by `checksums.sha256`. Restoring
-from an encrypted archive would need a decryption step the bridge does not have.
+default-configured owner backup failed with `restore_invalid_archive` before the ceiling was even
+considered (read from the code path; this run used `encrypt: false` deliberately).
 
 ### L4 — one backup worker
 
@@ -338,8 +354,10 @@ here, not ~99 %.
 * **A real platform.** No connector is installed in this build, so "nothing was published" is
   proven by instrumentation and the engine's own prohibitions, not by a remote platform's
   silence.
-* **Restore above 500 requests.** It is refused, so correctness at 10,000 is unproven by
-  construction. The 500-record run is the honest maximum.
+* **Restore above 500 requests.** At `4dedfcc` it was refused, so correctness at 10,000 was
+  unproven by construction and the 500-record run was the honest maximum. The engine now accepts
+  it (§13.1) and the scoped repro proves the 10,000-request plan; a full 10,000-record
+  end-to-end run with restored attachments is still to be recorded.
 * **Network conditions.** Everything is loopback HTTP on one host: no TLS termination, no
   latency, no dropped connections, no concurrent client.
 * **Disk failure or power loss** during a build or a restore. The journal and the atomic renames
@@ -389,8 +407,140 @@ ceiling run.
 | `qa/rc2/scale/bridge_runner.py` | one bridge per process |
 | `qa/rc2/scale/instrument.py` | side-effect counters installed inside that process |
 | `qa/rc2/scale/report.py` | evidence JSON → the tables in this document |
-| `qa/rc2/scale/repro_restore_ceiling.py` | D1, minimal |
-| `qa/rc2/scale/repro_chain_deletion.py` | D2, minimal |
+| `qa/rc2/scale/repro_restore_ceiling.py` | D1: 10,000 requests accepted, the cap named and refused before extraction |
+| `qa/rc2/scale/repro_chain_deletion.py` | D2: the chain's soft deletions applied, A == B |
 | `qa/rc2/scale/evidence/scale-10000-*.json` | run 1 evidence |
 | `qa/rc2/scale/evidence/scale-ceiling-*.json` | run 2 evidence |
 | `qa/rc2/scale/README.md` | the short version for whoever runs it next |
+
+---
+
+## 13. Restore contract after D1 and D2 (branch `rc2/restore-scale`)
+
+Both blockers in §9 are fixed in `ai_bridge/restore.py` and `ai_bridge/backup_intake.py`. The
+proof is the two scoped scripts below, not a re-run of the ten-minute simulation: the numbers in
+§4–§8 stay as measured at `4dedfcc`.
+
+### 13.1 Size: an archive ceiling and a write ceiling are different questions
+
+| question | at `4dedfcc` | now |
+|---|---|---|
+| may this archive be read at all? | `MAX_ARCHIVE_BYTES = 256 MiB`, 20,000 members, 64 MiB per member, ratio ≤ 120 | unchanged guards, archive ceiling **512 MiB** (§13.3) |
+| how much may one restore write? | `MAX_RECORDS = 500`, checked on the whole archive **before** any selection | `RFQ_RESTORE_MAX_RECORDS` (default **20,000**), checked on the **selected** records, after mode/platform/date/`rfq_ids` |
+| when is an oversize archive refused? | after `backup_intake.prepare` (46.7 s: unzip + re-zip) and after extraction | from the **manifest**, before a member is written (1 ms): `restore_too_many_records: 20001 selected records > 20000 (RFQ_RESTORE_MAX_RECORDS or 20000 by default); raise RFQ_RESTORE_MAX_RECORDS or restore a narrower selection (mode/platform/date_from/rfq_ids)` |
+| a manifest no selection could be planned from | read, then refused | refused before extraction: `restore_too_many_records: manifest declares 600000 requests > structural ceiling 500000; no selection can be planned from it` |
+| rows in one all-or-nothing batch | 50,000 | 200,000 (`MAX_BATCH_ROWS`) |
+| how the request list is read | `json.loads(requests.json)` — every record as a dict | `RequestFile`: the file is memory-mapped, the byte offset of each item is indexed, and `Archive.request(id)` decodes one record when the plan or the writer needs it |
+
+Two guarantees that did not change: the batch is still one `BEGIN IMMEDIATE` transaction
+(all-or-nothing, with the recoverable journal row), and every refusal still names a code.
+
+On the bridge path, `restore_preview` calls `backup_intake.prepare` before the engine sees the
+archive, and the adapter does not know which mode the owner will pass — so for an *oversize but
+selectable* archive it still streams the artifact into an intake view first (the conversion is now
+a stream, not 86 MiB of buffers), and the engine then refuses in milliseconds. The 46.7 s figure
+above is what the old path spent before refusing; the manifest check removes it for everything the
+engine reads directly (`load_archive`, `preflight`, `Restore.inspect`).
+
+Measured proof (`python qa/rc2/scale/repro_restore_ceiling.py`, exit 0):
+
+```
+RFQ_RESTORE_MAX_RECORDS / DEFAULT_MAX_RECORDS = 20000 / 20000
+
+10000 requests: accepted (indexed 10000, planned create=10000, 10.6s, peak 4.8 MiB)
+500 requests: accepted (the old MAX_RECORDS = 500 boundary; indexed 500)
+selective restore from the 10000-request archive: accepted (rfq_ids -> 2 request(s), date window -> 10000)
+20001 declared requests: refused in 0 ms -> restore_too_many_records: 20001 selected records > 20000 (RFQ_RESTORE_MAX_RECORDS or 20000 by default); raise RFQ_RESTORE_MAX_RECORDS or restore a narrower selection (mode/platform/date_from/rfq_ids)
+  members extracted before the refusal: 0 (manifest only)
+manifest declaring 600,000 requests: refused -> restore_too_many_records: manifest declares 600000 requests > structural ceiling 500000; no selection can be planned from it
+
+10000 requests accepted: True
+the cap is a selection guard, not an archive guard: True
+oversize input still refused with the cap named: True
+```
+
+`peak 4.8 MiB` is the traced allocation of the whole 10,000-request plan (index, per-record
+decisions, journal summary). The same measurement over a 9 MiB `requests.json` of 2,000 padded
+records peaks at 0.24 MiB, and `test_restore_rc2.RecordScaleTests` asserts a 4 MiB ceiling for it,
+so "streamed" is a tested property rather than a description.
+
+### 13.2 Deletions: carried as evidence, applied as a soft delete, in chain order
+
+* **Carried.** `backup_intake` no longer lists `deleted.json` under `NOT_CARRIED`. The intake view
+  gains `deletions.json`: one entry per id in `manifest.incremental.deletions` — the ids that
+  *changed state in that link* — with `deleted_at` and `revision` taken from `deleted.json`, which
+  is the producer's evidence of every record soft-deleted at snapshot time (a superset, and
+  therefore not the instruction; the manifest list is).
+* **Read.** The engine accepts `deletions.json` (ids, or `{id, deleted_at, reason}`) and, as a
+  fallback, a bare `manifest.incremental.deletions`. Malformed entries are a refusal, duplicates
+  collapse to one deletion, and `counts.deleted_in_increment` is cross-checked against the list.
+* **Applied.** Only by a **full** restore — which is what each link of a chain restore is — after
+  that link's records have been written, in ascending chain depth. The last link that mentions an
+  id wins, so a record an earlier increment deleted and a later one re-added ends up **live**. A
+  partial restore (platform / date window / `rfq_ids`) **defers** the list and reports
+  `restore_deletions_deferred`: a deletion set describes the whole source selection, and deleting
+  rows the caller did not select is not a restore.
+* **As a soft delete.** The row is kept, `record.collection` becomes `deleted`, the draft gets a
+  new revision, a `central_versions` row and a `deleted` `central_events` row are appended, and
+  targets/approval hash/delivery are cleared exactly as `Central.save` clears them. This module
+  contains no `DELETE` against `central_drafts`; `Restore.prohibitions()` reports
+  `record_delete: False`. Absent id → no-op; already deleted → no-op (idempotent).
+
+Measured proof (`python qa/rc2/scale/repro_chain_deletion.py`, exit 0):
+
+```
+full backup: bk-20261216T152601Z-bc24e3a2 carries 4 requests
+increment 1 bk-20261216T152602Z-126f9d1f records deletions: ['R-2', 'R-3']
+increment 2 bk-20261216T152603Z-1f4d185d records deletions: ['R-4']
+A live ['R-1', 'R-2'] / soft-deleted ['R-3', 'R-4']
+restored full        journal 8754f9dc572363e7 writes=4 deletions applied=[] skipped=[]
+restored incremental journal 78c942006a8504b9 writes=2 deletions applied=['R-2', 'R-3'] skipped=[]
+restored incremental journal 81ce56595a7f3b17 writes=2 deletions applied=['R-4'] skipped=[]
+B live ['R-1', 'R-2'] / soft-deleted ['R-3', 'R-4']
+
+live content digests equal: True
+R-3 on B after the chain: row present, 2 version(s), events ['restored', 'deleted']
+the re-added record R-2 is live on B: True
+the later deletion R-4 is deleted on B: True
+A == B: True
+```
+
+### 13.3 The two archive ceilings now agree (L2)
+
+`restore.MAX_ARCHIVE_BYTES` is **512 MiB**, equal to `backup_jobs.DEFAULT_MAX_ARCHIVE_BYTES`, and
+`MAX_TOTAL_BYTES` (uncompressed budget of one extraction) is **2 GiB**. The producer and the
+consumer are no longer allowed to disagree about what "too large" means. `MAX_FILE_BYTES`,
+`MAX_ENTRIES` and the per-member compression-ratio test are unchanged, so the hostile-input
+guards did not move with them.
+
+### 13.4 Encrypted owner archives: decrypt first, with this exact command (L3)
+
+The owner's tool writes AES-256-GCM (`RFQBK01`) and keeps the key **outside** the backup folder.
+A bridge that could decrypt an owner archive would be holding the owner's key material, which is
+what that format exists to prevent — so the adapter does not try. It refuses by name:
+
+```
+restore_encrypted_archive: <name> is an AES-256-GCM owner container (magic RFQBK01), not a ZIP,
+so the restore engine cannot read it. The owner key is not available to the bridge and must not
+be. Decrypt first, then restore the plain archive:
+python -c "import sys;from pathlib import Path;sys.path.insert(0,'tools/owner-backup');import owner_backup as ob;ob.decrypt_file(Path('<archive>.zip.enc'),Path('<archive>.zip'),ob.load_key(Path('<owner-key>.json')))"
+```
+
+Run from the repository root, on the owner's machine, with the owner's key file. The plaintext
+ZIP that comes out is the archive to hand to `restore_preview` / `restore_execute`; its
+`checksums.sha256` is still verified by the engine. `EncryptedOwnerArchiveTests` runs that command
+verbatim (`subprocess`, exit code asserted) and then restores the archive, so the step is tested,
+not just documented.
+
+### 13.5 Re-running the proof
+
+```bash
+python qa/rc2/scale/repro_restore_ceiling.py     # exit 0: "10000 requests accepted: True"
+python qa/rc2/scale/repro_chain_deletion.py      # exit 0: "A == B: True"
+python -m unittest ai_bridge.test_restore_rc2    # 66 tests
+```
+
+A full ten-minute `run_simulation.py --rfqs 10000` should now reach phase 11 and 12 instead of
+stopping at `RESTORE_BLOCKED`; its evidence has not been re-recorded here. Backup ids, journal ids
+and the wall-clock seconds in the two blocks above differ from run to run (they are stamps and
+timings, not results); the counts and the verdicts do not.

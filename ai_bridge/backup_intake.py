@@ -19,10 +19,32 @@ with the engine's own extraction guards and against its own ``checksums.sha256``
 into the intake layout in a throw-away directory. What it cannot represent is named rather than
 dropped silently: the caller gets the list of members that were not carried and why.
 
+Two facts a chain restore needs travel with the view and are **not** dropped any more:
+
+* **soft deletions.** ``deleted.json`` is the producer's evidence of every request that was
+  soft-deleted at the moment the archive was taken; the increment's
+  ``manifest.incremental.deletions`` is the subset that *changed state in this link*. Only the
+  second is an instruction - applying the whole of ``deleted.json`` per increment would delete
+  records the chain never deleted - so the view carries ``deletions.json``: one entry per id in
+  ``manifest.incremental.deletions``, with the timestamp and revision the source recorded.
+* **the archive's own record count**, from the manifest, so an archive that no selection could
+  ever be planned from is refused before 46 seconds of extraction (``restore.preflight``).
+
+Nothing is buffered whole: attachments are streamed from the extraction into the intake ZIP, and
+``requests.json`` is generated record by record into a file that is then streamed in, so the
+adapter's memory does not track the size of the archive.
+
 It is deliberately *not* a new archive format: nothing here is stored or served. The bytes the
 owner holds stay the RC.2-A artifact, unchanged; this is a view prepared for one restore call and
 deleted when that call returns. An archive already in the intake layout is passed through
 untouched, so the adapter can sit on the restore path without altering any existing behaviour.
+
+**Encrypted owner archives are not unpacked here.** The owner's tool writes an AES-256-GCM
+container (magic ``RFQBK01``) whose key deliberately lives outside the backup folder and outside
+this process: a bridge that could decrypt an owner archive would be holding the owner's key
+material, which is the one thing that format is designed to prevent. Such an archive is refused
+by name, with the exact decryption step in the error and in ``docs/rc2/SCALE_SIMULATION.md``
+(§ Restore contract, L3).
 """
 from __future__ import annotations
 
@@ -41,6 +63,18 @@ from .store import BridgeError
 #: Manifest keys only the portable producer writes. Their presence is what identifies the
 #: layout; a guessed heuristic on member names would misread a hand-built archive.
 PORTABLE_MARKERS = ('backup_id', 'sections')
+
+#: First bytes of an encrypted owner container (``owner_backup.MAGIC``). A plain ZIP never
+#: starts with these, so the two are told apart by looking, not by trying and catching.
+CONTAINER_MAGIC = b'RFQBK01\n'
+
+#: The exact command that turns one encrypted owner archive into the plain ZIP this adapter
+#: reads. It is the owner's own tool, run by the owner, with the owner's key: the bridge is not
+#: in the loop, and no key material is ever handed to it.
+DECRYPT_STEP = (
+    'python -c "import sys;from pathlib import Path;sys.path.insert(0,\'tools/owner-backup\');'
+    'import owner_backup as ob;ob.decrypt_file(Path(\'<archive>.zip.enc\'),'
+    'Path(\'<archive>.zip\'),ob.load_key(Path(\'<owner-key>.json\')))"')
 
 #: Relations the restore engine can write, and where the portable archive keeps each one.
 RELATION_SOURCES = {
@@ -62,7 +96,6 @@ NOT_CARRIED = {
     'publications.json': 'external publication ids travel inside each record\'s reporting '
                          'metadata; nothing is republished',
     'platforms.json': 'the connector registry is operator configuration, not data',
-    'deleted.json': 'soft-deleted requests are not restored as live rows',
     'RFQ_Master_Report.xlsx': 'the human-readable workbook; it is not restored as data',
     'RESTORE_GUIDE.txt': 'a document for the operator, not a payload',
     'requests.csv': 'the same rows as requests.json, flattened for a spreadsheet',
@@ -84,8 +117,32 @@ def sha256_file(path, chunk=1024 * 1024):
     return digest.hexdigest()
 
 
+def is_encrypted_container(path):
+    """True when ``path`` is an AES-GCM owner container rather than a ZIP."""
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read(len(CONTAINER_MAGIC)) == CONTAINER_MAGIC
+    except FileNotFoundError:
+        raise BridgeError(404, f'restore_archive_missing: {path}') from None
+    except OSError as failure:
+        raise BridgeError(422, f'restore_invalid_archive: {failure}') from None
+
+
+def encrypted_refusal(path):
+    """The refusal for an encrypted container: what it is, and the exact step that opens it."""
+    return BridgeError(
+        422,
+        f'restore_encrypted_archive: {Path(path).name} is an AES-256-GCM owner container '
+        f'(magic {CONTAINER_MAGIC.decode("ascii").strip()}), not a ZIP, so the restore engine '
+        f'cannot read it. The owner key is not available to the bridge and must not be. '
+        f'Decrypt first, then restore the plain archive: {DECRYPT_STEP} '
+        f'(docs/rc2/SCALE_SIMULATION.md, L3)')
+
+
 def _manifest_of(path):
     """The archive's manifest, or a refusal. Never guesses at a missing member."""
+    if is_encrypted_container(path):
+        raise encrypted_refusal(path)
     try:
         with zipfile.ZipFile(path) as archive:
             raw = archive.read('manifest.json')
@@ -154,6 +211,8 @@ def prepare(path, workdir=None):
     source = Path(path)
     if not source.is_file():
         raise BridgeError(404, f'restore_archive_missing: {path}')
+    if is_encrypted_container(source):
+        raise encrypted_refusal(source)
     size = source.stat().st_size
     digest = sha256_file(source)
     layout = layout_of(source)
@@ -167,6 +226,10 @@ def _convert(source, workdir):
     """Verify a portable archive and re-shape it into the intake layout."""
     size = source.stat().st_size
     digest = sha256_file(source)
+    # Manifest-level refusals cost a manifest read instead of a full extraction: an archive whose
+    # own counts say no selection could be planned from it, or that names a credential table, is
+    # refused here rather than after 46 seconds of unzip and re-zip.
+    restore_module.preflight(source, mode='any')
     root = Path(tempfile.mkdtemp(prefix='rc2a-intake-', dir=str(workdir) if workdir else None))
     extracted = root / 'source'
     try:
@@ -201,26 +264,94 @@ def _convert(source, workdir):
         raise
 
 
-def _write_view(source, extracted, root, manifest, source_digest, source_size, digests):
-    """Assemble the intake members from the verified portable ones."""
-    requests, records_seen, refused = [], [], []
-    for name in sorted(digests):
-        if not (name.startswith('records/') and name.endswith('.json')):
-            continue
-        entry = json.loads((extracted / name).read_text(encoding='utf-8'))
-        record = entry.get('record') if isinstance(entry, dict) else None
-        if not isinstance(record, dict) or not isinstance(record.get('id'), str):
-            refused.append(name)
-            continue
-        requests.append({'id': entry['id'], 'record': record,
-                         'revision': entry.get('revision'), 'status': entry.get('status'),
-                         'updated_at': entry.get('updated_at'),
-                         'platforms': entry.get('platforms') or [],
-                         'source_ids': entry.get('source_ids') or [entry['id']]})
-        records_seen.append(entry['id'])
-    requests.sort(key=lambda item: item['id'])
+def _deletions_of(manifest, extracted):
+    """The ids this archive deleted, with the timestamp and revision the source recorded.
 
-    body = {}
+    ``manifest.incremental.deletions`` is the instruction; ``deleted.json`` is the evidence that
+    supplies when and at which revision the deletion happened (and is *not* itself the list -
+    it holds every record soft-deleted at snapshot time, which is a different set).
+    """
+    incremental = manifest.get('incremental') if isinstance(manifest.get('incremental'),
+                                                            dict) else {}
+    ids = [str(value) for value in (incremental.get('deletions') or [])
+           if isinstance(value, str) and value]
+    evidence = {}
+    deleted_file = extracted / 'deleted.json'
+    if deleted_file.is_file():
+        try:
+            rows = json.loads(deleted_file.read_text(encoding='utf-8'))
+        except (UnicodeError, ValueError):
+            rows = []
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and isinstance(row.get('id'), str):
+                evidence[row['id']] = row
+    stamp = str(manifest.get('created_at_utc') or '')
+    if not stamp and manifest.get('created_at'):
+        try:
+            stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ',
+                                  time.gmtime(int(manifest['created_at'])))
+        except (TypeError, ValueError, OSError):
+            stamp = str(manifest.get('created_at'))[:64]
+    deletions = []
+    for ident in ids:
+        row = evidence.get(ident) or {}
+        deletions.append({'id': ident,
+                          'deleted_at': str(row.get('updated_at') or stamp or '')[:64],
+                          'revision': row.get('revision'),
+                          'reason': 'soft_deleted_on_source'})
+    return deletions, len(evidence)
+
+
+def _add_stream(archive, arcname, path, stamp):
+    """Add one file to the ZIP by streaming it, with a fixed timestamp."""
+    info = zipfile.ZipInfo(arcname, date_time=stamp)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o600 << 16
+    with archive.open(info, 'w', force_zip64=True) as writer, open(path, 'rb') as reader:
+        shutil.copyfileobj(reader, writer, 1024 * 1024)
+
+
+def _add_bytes(archive, arcname, blob, stamp):
+    info = zipfile.ZipInfo(arcname, date_time=stamp)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o600 << 16
+    archive.writestr(info, blob)
+
+
+def _write_view(source, extracted, root, manifest, source_digest, source_size, digests):
+    """Assemble the intake members from the verified portable ones, streaming the bulk."""
+    extracted = Path(extracted)
+    stamp = time.gmtime(max(int(manifest.get('created_at') or 0), 315532800))[:6]
+    checksums = {}
+    records_seen, refused = [], []
+
+    # ``requests.json`` is generated one record at a time into a file, then streamed into the
+    # ZIP: neither the record set nor the encoded string is held in memory here.
+    requests_path = Path(root) / 'requests.json'
+    stored = 0
+    with open(requests_path, 'w', encoding='utf-8', newline='') as writer:
+        writer.write('[')
+        for name in sorted(digests):
+            if not (name.startswith('records/') and name.endswith('.json')):
+                continue
+            entry = json.loads((extracted / name).read_text(encoding='utf-8'))
+            record = entry.get('record') if isinstance(entry, dict) else None
+            if not isinstance(record, dict) or not isinstance(record.get('id'), str):
+                refused.append(name)
+                continue
+            item = {'id': entry['id'], 'record': record,
+                    'revision': entry.get('revision'), 'status': entry.get('status'),
+                    'updated_at': entry.get('updated_at'),
+                    'platforms': entry.get('platforms') or [],
+                    'source_ids': entry.get('source_ids') or [entry['id']]}
+            if stored:
+                writer.write(',')
+            writer.write(json.dumps(item, ensure_ascii=False, sort_keys=True))
+            stored += 1
+            records_seen.append(entry['id'])
+        writer.write(']')
+
+    payloads = {}
     relations = {}
     for table, (member, key) in RELATION_SOURCES.items():
         path = extracted / member
@@ -231,12 +362,13 @@ def _write_view(source, extracted, root, manifest, source_digest, source_size, d
         if not isinstance(rows, list):
             raise BridgeError(422, f'restore_malformed_json: {member} is not a row list')
         relations[table] = rows
-        body[f'relations/{table}.json'] = json.dumps(rows, ensure_ascii=False,
-                                                     sort_keys=True).encode('utf-8')
+        payloads[f'relations/{table}.json'] = json.dumps(
+            rows, ensure_ascii=False, sort_keys=True).encode('utf-8')
 
-    for name in sorted(digests):
-        if name.startswith(('attachments/', 'blobs/')) and not name.endswith('.json'):
-            body[name] = (extracted / name).read_bytes()
+    deletions, soft_deleted_in_archive = _deletions_of(manifest, extracted)
+    if deletions:
+        payloads['deletions.json'] = json.dumps(deletions, ensure_ascii=False,
+                                                sort_keys=True).encode('utf-8')
 
     view = dict(manifest)
     view['source'] = {'sha256': source_digest, 'bytes': source_size,
@@ -245,36 +377,51 @@ def _write_view(source, extracted, root, manifest, source_digest, source_size, d
                       'created_at': manifest.get('created_at')}
     view['layout'] = 'rc2a-portable'
     view['note'] = _PORTABLE_INTAKE_NOTE
-    body['requests.json'] = json.dumps(requests, ensure_ascii=False,
-                                       sort_keys=True).encode('utf-8')
-    body['manifest.json'] = json.dumps(view, ensure_ascii=False, sort_keys=True).encode('utf-8')
+    if deletions:
+        # The engine reads the ids from here as well; both spellings of the same fact travel.
+        view['deletions'] = [item['id'] for item in deletions]
+    payloads['manifest.json'] = json.dumps(view, ensure_ascii=False,
+                                           sort_keys=True).encode('utf-8')
 
-    stamp = time.gmtime(max(int(manifest.get('created_at') or 0), 315532800))[:6]
     target = Path(root) / 'intake.zip'
     temporary = target.with_name(target.name + '.tmp')
-    checksums = sorted((name, hashlib.sha256(blob).hexdigest()) for name, blob in body.items())
     with zipfile.ZipFile(temporary, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name in sorted(body):
-            info = zipfile.ZipInfo(name, date_time=stamp)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o600 << 16
-            archive.writestr(info, body[name])
-        archive.writestr('checksums.sha256',
-                         ''.join(f'{value}  {name}\n' for name, value in checksums))
+        _add_stream(archive, 'requests.json', requests_path, stamp)
+        checksums['requests.json'] = sha256_file(requests_path)
+        for name in sorted(payloads):
+            _add_bytes(archive, name, payloads[name], stamp)
+            checksums[name] = hashlib.sha256(payloads[name]).hexdigest()
+        for name in sorted(digests):
+            if name.startswith(('attachments/', 'blobs/')) and not name.endswith('.json'):
+                _add_stream(archive, name, extracted / name, stamp)
+                # The extraction already hashed these bytes; hashing the copy again would be a
+                # second read of every attachment for no new information.
+                checksums[name] = digests[name]
+        ordered = sorted(checksums)
+        _add_bytes(archive, 'checksums.sha256',
+                   ''.join(f'{checksums[name]}  {name}\n' for name in ordered).encode('utf-8'),
+                   stamp)
     with open(temporary, 'r+b') as handle:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary, target)
     shutil.rmtree(extracted, ignore_errors=True)
+    requests_path.unlink(missing_ok=True)
 
     report = {
         'layout': 'rc2a-portable', 'converted': True,
         'source': view['source'],
         'derived_sha256': sha256_file(target),
-        'requests': len(requests), 'records': len(records_seen), 'refused_records': refused,
+        'requests': stored, 'records': len(records_seen), 'refused_records': refused,
         'relations': {table: len(rows) for table, rows in sorted(relations.items())},
-        'attachments': len([name for name in body if name.startswith(('attachments/',
-                                                                    'blobs/'))]),
+        'attachments': len([name for name in digests
+                            if name.startswith(('attachments/', 'blobs/'))
+                            and not name.endswith('.json')]),
+        'deletions': {'count': len(deletions), 'ids': [item['id'] for item in deletions][:200],
+                      'carried': bool(deletions),
+                      'source': 'manifest.incremental.deletions (timestamps from deleted.json)'
+                                if deletions else None,
+                      'soft_deleted_in_archive': soft_deleted_in_archive},
         'not_carried': {name: reason for name, reason in sorted(NOT_CARRIED.items())
                         if any(member == name or member.startswith(name.rstrip('.json') + '/')
                                for member in digests)},
@@ -284,7 +431,8 @@ def _write_view(source, extracted, root, manifest, source_digest, source_size, d
     if report['incremental']:
         report['warning'] = (
             'this is an incremental archive: it carries only what changed since its parent. '
-            'A complete restore replays the chain from its root, in ascending depth, applying '
-            'each increment\'s deletions before its records.')
+            'A complete restore replays the chain from its root, in ascending depth; each link '
+            "writes its records, then applies its own deletions (soft: collection='deleted'), "
+            'so a record re-added by a later link wins.')
     return Prepared(target, source, report['derived_sha256'], target.stat().st_size,
                     True, report, workdir=root)

@@ -14,8 +14,12 @@ The numbers and the two defects this found are written up in
 # production scale: 10,000 requests, 1,000 suppliers, 2,000 attachments, 15 platforms
 python qa/rc2/scale/run_simulation.py --rfqs 10000 --suppliers 1000 --attachments 2000 --shared 1000
 
-# the largest archive the restore engine will accept (500 requests), end to end
+# the boundary run recorded in the document (500 exportable requests, end to end)
 python qa/rc2/scale/run_simulation.py --rfqs 508 --suppliers 120 --attachments 150 --shared 0 --label ceiling
+
+# the two blockers, as scoped proofs (no bridge, seconds not minutes)
+python qa/rc2/scale/repro_restore_ceiling.py    # 10,000 requests accepted; cap named when exceeded
+python qa/rc2/scale/repro_chain_deletion.py     # chain soft deletions applied; A == B
 ```
 
 Each run writes `qa/rc2/scale/evidence/scale-<label>-<stamp>.json` and leaves its data under
@@ -41,8 +45,8 @@ python qa/rc2/scale/report.py qa/rc2/scale/evidence/scale-10000-*.json
 | `bridge_runner.py` | starts one bridge in its own process, so peak memory is the bridge's own |
 | `instrument.py` | installed *inside* that process: counts every SMTP/connector/outbound-connection attempt and refuses it |
 | `report.py` | renders an evidence JSON as the markdown tables the document quotes |
-| `repro_restore_ceiling.py` | minimal reproduction: 500 requests accepted, 501 refused |
-| `repro_chain_deletion.py` | minimal reproduction: a soft deletion in an increment is not applied on restore |
+| `repro_restore_ceiling.py` | scoped proof of D1: 10,000 requests accepted, a selection decided before the cap, an oversize selection refused from the manifest before extraction |
+| `repro_chain_deletion.py` | scoped proof of D2: a full backup plus two increments restored onto a clean B, the soft deletions applied, a re-added record live, `A == B` |
 
 ## Why the data is written the way it is
 
