@@ -116,7 +116,7 @@ TOOL_SCOPES.update({
 # writes a whole batch. Both are new scopes, so no existing credential gains either one by
 # reusing a scope it already holds.
 RESTORE_TOOL_SCOPES = {'restore_preview': 'restore.preview',
-                       'restore_execute': 'restore.execute'}
+                       'restore_apply': 'restore.execute'}
 TOOLS = TOOLS + [name for name in RESTORE_TOOL_SCOPES if name not in TOOLS]
 TOOL_SCOPES.update(RESTORE_TOOL_SCOPES)
 # gateway.SCOPES is the allow-list that credential creation validates against, and gateway.py
@@ -127,7 +127,7 @@ SCOPES = tuple(dict.fromkeys(tuple(SCOPES) + tuple(RESTORE_TOOL_SCOPES.values())
 _gateway_module.SCOPES = SCOPES
 # An authoritative restore needs a single-use owner approval, exactly like a full backup, so
 # the operation is named in approvals.SENSITIVE (that module's own dict, extended in place).
-SENSITIVE_OPERATIONS.setdefault('restore_execute',
+SENSITIVE_OPERATIONS.setdefault('restore_apply',
                                 'restoring an archive onto this installation')
 from .restore import Restore  # noqa: E402  (the engine itself imports nothing that sends)
 # ============================ end RC.2-C module registration ============================
@@ -317,8 +317,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         raise RuntimeError('RFQ_BACKUP_ORIGIN must be an https origin, or http://127.0.0.1:PORT')
     backup_jobs = BackupJobs(store, secret=(str(os.environ.get('RFQ_BACKUP_TOKEN_SECRET') or '')
                                             or store.setting('csrf_secret')),
-                             backup_service=backups)
-    backup_jobs.start(maintenance_seconds=int(os.environ.get('RFQ_BACKUP_CLEANUP_SECONDS') or 300))
+                             backup_service=backups, auto_start=True,
+                             maintenance_seconds=int(os.environ.get(
+                                 'RFQ_BACKUP_CLEANUP_SECONDS') or 300))
+    # Nothing starts here. The pool is lazy (BackupJobs.ensure_started): the first submitted
+    # job or the first status poll arms it, and the ASGI lifespan closes it. Building the app
+    # must not own a thread that holds this store - on Windows that thread outlives the tests
+    # and scripts that never submit a job, and the data directory becomes undeletable.
 
     # Shared enforcement: in production the count lives in the Worker's D1, not in each
     # process, so N instances cannot multiply a client's allowance.
@@ -1582,10 +1587,10 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return plan
 
     @tool()
-    def restore_execute(path: str, confirm: str, mode: str = 'full', platform: str = '',
-                        date_from: str = '', date_to: str = '',
-                        rfq_ids: list[str] | None = None,
-                        update_existing: bool = False) -> dict:
+    def restore_apply(path: str, confirm: str, mode: str = 'full', platform: str = '',
+                      date_from: str = '', date_to: str = '',
+                      rfq_ids: list[str] | None = None,
+                      update_existing: bool = False) -> dict:
         """Restore the selected rows of one archive in a single all-or-nothing batch.
 
         `confirm` must be the archive's own SHA-256: an archive is never restored because a
@@ -1594,7 +1599,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         approval or kill-switch row is ever imported. When the owner gateway is authoritative
         it must also have approved this exact digest.
         """
-        client = require('restore_execute')
+        client = require('restore_apply')
         engine = restore_engine()
         # The artifact as the owner holds it: its digest is what the approval binds to and what
         # the caller must present as `confirm`, whether or not intake needs a derived view.
@@ -1602,9 +1607,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         scope = zscope()
         restore_denies_full(scope, mode)
         if platform:
-            scope.require_target(platform, 'restore_execute')
+            scope.require_target(platform, 'restore_apply')
         if owner_gateway.authoritative:
-            approvals.consume(client, 'restore_execute', 'archive',
+            approvals.consume(client, 'restore_apply', 'archive',
                               {'sha256': summary['sha256'], 'mode': str(mode or 'full'),
                                'platform': platform or '', 'update_existing':
                                bool(update_existing)},

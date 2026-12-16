@@ -32,7 +32,7 @@ GLOBAL = {'get_dashboard', 'list_rfqs', 'search_rfqs', 'get_audit_logs', 'get_pu
           # is derived inside the tool from the credential's stored grant, never from the caller's
           # request, so the gateway requirement stays "platform: optional, record: none".
           'backup_create', 'backup_list', 'backup_status', 'backup_cancel', 'backup_verify',
-          'backup_download_link', 'restore_preview', 'restore_execute'}
+          'backup_download_link', 'restore_preview', 'restore_apply'}
 
 pairs = S.TOOL_SCOPES
 classified = RECORD | PLATFORM_ONLY | GLOBAL

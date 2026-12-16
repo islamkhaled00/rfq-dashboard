@@ -170,7 +170,13 @@ class BackupJobSystemTests(unittest.TestCase):
 
     def tearDown(self):
         for instance in self.instances:
-            instance.stop(2)
+            # The workers own this store's SQLite handle while they run, so they must be gone
+            # before the temporary directory is deleted: on Windows an open handle turns the
+            # unlink into `PermissionError [WinError 32]`. stop() joins them, and its answer is
+            # checked rather than assumed - a worker that outlived the join is the leak itself,
+            # not something to retry around.
+            self.assertTrue(instance.stop(10),
+                            'a backup worker outlived stop(); its store handle would leak')
         self._tmp.cleanup()
 
     # ---------- helpers ----------
@@ -753,7 +759,10 @@ class BackupJobToolTests(unittest.TestCase):
         cls.server.should_exit = True
         cls.thread.join(10)
         cls.sock.close()
-        cls.tmp.cleanup()  # a daemon worker may still hold a file on Windows
+        # This class really runs jobs, so the pool really exists: quiesce it before the store's
+        # directory is deleted, not after. A daemon worker still inside a snapshot holds a file.
+        cls.app.backup_jobs.close()
+        cls.tmp.cleanup()
         for key in ('RFQ_BACKUP_MAX_CONCURRENT', 'RFQ_BACKUP_MAX_QUEUE',
                     'RFQ_BACKUP_MAX_ARCHIVE_MB', 'RFQ_BACKUP_RETENTION_HOURS'):
             os.environ.pop(key, None)
@@ -1032,6 +1041,14 @@ class BackupJobToolTests(unittest.TestCase):
 
         handle = self.handle(runner=runner, max_concurrent=1, max_queue=0)
         handle.start()
+        # Two pools read this store: `handle`, and the application's own worker (this class keeps
+        # a live bridge). A claim is first-come, so the app's worker could take `busy` and finish
+        # it before `handle` ever sees it running, and then there is no job left to be refused.
+        # The cap under test is about the job row, not about which pool runs it, so the app's pool
+        # is quiesced for the duration and restarted afterwards - the same "shared store" fact
+        # this test already waits out at the end.
+        app_pool = self.app.backup_jobs
+        app_pool.stop(10)
         try:
             busy = handle.submit({'kind': 'platforms', 'platforms': ['made-eg']}, 'elsewhere')
             wait_for(lambda: handle.get(busy['id'])['state'] == 'running')
@@ -1043,8 +1060,10 @@ class BackupJobToolTests(unittest.TestCase):
         finally:
             release.set()
             handle.stop(5)
-            # The server's own worker shares this store and may have claimed `busy`; wait for it
-            # to finish so the next test is not refused for a job nobody is waiting for.
+            app_pool.start(app_pool.maintenance_seconds)
+            # The server's own worker shares this store and may have claimed `busy` before it was
+            # quiesced; wait for the row to settle so the next test is not refused for a job
+            # nobody is waiting for.
             wait_until_idle(self.store)
 
     def test_08_a_credential_without_the_scope_is_refused(self):

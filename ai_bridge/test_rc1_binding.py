@@ -154,6 +154,9 @@ class BridgeCase(unittest.TestCase):
         cls.http.close()
         cls.server.should_exit = True
         cls.thread.join(10)
+        # The backup runner is app-owned: close it before the data directory goes away, so the
+        # store's SQLite handle is gone before Windows is asked to delete the file.
+        cls.app.backup_jobs.close()
         cls.tmp.cleanup()
 
     # --- HTTP / approval plumbing -------------------------------------------

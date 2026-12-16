@@ -82,6 +82,9 @@ class BackupRestoreTests(unittest.TestCase):
         cls.server.should_exit = True
         cls.thread.join(10)
         cls.sock.close()
+        # Nothing here submits a job, but the runner is closed anyway: the app owns it, and the
+        # store directory must be removable once the app is done with it.
+        cls.app.backup_jobs.close()
         cls.tmp.cleanup()
 
     @classmethod

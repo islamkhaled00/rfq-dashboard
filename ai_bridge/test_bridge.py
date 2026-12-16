@@ -172,6 +172,9 @@ class HTTPTests(unittest.TestCase):
         cls.server.should_exit = True
         cls.thread.join(10)
         cls.sock.close()
+        # The backup job runner owns the store's SQLite handle whenever it is running; closing
+        # it here is what makes the data directory removable on Windows (WinError 32 otherwise).
+        cls.app.backup_jobs.close()
         cls.tmp.cleanup()
 
     def test_streamed_body_limit_cookie_and_disabled_state(self):
@@ -233,7 +236,12 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(c.post('/api/ai/config', content='x' * (256 * 1024 + 1), headers={**self.headers, 'Content-Type': 'application/json'}).status_code, 413)
         self.assertEqual(c.post('/api/ai/config', json={'enabled': True, 'status': 'approved'}, headers=self.headers).status_code, 422)
         async def protocol():
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+            # An MCP session keeps its SSE response stream open for the whole session, so httpx2's
+            # 5s default read timeout ends it as soon as a busy session goes quiet (the SDK's own
+            # client uses 300s for exactly this reason). These ceilings are not assertions: they
+            # only stop a genuinely stuck call from hanging the suite.
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         initialized = await session.initialize()
@@ -293,7 +301,8 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(c.post(route + '/review', json={'revision': revision + 2, 'decision': 'reject', 'reason': ''}, headers=self.headers).status_code, 422)
         self.assertEqual(c.post(route + '/review', json={'revision': revision + 2, 'decision': 'reject', 'reason': 'Synthetic rejection'}, headers=self.headers).json()['status'], 'rejected')
         async def rejected_edit():
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
@@ -345,7 +354,8 @@ class HTTPTests(unittest.TestCase):
                            'clientInfo': {'name': 'qa', 'version': '1'}},
             }, headers={'Authorization': 'Bearer ' + token})
             self.assertEqual(raw.status_code, 200, raw.text[:400])
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
@@ -466,7 +476,8 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(decided.status_code, 200, decided.text[:300])
 
         async def protocol():
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
@@ -582,7 +593,8 @@ class HTTPTests(unittest.TestCase):
         provisioned = {}
 
         async def protocol():
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
@@ -622,7 +634,8 @@ class HTTPTests(unittest.TestCase):
             'expires_in_hours': None, 'kind': 'reporting', 'rate_limit': 500}, headers=self.headers).json()['token']
 
         async def reexport():
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token2}) as http:
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token2},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
@@ -722,7 +735,8 @@ class HTTPTests(unittest.TestCase):
         out = {}
 
         async def protocol():
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
@@ -829,7 +843,8 @@ class HTTPTests(unittest.TestCase):
         results = {}
 
         async def protocol():
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
@@ -929,7 +944,8 @@ class HTTPTests(unittest.TestCase):
         payload = base64.b64encode(b'plain bytes').decode('ascii')
 
         async def protocol():
-            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}) as http:
+            async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token},
+                                          timeout=httpx2.Timeout(30, read=300)) as http:
                 async with streamable_http_client(self.base + '/mcp', http_client=http) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()

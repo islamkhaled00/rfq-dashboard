@@ -49,11 +49,26 @@ await page.waitForSelector('#clients tr', { timeout: 30000 });
 steps.push('owner signs in from the console form');
 
 // 2. create a restricted synthetic client through the form
+// RC.2-D (7f184a5) replaced the free-text `platforms` input with a `<select multiple>` filled
+// from the bridge's platform registry through `/v1/owner/platforms`, so the picker is driven
+// instead of typed into - typing into a select was the exact failure this step hit. The page is
+// allowed to settle first because every `refresh()` re-renders that picker.
+await page.waitForLoadState('networkidle');
 const name = 'ks-browser-' + Date.now().toString(36);
 await page.fill('#create-form [name=name]', name);
 await page.fill('#create-form [name=scopes]', 'mcp.access rfq.read');
 await page.selectOption('#create-form [name=platform_mode]', 'selected');
-await page.fill('#create-form [name=platforms]', 'made-eg');
+const picker = page.locator('#create-form [name=platforms]');
+// The picker is filled after boot by `loadPlatforms()`; wait for the registry's answer instead
+// of reading it the instant the client list renders.
+await page.waitForFunction(() => [...document.querySelectorAll('#create-platforms option')]
+  .some((option) => option.value === 'made-eg'), null, { timeout: 30000 }).catch(async (error) => {
+  console.error('BODY:', (await page.innerText('body')).slice(0, 900));
+  throw error;
+});
+const grants = await picker.locator('option').evaluateAll((nodes) => nodes.map((node) => node.value).filter(Boolean));
+assert.ok(grants.includes('made-eg'), 'the bridge platform registry did not fill the grant picker: ' + grants.join('|'));
+await picker.selectOption(['made-eg']);
 await page.click('#create-form button[type=submit]');
 await page.waitForFunction((label) => document.body.innerText.includes(label), name, { timeout: 30000 });
 const secret = await page.innerText('#secret');
