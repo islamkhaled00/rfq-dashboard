@@ -13,12 +13,15 @@ No RFQ, customer, supplier or attachment data is stored here.
 - `schema.sql` — D1 tables (`settings`, `clients`, `audit`, `recovery`).
 - `wrangler.toml` — binding + vars; secrets are **not** in the file.
 - `worker.test.mjs` — `node --test` suite against an in-memory SQLite shim (4/4 passing).
-- `test_console_modules.mjs` — `node --test` for the two new modules against a real local HTTP
-  bridge (22 checks: origin rules, Cairo ranges, platform registry, backups, confirmations,
-  registry/switch, page shape).
+- `test_console_modules.mjs` — `node --test` for the console modules against a real local HTTP
+  bridge (32 checks: origin rules, Cairo ranges, platform registry, backups, confirmations,
+  registry/switch, RFQ administration, approvals, kill switch, credential grants, page shape).
+- `test_remote_admin_bridge.mjs` — starts the real `python -m ai_bridge` on loopback with synthetic
+  data and prints the measured owner-session / service-credential status of every operation in
+  `docs/rc2/REMOTE_ADMIN_MATRIX.md`.
 - `console-browser-check.mjs` / `console-modules-browser-check.mjs` — real Chromium checks
   (Playwright for the original page; the module check needs only an installed Chrome/Edge and
-  drives it over CDP).
+  drives it over CDP). `REAL_BRIDGE=1` points the module check at the real `ai_bridge`.
 
 ## Local run
 ```bash
@@ -128,10 +131,53 @@ the Cairo range and a UTC note.
 ```bash
 cd owner-gateway
 node --test worker.test.mjs                    # 4/4 — in-memory D1 (schema + migrations)
-node --test test_console_modules.mjs           # 22/22 — real local bridge over HTTP
+node --test test_console_modules.mjs           # 32/32 — real local bridge over HTTP
 node --test test-normalisation.mjs             # 1/1
+node test_remote_admin_bridge.mjs              # 21 measured operations against the real ai_bridge
 node console-modules-browser-check.mjs         # real Chrome/Edge over CDP, no Playwright
+REAL_BRIDGE=1 node console-modules-browser-check.mjs   # same page, real python bridge
 ```
+
+`test_remote_admin_bridge.mjs` and `REAL_BRIDGE=1` need a Python interpreter with the bridge's
+dependencies (`python -c "import fastapi, uvicorn"`): they start `python -m ai_bridge` on loopback
+with a throw-away data directory. Nothing is sent to a production bridge, Cloudflare, real email or
+a real publication connector.
+
+## RC.2-D completion — remote administration
+
+`docs/rc2/REMOTE_ADMIN_MATRIX.md` is the endpoint-by-endpoint matrix: operation, route with
+`file:line`, method, scope, console status, and the status codes measured on a real bridge. Read it
+before adding a control here.
+
+### Wired in this unit
+
+| Console route | Relays to | Notes |
+|---|---|---|
+| `GET /v1/owner/rfq` | `GET /api/ai/central/requests` | Search and filters (`q`, `status`, `target`, `sector`, `from`, `to`, `limit`) are applied **in the Worker** because the bridge route takes no query parameters; the answer says `filtered_by: "worker"`. |
+| `POST /v1/owner/rfq` | `POST /api/ai/central/draft` | `201` create (revision 0) / `200` edit. The Worker builds exactly the fields `central.validate_record` accepts and refuses unknown platforms, missing fields, over-long fields and active HTML before calling the bridge. |
+| `DELETE /v1/owner/rfq/{id}` | — | `501 bridge_endpoint_missing`: the bridge has no delete route, so the page disables the button. |
+| `GET /v1/owner/approvals`, `POST /v1/owner/approvals/decide` | Worker D1 `approvals` | Approve or reject a sensitive operation once; a replay answers `409 approval_already_decided`. |
+| `GET /v1/owner/platforms` | `GET /api/ai/platforms` | One registry fills the backup picker, the credential grant picker and the RFQ target picker. |
+| `GET|POST /v1/controls` | Worker D1 `settings` | Kill switch (typed `ARM KILL SWITCH`), ChatGPT, Hermes, MCP, gateway and platform-connector access. |
+| `GET|POST /v1/clients`, `…/{id}/{revoke,enable,platforms,rotate}` | Worker D1 `clients` | Credential create (secret shown once), grant edit, rotate, revoke. |
+
+### Honest refusal, never a false success
+
+The bridge's service-credential surface is nine routes (`/api/ai/platforms` and `/api/ai/backups*`).
+Every CRM route it publishes is owner-session only, so a service call answers
+`404 not_found: no owner service route for <path>` (`ai_bridge/server.py:1765-1769`). The console
+relays that text and shows it; it never turns a 4xx/5xx into a success notice. The operations that
+need a bridge-side route (RFQ listing/creation/editing reachability, deletion, publishing, Excel
+export, suppliers, quotations, sector resource, email controls, attachments, bridge activity) are
+listed verbatim with the route and scope they need in section 3 of the matrix.
+
+### Kill switch and the owner's own console
+
+While the switch is armed every client operation answers `503 kill_switch_active`
+(`killSwitchVerdict`), and the console, owner sign-in, recovery and the administrative routes stay
+reachable — always behind owner authentication, never behind the path alone.
+
+### Verification (this repository)
 
 `worker.runtime.test.mjs` and `ai_bridge/test_owner_gateway.py` (44 tests) need a real
 `wrangler dev` + local D1:

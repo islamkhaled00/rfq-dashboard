@@ -13,16 +13,19 @@
  */
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import worker from './worker.js';
 
 const OWNER = 'own_browser_check_credential';
 const SERVICE = 'svc_browser_check_credential_0123456789';
 const SIGNING = 'signing-key-for-the-browser-check';
+const VERIFY = 'verify_secret_for_the_browser_check';
 const SHOT = process.env.SHOT_DIR || '';
 const EXTERNAL = process.env.GATEWAY_BASE || '';
 
@@ -69,10 +72,51 @@ function bridgeServer() {
       expires_at: Date.now() + 3600000, created_at: '2026-12-15T09:00:00.000Z',
       progress: { percent: 100, phase: 'done', message: 'ok' },
     }] });
-    return send(404, { error: 'not_found' });
+    // The real bridge's answer to a service call on a route it does not publish
+    // (ai_bridge/server.py:1766-1769); the console must show this text, not a success state.
+    return send(404, { error: 'not_found: no owner service route for ' + url.pathname });
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server,
     origin: 'http://127.0.0.1:' + server.address().port })));
+}
+
+/**
+ * The real engineer bridge, loopback only, with a throw-away data directory and one registered
+ * publication target. Used with REAL_BRIDGE=1 so the page can be driven against ai_bridge itself
+ * instead of a stand-in.
+ */
+async function realBridge() {
+  const port = await new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => { const found = probe.address().port; probe.close(() => resolve(found)); });
+  });
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'rc2d-real-bridge-'));
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const child = spawn(process.env.PYTHON || 'python',
+    ['-m', 'ai_bridge', '--port', String(port), '--data-dir', dataDir, '--ui-origin', 'http://127.0.0.1:8788'],
+    { cwd: root, env: { ...process.env, OWNER_SERVICE_KEY: SERVICE, PYTHONPATH: root }, stdio: 'ignore' });
+  const origin = 'http://127.0.0.1:' + port;
+  const started = Date.now();
+  while (Date.now() - started < 120000) {
+    if (child.exitCode !== null) throw new Error('the real bridge exited before it was ready');
+    try { if ((await fetch(origin + '/api/ai/status')).ok) break; } catch { /* not up yet */ }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  // Owner session, then one publication target, so the page has a registry to render.
+  const link = readFileSync(path.join(dataDir, 'owner-access.html'), 'utf8');
+  const code = /code=([^"&]+)/.exec(link)[1];
+  const boot = await fetch(origin + '/api/ai/bootstrap?code=' + encodeURIComponent(code), { redirect: 'manual' });
+  const cookie = boot.headers.getSetCookie().map((entry) => entry.split(';')[0]).join('; ');
+  const post = (pathname, body) => fetch(origin + pathname, { method: 'POST', redirect: 'manual',
+    headers: { cookie, origin: 'http://127.0.0.1:8788', 'x-rfq-review': '1', 'content-type': 'application/json' },
+    body: JSON.stringify(body) });
+  await post('/api/ai/config', { enabled: true });
+  const added = await post('/api/ai/platforms', { id: 'made-eg', name: 'Made in Egypt',
+    api_base: 'https://made-eg.example/connector', auth_method: 'oauth2',
+    capabilities: ['list', 'read'], site_url: 'https://made-eg.example' });
+  assert.equal(added.status, 200, 'the real bridge registered one platform');
+  return { origin, child, dataDir };
 }
 
 function workerServer(env) {
@@ -196,15 +240,32 @@ async function waitFor(page, expression, label, timeoutMs = 30000) {
 // Run
 // ---------------------------------------------------------------------------------------------
 const steps = [];
+const REAL = process.env.REAL_BRIDGE === '1';
 let bridge = null;
+let real = null;
 let adapter = null;
 let chrome = null;
 let base = EXTERNAL;
+const expectedPlatforms = REAL ? 1 : PLATFORMS.length;
 try {
   if (!base) {
-    bridge = await bridgeServer();
+    real = REAL ? await realBridge() : null;
+    bridge = REAL ? null : await bridgeServer();
+    const origin = REAL ? real.origin : bridge.origin;
     const env = { DB: new D1(), OWNER_TOKEN: OWNER, SIGNING_KEY: SIGNING, TOKEN_TTL_SECONDS: '3600',
-      BRIDGE_ORIGIN: bridge.origin, OWNER_SERVICE_KEY: SERVICE, ALLOW_DEVELOPMENT_ORIGINS: '1' };
+      BRIDGE_ORIGIN: origin, OWNER_SERVICE_KEY: SERVICE, ALLOW_DEVELOPMENT_ORIGINS: '1',
+      VERIFY_SECRET: VERIFY };
+    // A backend asks for a sensitive operation before the browser opens: the page has to show it.
+    const asOwner = (path, payload) => worker.fetch(new Request('http://local' + path, {
+      method: 'POST', headers: { authorization: 'Bearer ' + OWNER, 'content-type': 'application/json' },
+      body: JSON.stringify(payload) }), env);
+    const backend = await (await asOwner('/v1/clients',
+      { name: 'rfq-backend', kind: 'engineer', scopes: ['send_email', 'mcp.access'] })).json();
+    const seeded = await worker.fetch(new Request('http://local/v1/approvals/request', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-service-key': VERIFY },
+      body: JSON.stringify({ client_id: backend.id, tool: 'send_email', target: 'RFQ-BROWSER-1',
+        params_hash: 'a'.repeat(32), reason: 'send the RFQ email to three suppliers' }) }), env);
+    assert.equal(seeded.status, 200, 'the approval was seeded');
     adapter = await workerServer(env);
     base = adapter.base;
   }
@@ -228,7 +289,7 @@ try {
 
   await waitFor(page, 'document.querySelectorAll("#backup-platforms option").length > 0', 'the platform picker');
   const platforms = await evaluate(page, 'document.querySelectorAll("#backup-platforms option").length');
-  assert.equal(platforms, PLATFORMS.length, 'platform options');
+  assert.equal(platforms, expectedPlatforms, 'platform options');
   const platformText = await evaluate(page, 'document.getElementById("backup-note").textContent');
   assert.ok(/loaded from the bridge registry/.test(platformText), 'platform source note: ' + platformText);
   steps.push('platform picker populated from the bridge registry (' + platforms + ' rows)');
@@ -247,10 +308,14 @@ try {
   steps.push('both new panels render');
 
   await waitFor(page, 'document.querySelectorAll("#backups tr").length > 0', 'the backup rows');
-  const backupRow = await evaluate(page, 'document.getElementById("backups").innerText');
-  assert.ok(/bkp_browser1/.test(backupRow), 'backup row: ' + backupRow);
-  assert.ok(/completed/.test(backupRow), 'backup state: ' + backupRow);
-  steps.push('backup list rendered from the bridge');
+  if (!REAL) {
+    const backupRow = await evaluate(page, 'document.getElementById("backups").innerText');
+    assert.ok(/bkp_browser1/.test(backupRow), 'backup row: ' + backupRow);
+    assert.ok(/completed/.test(backupRow), 'backup state: ' + backupRow);
+    steps.push('backup list rendered from the bridge');
+  } else {
+    steps.push('backup panel answered by the real bridge (no synthetic archive on a fresh store)');
+  }
 
   const rangeText = await evaluate(page, `(() => {
     const preset = document.getElementById('backup-preset');
@@ -277,6 +342,114 @@ try {
   assert.equal(after, before, 'a refused origin must not add a row');
   steps.push('a non-https origin is refused by the Worker');
 
+  // ---- the pending sensitive operation, decided in the page -------------------------------
+  await waitFor(page, 'document.querySelectorAll("#approvals tr").length > 0', 'the approval row');
+  const approvalRow = await evaluate(page, 'document.getElementById("approvals").innerText');
+  assert.ok(/send_email/.test(approvalRow), 'approval row: ' + approvalRow);
+  assert.ok(/RFQ-BROWSER-1/.test(approvalRow), 'approval target: ' + approvalRow);
+  steps.push('the pending sensitive operation is listed with its tool and target');
+
+  await evaluate(page, `(() => {
+    const row = document.querySelector('#approvals tr');
+    const button = [...row.querySelectorAll('button')].find((entry) => entry.textContent === 'approve');
+    button.click();
+    return true;
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  const approvalNotice = await evaluate(page, 'document.getElementById("notice").textContent');
+  assert.ok(/approved/.test(approvalNotice), 'approval notice: ' + approvalNotice);
+  const approvalAfter = await evaluate(page, 'document.getElementById("approvals").innerText');
+  assert.ok(/No pending approval/.test(approvalAfter), 'the queue emptied: ' + approvalAfter);
+  steps.push('approving in the page records the decision and empties the queue');
+
+  // ---- kill switch: typed phrase, armed state, disarm --------------------------------------
+  await evaluate(page, `(() => {
+    document.getElementById('killswitch-phrase').value = 'arm';
+    document.getElementById('killswitch-arm').click();
+    return true;
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const phraseRefusal = await evaluate(page, 'document.getElementById("notice").textContent');
+  assert.ok(/ARM KILL SWITCH/.test(phraseRefusal), 'phrase refusal: ' + phraseRefusal);
+
+  await evaluate(page, `(() => {
+    document.getElementById('killswitch-phrase').value = 'ARM KILL SWITCH';
+    document.getElementById('killswitch-arm').click();
+    return true;
+  })()`);
+  await waitFor(page, 'document.getElementById("killswitch-state").textContent.includes("ARMED")', 'the armed state');
+  const armedHealth = await fetch(base + '/health').then((response) => response.json());
+  assert.equal(armedHealth.controls.kill_switch, true, 'the switch is really on in the Worker');
+  const armedRefusal = await fetch(base + '/v1/verify', { method: 'POST',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'x' }) });
+  assert.equal(armedRefusal.status, 503, 'a client operation is refused while armed');
+  steps.push('the kill switch arms only with the typed phrase and refuses client operations (503)');
+
+  await evaluate(page, 'document.getElementById("killswitch-arm").click()');
+  await waitFor(page, 'document.getElementById("killswitch-state").textContent.includes("DISARMED")', 'the disarmed state');
+  steps.push('the kill switch disarms from the same page while armed');
+
+  // ---- a credential created, edited and revoked in the page --------------------------------
+  await evaluate(page, `(() => {
+    const form = document.getElementById('create-form');
+    form.querySelector('[name=name]').value = 'ChatGPT connector';
+    form.querySelector('[name=kind]').value = 'chatgpt';
+    form.querySelector('[name=scopes]').value = 'mcp.access rfq.read';
+    form.querySelector('[name=platform_mode]').value = 'selected';
+    const select = document.getElementById('create-platforms');
+    for (const option of select.options) option.selected = ['made-eg', 'tenders-sa'].includes(option.value);
+    form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    return true;
+  })()`);
+  await waitFor(page, 'document.querySelector("#secret code") && document.querySelector("#secret code").textContent.length > 20',
+    'the once-only secret');
+  const issuedToken = await evaluate(page, 'document.querySelector("#secret code").textContent');
+  const createOptions = await evaluate(page, 'document.querySelectorAll("#create-platforms option").length');
+  assert.equal(createOptions, expectedPlatforms, 'the grant picker is filled from the bridge registry');
+  steps.push('a credential is issued with a platform grant chosen from the bridge registry (' + createOptions + ' options)');
+
+  await waitFor(page, '[...document.querySelectorAll("#clients tr")].some((row) => row.textContent.includes("ChatGPT connector"))',
+    'the new client row');
+  await evaluate(page, `(() => {
+    const row = [...document.querySelectorAll('#clients tr')].find((entry) => entry.textContent.includes('ChatGPT connector'));
+    row.querySelector('select').value = 'all';
+    [...row.querySelectorAll('button')].find((button) => button.textContent === 'save grant').click();
+    return true;
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const grantNotice = await evaluate(page, 'document.getElementById("notice").textContent');
+  assert.ok(/grant updated/.test(grantNotice), 'grant notice: ' + grantNotice);
+  steps.push('the same credential is edited in place (platform grant saved)');
+
+  await evaluate(page, 'window.confirm = () => true');
+  await evaluate(page, `(() => {
+    const row = [...document.querySelectorAll('#clients tr')].find((entry) => entry.textContent.includes('ChatGPT connector'));
+    [...row.querySelectorAll('button')].find((button) => button.textContent === 'revoke').click();
+    return true;
+  })()`);
+  await waitFor(page, `(() => {
+    const row = [...document.querySelectorAll('#clients tr')].find((entry) => entry.textContent.includes('ChatGPT connector'));
+    return row && /revoked/.test(row.innerText);
+  })()`, 'the revoked state');
+  steps.push('the credential is revoked, closing the create → edit → revoke cycle');
+
+  // ---- the RFQ panel tells the truth about the bridge it is talking to ---------------------
+  await waitFor(page, '/refused by the bridge/.test(document.getElementById("rfq-note").textContent)',
+    'the RFQ panel');
+  const rfqNote = await evaluate(page, 'document.getElementById("rfq-note").textContent');
+  assert.ok(/no owner service route for \/api\/ai\/central\/requests/.test(rfqNote),
+    'the bridge text is relayed: ' + rfqNote);
+  const deleteDisabled = await evaluate(page, 'document.getElementById("rfq-delete").disabled');
+  assert.equal(deleteDisabled, true, 'delete is disabled, not a button with no endpoint');
+  const deleteTitle = await evaluate(page, 'document.getElementById("rfq-delete").title');
+  assert.ok(/no delete route/.test(deleteTitle), 'delete reason: ' + deleteTitle);
+  steps.push('the RFQ panel shows the bridge refusal verbatim and disables delete');
+
+  const html = await evaluate(page, 'document.documentElement.outerHTML');
+  assert.ok(!/localStorage|sessionStorage/.test(html), 'no token storage in the live DOM');
+  assert.ok(!html.includes(OWNER), 'the owner master credential is not in the page');
+  assert.ok(!html.includes(SERVICE), 'the service credential is not in the page');
+
   const storage = await evaluate(page, 'JSON.stringify({ local: Object.keys(localStorage), session: Object.keys(sessionStorage) })');
   assert.equal(storage, '{"local":[],"session":[]}', 'no token storage: ' + storage);
 
@@ -297,4 +470,8 @@ try {
   if (chrome && chrome.child) chrome.child.kill();
   if (adapter) adapter.server.close();
   if (bridge) bridge.server.close();
+  if (real) {
+    real.child.kill();
+    try { rmSync(real.dataDir, { recursive: true, force: true }); } catch { /* windows handle */ }
+  }
 }

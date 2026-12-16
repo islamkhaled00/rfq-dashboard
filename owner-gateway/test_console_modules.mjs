@@ -62,8 +62,32 @@ const PLATFORMS = [
   platform('tenders-jo', 'Tenders Jordan'),
 ];
 
-function startBridge({ version = 19, downloadUrl } = {}) {
+function draft(over = {}) {
+  const id = over.id || 'RFQ-AUD-1';
+  return {
+    id, revision: over.revision || 1, status: over.status || 'pending_review',
+    record: {
+      id,
+      title: { ar: 'عنوان ' + id, en: over.title || 'Egypt cement supply' },
+      company: { ar: 'شركة', en: over.company || 'Nile Materials' },
+      sector: { ar: 'قطاع', en: over.sector || 'Construction' },
+      description: { ar: 'وصف', en: over.description || '<p>Rich <b>text</b> description</p>' },
+      location: { ar: 'مصر', en: 'Egypt' },
+      platform: 'supply', status: 'draft', expiry: over.expiry || '2027-12-31',
+      collection: 'active',
+      reporting: { platformId: over.target || 'made-eg', reference: 'P-' + id },
+      offers: [], activity: [],
+    },
+    content_hash: 'e'.repeat(64), targets: [], approved_hash: null,
+    updated_at: over.updated_at || '2026-12-15T10:00:00.000Z', actor: 'owner', delivery: [],
+  };
+}
+
+function startBridge({ version = 19, downloadUrl, central = false } = {}) {
   const requests = [];
+  const drafts = central ? [draft({ id: 'RFQ-AUD-1', target: 'made-eg' }),
+    draft({ id: 'RFQ-AUD-2', target: 'tenders-sa', title: 'Saudi valve tender', company: 'Jeddah Pipes',
+      sector: 'Water' })] : [];
   const server = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -119,7 +143,25 @@ function startBridge({ version = 19, downloadUrl } = {}) {
         range: {}, size_bytes: 0, sha256: '', expires_at: null, created_at: '',
         progress: { percent: 42, phase: 'copying', message: 'half way' } });
     }
-    return send(404, { error: 'not_found' });
+    // `central: true` stands in for the route the bridge would have to publish; without it this
+    // suite gets the refusal the real bridge sends (ai_bridge/server.py:1766-1769), so a wiring
+    // test can never pass against a bridge that does not have the route.
+    if (central && path === '/api/ai/central/requests' && request.method === 'GET') {
+      return send(200, { items: drafts });
+    }
+    if (central && path === '/api/ai/central/draft' && request.method === 'POST') {
+      const record = body.record || {};
+      const stored = {
+        id: record.id, revision: (Number(body.revision) || 0) + 1, status: 'pending_review',
+        record: { ...record, reporting: record.reporting || {} },
+        content_hash: 'd'.repeat(64), targets: [], approved_hash: null,
+        updated_at: new Date().toISOString(), actor: 'owner', delivery: [],
+        secret: 'must-not-leak',
+      };
+      drafts.unshift(stored);
+      return send(200, stored);
+    }
+    return send(404, { error: 'not_found: no owner service route for ' + path });
   });
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => resolve({ server, requests, port: server.address().port,
@@ -501,4 +543,280 @@ test('an unknown owner module path still answers 404', async () => {
     const response = await call(env, '/v1/owner/nothing-here', { headers: ownerHeaders });
     assert.equal(response.status, 404);
   } finally { bridge.server.close(); }
+});
+
+// ---------------------------------------------------------------------------------------------
+// RC.2-D completion — RFQ administration (relayed), approvals, kill switch, credential grants
+// ---------------------------------------------------------------------------------------------
+const VERIFY = 'verify_secret_for_the_console_module_tests';
+const RFQ_BODY = {
+  title: { ar: 'توريد أسمنت', en: 'Cement supply' },
+  company: { ar: 'شركة النيل', en: 'Nile Materials' },
+  sector: { ar: 'إنشاءات', en: 'Construction' },
+  description: { ar: '<p>وصف عربي</p>', en: '<p>Rich <b>text</b> description</p>' },
+  location: { ar: 'مصر', en: 'Egypt' },
+  kind: 'supply', expiry: '2027-12-31', target: 'made-eg',
+};
+
+test('the RFQ list is shaped from the bridge and searched in the Worker', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin);
+    const all = await call(env, '/v1/owner/rfq', { headers: ownerHeaders });
+    assert.equal(all.status, 200);
+    const data = await all.json();
+    assert.equal(data.items.length, 2);
+    assert.equal(data.filtered_by, 'worker');
+    assert.equal(data.scanned, 2);
+    assert.equal(data.items[0].secret, undefined, 'an unknown bridge field must not leak');
+    assert.equal(data.items[0].title.en, 'Egypt cement supply');
+    assert.equal(data.items[0].title.ar.startsWith('عنوان'), true, 'Arabic content is carried');
+    assert.equal(data.items[0].target, 'made-eg');
+    assert.equal(bridge.requests.find((entry) => entry.path === '/api/ai/central/requests').serviceKey, SERVICE);
+
+    const search = await (await call(env, '/v1/owner/rfq?q=jeddah', { headers: ownerHeaders })).json();
+    assert.deepEqual(search.items.map((row) => row.id), ['RFQ-AUD-2']);
+    const target = await (await call(env, '/v1/owner/rfq?target=tenders-sa', { headers: ownerHeaders })).json();
+    assert.deepEqual(target.items.map((row) => row.id), ['RFQ-AUD-2']);
+    const sector = await (await call(env, '/v1/owner/rfq?sector=Construction', { headers: ownerHeaders })).json();
+    assert.deepEqual(sector.items.map((row) => row.id), ['RFQ-AUD-1']);
+    const recent = await (await call(env, '/v1/owner/rfq?from=2026-12-16', { headers: ownerHeaders })).json();
+    assert.equal(recent.items.length, 0, 'date filter narrows on updated_at');
+  } finally { bridge.server.close(); }
+});
+
+test('an RFQ is created and then edited at the bridge, with the platform from the registry', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin);
+    const created = await post(env, '/v1/owner/rfq', { ...RFQ_BODY, revision: 0 });
+    const saved = await created.json();
+    assert.equal(created.status, 201, JSON.stringify(saved));
+    assert.equal(saved.revision, 1);
+    assert.equal(saved.status, 'pending_review');
+    assert.equal(saved.target, 'made-eg');
+    assert.ok(saved.id.startsWith('RFQ-'), 'the Worker assigned an id: ' + saved.id);
+    assert.match(saved.id, /^RFQ-[A-Z0-9]+$/, 'the id is in the bridge alphabet');
+
+    const sent = bridge.requests.find((entry) => entry.method === 'POST' && entry.path === '/api/ai/central/draft');
+    assert.equal(sent.serviceKey, SERVICE);
+    assert.equal(sent.body.revision, 0);
+    assert.equal(sent.body.record.reporting.platformId, 'made-eg', 'platform choice comes from the registry');
+    assert.equal(sent.body.record.platform, 'supply');
+    assert.equal(sent.body.record.status, 'draft');
+    assert.deepEqual(sent.body.record.offers, []);
+    assert.equal(sent.body.record.description.en, '<p>Rich <b>text</b> description</p>', 'rich text is carried');
+    assert.ok(sent.body.record.title.ar.length > 0, 'Arabic content is carried');
+
+    const edited = await post(env, '/v1/owner/rfq', { ...RFQ_BODY, id: saved.id, revision: 1 });
+    assert.equal(edited.status, 200);
+    assert.equal((await edited.json()).revision, 2);
+    const last = bridge.requests.filter((entry) => entry.path === '/api/ai/central/draft').pop();
+    assert.equal(last.body.revision, 1, 'the edit is a revision-checked update');
+
+    const audit = await (await call(env, '/v1/audit', { headers: ownerHeaders })).json();
+    assert.ok(audit.items.some((row) => row.action === 'rfq.create'), 'the mutation is in the audit trail');
+    assert.ok(audit.items.some((row) => row.action === 'rfq.edit'));
+  } finally { bridge.server.close(); }
+});
+
+test('an unknown platform or an active handler is refused before the bridge is contacted', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin);
+    const unknown = await post(env, '/v1/owner/rfq', { ...RFQ_BODY, target: 'made-zz', revision: 0 });
+    assert.equal(unknown.status, 422);
+    assert.equal((await unknown.json()).error, 'unknown_platform');
+
+    const hostile = await post(env, '/v1/owner/rfq', {
+      ...RFQ_BODY, revision: 0,
+      description: { ar: 'نص', en: '<p onclick="steal()">x</p>' },
+    });
+    assert.equal(hostile.status, 422);
+    assert.equal((await hostile.json()).error, 'active_html_refused');
+
+    const missing = await post(env, '/v1/owner/rfq', { ...RFQ_BODY, revision: 0, title: { ar: '', en: 'x' } });
+    assert.equal(missing.status, 422);
+    assert.equal((await missing.json()).error, 'field_required');
+
+    const badId = await post(env, '/v1/owner/rfq', { ...RFQ_BODY, revision: 0, id: 'bad_id!' });
+    assert.equal(badId.status, 422);
+    assert.equal((await badId.json()).error, 'invalid_rfq_id');
+
+    const badRevision = await post(env, '/v1/owner/rfq', { ...RFQ_BODY, revision: -3 });
+    assert.equal(badRevision.status, 422);
+    assert.equal((await badRevision.json()).error, 'invalid_revision');
+
+    assert.equal(bridge.requests.filter((entry) => entry.path === '/api/ai/central/draft').length, 0,
+      'a refused body never reaches the bridge');
+  } finally { bridge.server.close(); }
+});
+
+test('a bridge without the route is relayed verbatim, never reported as success', async () => {
+  const bridge = await startBridge();
+  try {
+    const env = makeEnv(bridge.origin);
+    const listed = await call(env, '/v1/owner/rfq', { headers: ownerHeaders });
+    assert.equal(listed.status, 404);
+    assert.match((await listed.json()).error,
+      /not_found: no owner service route for \/api\/ai\/central\/requests/);
+
+    const created = await post(env, '/v1/owner/rfq', { ...RFQ_BODY, revision: 0 });
+    assert.equal(created.status, 404);
+    assert.match((await created.json()).error,
+      /not_found: no owner service route for \/api\/ai\/central\/draft/);
+  } finally { bridge.server.close(); }
+});
+
+test('delete answers 501 with the exact route the bridge has to add', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin);
+    const response = await call(env, '/v1/owner/rfq/RFQ-AUD-1', { method: 'DELETE', headers: ownerHeaders });
+    assert.equal(response.status, 501);
+    const data = await response.json();
+    assert.equal(data.error, 'bridge_endpoint_missing');
+    assert.equal(data.operation, 'rfq.delete');
+    assert.equal(data.required.path, '/api/ai/central/{id}/delete');
+    assert.equal(bridge.requests.filter((entry) => entry.method === 'DELETE').length, 0,
+      'nothing was deleted anywhere');
+    const audit = await (await call(env, '/v1/audit', { headers: ownerHeaders })).json();
+    assert.ok(audit.items.some((row) => row.action === 'rfq.delete' && !row.ok));
+  } finally { bridge.server.close(); }
+});
+
+test('a sensitive operation is approved once and cannot be replayed', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin, { VERIFY_SECRET: VERIFY });
+    const service = { 'content-type': 'application/json', 'x-service-key': VERIFY };
+    const client = await (await post(env, '/v1/clients',
+      { name: 'rfq-backend', kind: 'engineer', scopes: ['send_email', 'mcp.access'] })).json();
+    assert.ok(client.id);
+
+    const ask = (target) => call(env, '/v1/approvals/request', { method: 'POST', headers: service,
+      body: JSON.stringify({ client_id: client.id, tool: 'send_email', target,
+        params_hash: 'f'.repeat(32), reason: 'send the RFQ email' }) });
+    const first = await (await ask('RFQ-AUD-1')).json();
+    const second = await (await ask('RFQ-AUD-2')).json();
+
+    const pending = await (await call(env, '/v1/owner/approvals', { headers: ownerHeaders })).json();
+    assert.equal(pending.items.length, 2);
+    assert.ok(pending.items.every((row) => row.tool === 'send_email'));
+
+    const approved = await post(env, '/v1/owner/approvals/decide', { id: first.id, decision: 'approve' });
+    assert.equal(approved.status, 200);
+    assert.equal((await approved.json()).decision, 'approved');
+    const replay = await post(env, '/v1/owner/approvals/decide', { id: first.id, decision: 'reject' });
+    assert.equal(replay.status, 409);
+    assert.equal((await replay.json()).error, 'approval_already_decided');
+
+    const rejected = await post(env, '/v1/owner/approvals/decide', { id: second.id, decision: 'reject' });
+    assert.equal(rejected.status, 200);
+    assert.equal((await rejected.json()).decision, 'rejected');
+
+    const after = await (await call(env, '/v1/owner/approvals', { headers: ownerHeaders })).json();
+    assert.equal(after.items.length, 0, 'decided approvals leave the queue');
+    const audit = await (await call(env, '/v1/audit', { headers: ownerHeaders })).json();
+    assert.ok(audit.items.some((row) => row.action === 'approval.decide' && row.scope === 'approved'));
+    assert.ok(audit.items.some((row) => row.action === 'approval.decide' && row.scope === 'rejected'));
+  } finally { bridge.server.close(); }
+});
+
+test('the kill switch refuses client operations and leaves the owner console reachable', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin, { VERIFY_SECRET: VERIFY });
+    const armed = await post(env, '/v1/controls', { key: 'kill_switch', value: true });
+    assert.equal(armed.status, 200);
+    assert.equal((await armed.json()).controls.kill_switch, true);
+
+    const client = await call(env, '/v1/verify', { method: 'POST', headers: ownerHeaders,
+      body: JSON.stringify({ token: 'anything' }) });
+    assert.equal(client.status, 503);
+    assert.equal((await client.json()).error, 'kill_switch_active');
+
+    // The owner keeps control of his own gateway: the administration routes still answer.
+    assert.equal((await call(env, '/v1/owner/approvals', { headers: ownerHeaders })).status, 200);
+    assert.equal((await call(env, '/v1/owner/rfq', { headers: ownerHeaders })).status, 200);
+    assert.equal((await call(env, '/health')).status, 200);
+    // ...and only with owner authority: no session means 401, not a bypass.
+    assert.equal((await call(env, '/v1/owner/approvals')).status, 401);
+
+    const cleared = await post(env, '/v1/controls', { key: 'kill_switch', value: false });
+    assert.equal((await cleared.json()).controls.kill_switch, false);
+    assert.notEqual((await call(env, '/v1/verify', { method: 'POST', headers: ownerHeaders,
+      body: JSON.stringify({ token: 'anything' }) })).status, 503);
+  } finally { bridge.server.close(); }
+});
+
+test('a chatgpt credential takes its platform grant from the bridge registry', async () => {
+  const bridge = await startBridge();
+  try {
+    const env = makeEnv(bridge.origin);
+    const registry = await (await call(env, '/v1/owner/platforms', { headers: ownerHeaders })).json();
+    const grant = registry.items.filter((row) => ['made-eg', 'tenders-sa'].includes(row.id)).map((row) => row.id);
+    assert.deepEqual(grant, ['made-eg', 'tenders-sa']);
+
+    const issued = await post(env, '/v1/clients', { name: 'Hermes agent', kind: 'hermes',
+      scopes: ['mcp.access', 'rfq.read'], platforms: grant, platform_mode: 'selected',
+      expires_in_hours: 24, rate_limit: 60 });
+    const client = await issued.json();
+    assert.equal(issued.status, 201, JSON.stringify(client));
+    assert.ok(client.token.length > 20, 'the secret is returned once');
+
+    const listed = await (await call(env, '/v1/clients', { headers: ownerHeaders })).json();
+    const row = listed.items.find((entry) => entry.id === client.id);
+    assert.equal(row.kind, 'hermes');
+    assert.deepEqual(row.platforms, ['made-eg', 'tenders-sa']);
+    assert.equal(row.platform_mode, 'selected');
+    assert.ok(!JSON.stringify(listed).includes(client.token), 'the secret is never listed again');
+  } finally { bridge.server.close(); }
+});
+
+test('every new console route refuses a caller with no owner session', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin, { VERIFY_SECRET: VERIFY });
+    const attempts = [
+      ['GET', '/v1/owner/rfq', undefined],
+      ['GET', '/v1/owner/approvals', undefined],
+      ['POST', '/v1/owner/rfq', { ...RFQ_BODY, revision: 0 }],
+      ['POST', '/v1/owner/approvals/decide', { id: 'x', decision: 'approve' }],
+      ['DELETE', '/v1/owner/rfq/RFQ-AUD-1', undefined],
+      ['POST', '/v1/controls', { key: 'kill_switch', value: true }],
+      ['POST', '/v1/clients', { name: 'nobody', scopes: ['mcp.access'] }],
+      ['GET', '/v1/clients', undefined],
+    ];
+    for (const [method, path, body] of attempts) {
+      const response = await call(env, path, { method,
+        headers: { 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body) });
+      assert.equal(response.status, 401, method + ' ' + path + ' → ' + response.status);
+    }
+    // A wrong bearer is not a session either.
+    const forged = await call(env, '/v1/owner/rfq', { headers: { authorization: 'Bearer not-the-owner' } });
+    assert.equal(forged.status, 401);
+    // And the bridge never saw a mutation attempt.
+    assert.equal(bridge.requests.filter((entry) => entry.method === 'POST').length, 0);
+  } finally { bridge.server.close(); }
+});
+
+test('the completed page carries every panel and no inline handler or secret', () => {
+  const html = consoleHtml('n0nce456');
+  for (const id of ['rfq-panel', 'rfq-search', 'rfq-form', 'rfq-rows', 'rfq-delete', 'approvals',
+    'approvals-note', 'killswitch-arm', 'killswitch-state', 'killswitch-phrase', 'aiaccess',
+    'aiaccess-clients', 'create-platforms', 'rfq-desc-en', 'rfq-desc-ar', 'rfq-target',
+    'rfq-filter-target']) {
+    assert.ok(html.includes('id="' + id + '"'), 'missing #' + id);
+  }
+  assert.ok(html.includes('ARM KILL SWITCH'));
+  assert.ok(html.includes('ChatGPT and Hermes access'));
+  assert.ok(html.includes('Pending sensitive operations'));
+  assert.ok(html.includes('RFQ administration'));
+  assert.ok(!/\son(click|submit|change|input)\s*=/.test(html), 'no inline event handler');
+  assert.ok(!/localStorage|sessionStorage/.test(html), 'no browser token storage');
+  assert.ok(!html.includes(OWNER));
+  assert.ok(!html.includes(SERVICE));
+  assert.ok(html.includes('contenteditable="true"'), 'the rich-text fields exist');
 });

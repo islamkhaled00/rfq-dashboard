@@ -328,6 +328,12 @@ function randomId(bytes = 9) {
   return btoa(String.fromCharCode(...buffer)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/** A new RFQ id in the bridge's own alphabet (`[A-Za-z0-9-]`, central.validate_record). */
+function rfqId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return 'RFQ-' + [...bytes].map((byte) => (byte % 36).toString(36)).join('').toUpperCase();
+}
+
 async function fingerprint(secret) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(secret)));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -475,6 +481,67 @@ export async function handleConsoleModules(env, request, url) {
     if (path === '/v1/owner/platforms' && method === 'GET') {
       const items = await knownPlatforms(env);
       return reply({ items, source: 'bridge', origin: await resolveBridgeOrigin(env), count: items.length });
+    }
+
+    // ---- RFQ administration -------------------------------------------------------------
+    // Relay only: `GET /api/ai/central/requests` and `POST /api/ai/central/draft` are the bridge's
+    // own routes (ai_bridge/server.py:1909-1919). A refusal is the bridge's own status and text.
+    if (path === '/v1/owner/rfq' && method === 'GET') {
+      const data = await bridgeCall(env, '/api/ai/central/requests');
+      const rows = (Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : [])).map(safeRfq);
+      const filtered = filterRfqs(rows, Object.fromEntries(url.searchParams.entries()));
+      return reply({
+        items: filtered.items, total: filtered.total, scanned: filtered.scanned,
+        filtered_by: 'worker', bridge_route: 'GET /api/ai/central/requests',
+        statuses: RFQ_FILTER_STATUS, kinds: RFQ_KINDS,
+        capabilities: { list: true, search: true, create: true, edit: true, delete: false,
+          attachments: false, publish: false, email: false, export: false },
+      });
+    }
+
+    if (path === '/v1/owner/rfq' && method === 'POST') {
+      const body = await requestBody(request);
+      const fields = rfqRecordFrom(body);
+      const revision = Number(body.revision);
+      if (!Number.isInteger(revision) || revision < 0) {
+        return reply({ error: 'invalid_revision', detail: 'revision must be a nonnegative integer' }, 422);
+      }
+      // Platform selection is checked against the bridge registry, never a local list.
+      const known = new Set((await knownPlatforms(env)).map((row) => row.id));
+      const target = plain(body.target, 64);
+      if (!known.has(target)) {
+        return reply({ error: 'unknown_platform', detail: 'choose a publishing platform from the bridge registry',
+          platforms: [target] }, 422);
+      }
+      const id = fields.id || rfqId();
+      const record = {
+        id,
+        title: fields.title, company: fields.company, sector: fields.sector,
+        description: fields.description, location: fields.location,
+        platform: fields.kind, status: 'draft', expiry: fields.expiry,
+        collection: 'active',
+        reporting: { platformId: target, ...(fields.reference ? { reference: fields.reference } : {}) },
+        offers: [], activity: [],
+      };
+      const saved = await bridgeCall(env, '/api/ai/central/draft', { method: 'POST', body: { record, revision } });
+      const view = safeRfq(saved);
+      await auditEvent(env, revision === 0 ? 'rfq.create' : 'rfq.edit', true,
+        `${view.id} r${revision}->r${view.revision} ${target}`);
+      return reply({ ...view, bridge_route: 'POST /api/ai/central/draft' }, revision === 0 ? 201 : 200);
+    }
+
+    const rfqMatch = path.match(/^\/v1\/owner\/rfq\/([^/]+)$/);
+    if (rfqMatch && method === 'DELETE') {
+      const id = rfqMatch[1];
+      if (!RFQ_ID.test(id)) return reply({ error: 'invalid_rfq_id', detail: id.slice(0, 64) }, 422);
+      // The bridge publishes no delete route at all (measured: 404 for the owner service
+      // credential and for an owner session). Answering 501 with the exact contract is the honest
+      // reply; a console button that silently "deleted" a row would be a lie.
+      await auditEvent(env, 'rfq.delete', false, `${id} bridge_endpoint_missing`);
+      return reply({ error: 'bridge_endpoint_missing', operation: 'rfq.delete', id,
+        detail: 'the bridge publishes no delete route, so nothing was deleted',
+        required: { tool: 'delete_rfq', scope: 'rfq.delete', method: 'POST',
+          path: '/api/ai/central/{id}/delete', approval: 'delete_rfq', owner_session_today: true } }, 501);
     }
 
     if (path === '/v1/owner/backups' && method === 'GET') {
@@ -757,6 +824,130 @@ export async function handleConsoleModules(env, request, url) {
     }
     return reply({ error: 'console_module_error', detail: String(error && error.message || error).slice(0, 160) }, 500);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// RC.2-D completion — RFQ administration.
+//
+// The bridge owns every RFQ row. This module only relays a request to the route the bridge
+// already publishes and normalises the answer, exactly like the backup proxy above. Two rules
+// are load-bearing:
+//
+//   * nothing is invented. A bridge route that does not exist answers with the bridge's own
+//     refusal (404 `not_found: no owner service route for ...`), never with a local guess;
+//   * a record leaves this Worker only in the shape the bridge itself validates
+//     (ai_bridge/central.py:validate_record), so the console cannot widen the schema.
+// ---------------------------------------------------------------------------------------------
+
+const RFQ_ID = /^[A-Za-z0-9-]{1,64}$/;
+const RFQ_KINDS = ['supply', 'build', 'industry'];
+const RFQ_FILTER_STATUS = ['draft', 'pending_review', 'pending', 'approved', 'rejected', 'published', 'closed', 'archived'];
+
+/** No active content reaches the bridge from this console; the bridge re-checks on its own. */
+const ACTIVE_HTML = /<\s*(script|iframe|object|embed|svg|math|form|input|button|style|link|meta|base)\b|on[a-z]+\s*=|javascript:|vbscript:/i;
+
+function bilingual(value, limit = 20000) {
+  const source = value && typeof value === 'object' ? value : {};
+  const one = (text) => (typeof text === 'string' ? text.slice(0, limit) : '');
+  return { ar: one(source.ar), en: one(source.en) };
+}
+
+function plain(value, limit = 512) {
+  return typeof value === 'string' ? value.slice(0, limit) : '';
+}
+
+/** One draft as the console may see it: whitelisted, bounded, no unknown bridge field. */
+export function safeRfq(row) {
+  const source = row && typeof row === 'object' ? row : {};
+  const record = source.record && typeof source.record === 'object' ? source.record : {};
+  const reporting = record.reporting && typeof record.reporting === 'object' ? record.reporting : {};
+  const revision = Number(source.revision);
+  return {
+    id: plain(record.id || source.id, 64),
+    revision: Number.isInteger(revision) && revision >= 0 ? revision : 0,
+    status: plain(source.status, 32) || 'unknown',
+    title: bilingual(record.title),
+    company: bilingual(record.company),
+    sector: bilingual(record.sector),
+    description: bilingual(record.description),
+    location: bilingual(record.location),
+    kind: RFQ_KINDS.includes(record.platform) ? record.platform : 'supply',
+    record_status: plain(record.status, 16) || 'draft',
+    collection: ['active', 'archived', 'deleted'].includes(record.collection) ? record.collection : 'active',
+    expiry: plain(record.expiry, 32),
+    target: plain(reporting.platformId, 64),
+    reference: plain(reporting.reference, 256),
+    targets: Array.isArray(source.targets) ? source.targets.filter((t) => typeof t === 'string').slice(0, 40) : [],
+    approved: Boolean(source.approved_hash),
+    offers: Array.isArray(record.offers) ? record.offers.length : 0,
+    content_hash: plain(source.content_hash, 16),
+    updated_at: plain(source.updated_at, 40),
+    actor: plain(source.actor, 16),
+    delivery: Array.isArray(source.delivery) ? source.delivery.slice(0, 40).map((entry) => ({
+      platformId: plain(entry && entry.platformId, 64),
+      status: plain(entry && entry.status, 32),
+      published: Boolean(entry && entry.published),
+    })) : [],
+  };
+}
+
+/**
+ * Search and filtering.
+ *
+ * `GET /api/ai/central/requests` takes no query parameters (ai_bridge/central.py:list), so the
+ * bridge answers with every draft and the narrowing happens here. The answer says so
+ * (`filtered_by: 'worker'`), because a filter that silently did nothing would look like an empty
+ * result set instead of an unimplemented one.
+ */
+export function filterRfqs(items, query = {}) {
+  const q = plain(query.q, 120).trim().toLowerCase();
+  const status = plain(query.status, 32);
+  const target = plain(query.target, 64);
+  const sector = plain(query.sector, 200).trim().toLowerCase();
+  const from = plain(query.from, 10);
+  const to = plain(query.to, 10);
+  const limit = Math.max(1, Math.min(Number(query.limit) || 200, 200));
+  const matches = (row) => {
+    if (status && row.status !== status) return false;
+    if (target && row.target !== target) return false;
+    if (sector && row.sector.ar.toLowerCase() !== sector && row.sector.en.toLowerCase() !== sector) return false;
+    if (from && row.updated_at && row.updated_at.slice(0, 10) < from) return false;
+    if (to && row.updated_at && row.updated_at.slice(0, 10) > to) return false;
+    if (!q) return true;
+    const haystack = [row.id, row.reference, row.title.ar, row.title.en, row.company.ar, row.company.en,
+      row.sector.ar, row.sector.en, row.description.ar, row.description.en].join('\n').toLowerCase();
+    return haystack.includes(q);
+  };
+  const filtered = items.filter(matches);
+  return { items: filtered.slice(0, limit), total: filtered.length, scanned: items.length, limit };
+}
+
+/** The record the bridge accepts, built only from the fields this console offers. */
+function rfqRecordFrom(body) {
+  const source = body && typeof body === 'object' ? body : {};
+  for (const field of ['title', 'company', 'sector', 'description', 'location']) {
+    const value = source[field];
+    if (!value || typeof value !== 'object') throw new ModuleError(422, 'field_required', field);
+    for (const language of ['ar', 'en']) {
+      const text = value[language];
+      if (typeof text !== 'string' || !text.trim()) throw new ModuleError(422, 'field_required', field + '.' + language);
+      if (text.length > 20000) throw new ModuleError(422, 'field_too_long', field + '.' + language);
+      if (ACTIVE_HTML.test(text)) throw new ModuleError(422, 'active_html_refused', field + '.' + language);
+    }
+  }
+  const kind = plain(source.kind, 16) || 'supply';
+  if (!RFQ_KINDS.includes(kind)) throw new ModuleError(422, 'unknown_rfq_kind', kind);
+  const expiry = plain(source.expiry, 32);
+  if (expiry && !DATE.test(expiry)) throw new ModuleError(422, 'invalid_expiry', 'use YYYY-MM-DD');
+  const reference = plain(source.reference, 256);
+  const id = plain(source.id, 64);
+  if (id && !RFQ_ID.test(id)) throw new ModuleError(422, 'invalid_rfq_id', id);
+  return {
+    id,
+    title: bilingual(source.title), company: bilingual(source.company), sector: bilingual(source.sector),
+    description: bilingual(source.description), location: bilingual(source.location),
+    kind, expiry, reference,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

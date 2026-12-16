@@ -44,10 +44,13 @@ select[multiple]{min-width:260px;min-height:120px}
 .badge.revoked{color:var(--bad);border-color:var(--bad)}
 .phrase{font-family:ui-monospace,monospace;background:#0d1015;border:1px dashed var(--line);padding:2px 6px;border-radius:4px}
 table.tight td,table.tight th{padding:4px 6px}
+.rich{min-height:70px;border:1px solid var(--line);border-radius:6px;padding:6px;background:#0d1015;overflow:auto}
+.rich:focus{outline:2px solid #2c6cff55}
+.toolbar button{font-size:12px;padding:2px 6px}
 `;
 
 const SCRIPT = `
-const state = { csrf: '', clients: [], controls: {}, targets: [], platforms: [], backups: [], servers: null, backupPoll: null };
+const state = { csrf: '', clients: [], controls: {}, targets: [], platforms: [], backups: [], servers: null, backupPoll: null, approvals: [], rfq: [], rfqCapabilities: {} };
 // The list API always returns arrays, but a stale page or an intermediary might not: treat any
 // other shape as an empty list so rendering can never throw.
 function list(value) {
@@ -114,6 +117,8 @@ async function refresh() {
   state.controls = controls.controls || {};
   renderClients();
   renderControls();
+  renderKillSwitch();
+  renderAiAccess();
   renderAudit(audit.items || []);
   await loadModules();
 }
@@ -299,6 +304,15 @@ function renderPlatformPicker() {
     select.append(el('option', { value: '', text: 'no platforms reported', disabled: '' }));
   }
   select.disabled = !state.platforms.length;
+  // The same registry fills the credential grant and the RFQ filter: one source, three pickers.
+  for (const [id, keepFirst] of [['create-platforms', false], ['rfq-filter-target', true], ['rfq-target', false]]) {
+    const node = $(id);
+    if (!node) continue;
+    const first = keepFirst && node.firstElementChild ? node.firstElementChild.cloneNode(true) : null;
+    node.textContent = '';
+    if (first) node.append(first);
+    for (const platform of state.platforms) node.append(el('option', { value: platform.id, text: platform.id }));
+  }
 }
 async function loadBackups() {
   const note = $('backup-note');
@@ -640,7 +654,219 @@ async function switchPreview(id) {
       el('code', { class: 'phrase', text: phrase }), input, go));
 }
 async function loadModules() {
-  await Promise.allSettled([loadPlatforms(), loadBackups(), loadServers()]);
+  await Promise.allSettled([loadPlatforms(), loadBackups(), loadServers(), loadApprovals(), loadRfq()]);
+  renderKillSwitch();
+  renderAiAccess();
+}
+/* =====================================================================================
+   RC.2-D completion — remote administration
+
+   Every control below is one call to a route that exists. The two the bridge does not publish
+   are shown as refused, with the bridge's own words: the RFQ panel prints whatever the Worker
+   relays, and the delete control says it needs a bridge route that does not exist yet.
+   ===================================================================================== */
+async function loadApprovals() {
+  const note = $('approvals-note');
+  try {
+    const data = await api('/v1/owner/approvals');
+    state.approvals = Array.isArray(data.items) ? data.items : [];
+    if (data.csrf) state.csrf = data.csrf;
+    renderApprovals();
+    note.className = 'muted';
+    note.textContent = state.approvals.length + ' pending sensitive operation(s). Each decision is bound to a client, ' +
+      'a tool, a target and a parameter digest; approving here cannot be replayed for another operation.';
+  } catch (error) {
+    state.approvals = [];
+    renderApprovals();
+    note.className = 'bad';
+    note.textContent = 'approvals unavailable: ' + String(error.message || error);
+  }
+}
+function renderApprovals() {
+  const body = $('approvals');
+  body.textContent = '';
+  for (const row of state.approvals) {
+    const decide = (decision) => act(async () => {
+      const done = await api('/v1/owner/approvals/decide', { method: 'POST', body: { id: row.id, decision } });
+      return done;
+    }, row.tool + ' ' + (decision === 'approve' ? 'approved' : 'rejected') + ' for ' + (row.target || row.client_id));
+    const approve = el('button', { class: 'primary', text: 'approve' });
+    approve.addEventListener('click', () => decide('approve'));
+    const reject = el('button', { class: 'ghost bad', text: 'reject' });
+    reject.addEventListener('click', () => {
+      if (confirm('Reject ' + row.tool + ' for ' + row.target + '?')) decide('reject');
+    });
+    body.append(el('tr', {},
+      el('td', { class: 'muted', text: new Date(Number(row.created)).toLocaleString() }),
+      el('td', {}, el('strong', { text: row.tool }), el('div', { class: 'muted', text: row.client_id })),
+      el('td', { text: row.target || '—' }),
+      el('td', { class: 'muted', text: (row.reason || '').slice(0, 90) }),
+      el('td', { class: 'muted', text: 'expires ' + new Date(Number(row.expires)).toLocaleTimeString() }),
+      el('td', {}, el('div', { class: 'row' }, approve, reject))));
+  }
+  if (!state.approvals.length) {
+    body.append(el('tr', {}, el('td', { class: 'muted', colspan: '6',
+      text: 'No pending approval. A backend that needs a sensitive operation asks for one, and it appears here.' })));
+  }
+}
+function renderKillSwitch() {
+  const armed = state.controls.kill_switch === true;
+  const box = $('killswitch-state');
+  box.className = armed ? 'bad' : 'ok';
+  box.textContent = armed
+    ? 'ARMED — every client operation answers 503 kill_switch_active'
+    : 'DISARMED — client operations are permitted';
+  const button = $('killswitch-arm');
+  button.textContent = armed ? 'disarm' : 'arm';
+  button.className = armed ? 'ghost' : 'bad';
+  $('killswitch-phrase').disabled = armed;
+}
+async function toggleKillSwitch() {
+  const armed = state.controls.kill_switch === true;
+  const phrase = 'ARM KILL SWITCH';
+  if (!armed && $('killswitch-phrase').value !== phrase) {
+    notice('Type "' + phrase + '" exactly to arm the kill switch.', true);
+    return;
+  }
+  await act(async () => {
+    const done = await api('/v1/controls', { method: 'POST', body: { key: 'kill_switch', value: !armed } });
+    state.controls = done.controls || {};
+    $('killswitch-phrase').value = '';
+    renderControls();
+    renderKillSwitch();
+    notice(armed ? 'kill switch disarmed' : 'kill switch armed');
+  }, 'kill switch updated');
+}
+const AI_CONTROLS = [['enable_gateway', 'gateway (client verification)'], ['enable_mcp', 'MCP access'],
+  ['enable_chatgpt', 'ChatGPT access'], ['enable_hermes', 'Hermes access'],
+  ['enable_platforms', 'platform connectors']];
+function renderAiAccess() {
+  const box = $('aiaccess');
+  box.textContent = '';
+  for (const [key, label] of AI_CONTROLS) {
+    const on = state.controls[key] === true;
+    const button = el('button', { class: on ? 'primary' : 'ghost', text: label + ': ' + (on ? 'allowed' : 'blocked') });
+    button.addEventListener('click', () => act(async () => {
+      const done = await api('/v1/controls', { method: 'POST', body: { key, value: !on } });
+      state.controls = done.controls || {};
+      renderControls();
+      renderKillSwitch();
+      renderAiAccess();
+      notice(label + ' ' + (!on ? 'allowed' : 'blocked'));
+    }, 'access updated'));
+    box.append(button);
+  }
+  const body = $('aiaccess-clients');
+  if (!body) return;
+  body.textContent = '';
+  const ai = state.clients.filter((client) => ['chatgpt', 'hermes'].includes(String(client.kind)));
+  for (const client of ai) {
+    body.append(el('tr', {}, el('td', { text: client.name }),
+      el('td', {}, el('code', { text: client.id })),
+      el('td', { text: client.kind }),
+      el('td', { class: client.enabled ? 'ok' : 'bad', text: client.enabled ? 'enabled' : 'disabled' }),
+      el('td', { class: 'muted', text: list(client.scopes).join(' ') })));
+  }
+  if (!ai.length) {
+    body.append(el('tr', {}, el('td', { class: 'muted', colspan: '5',
+      text: 'No ChatGPT or Hermes credential yet — create one with kind chatgpt or hermes above.' })));
+  }
+}
+function editorValue(id) { return $(id) ? String($(id).value || '') : ''; }
+/** Rich text stays in the page's own DOM: no library, no innerHTML from a server answer. */
+function cleanHtml(html) {
+  const box = document.createElement('div');
+  box.innerHTML = String(html || '');
+  for (const node of box.querySelectorAll('*')) {
+    for (const attribute of [...node.attributes]) {
+      if (/^on/i.test(attribute.name) || /^(src|href|xlink:href|srcdoc|formaction)$/i.test(attribute.name)) {
+        node.removeAttribute(attribute.name);
+      }
+    }
+  }
+  for (const bad of box.querySelectorAll('script,iframe,object,embed,style,link,meta,form,input,button')) bad.remove();
+  return box.innerHTML;
+}
+function richHtml(id) { return cleanHtml($(id) ? $(id).innerHTML : ''); }
+function fillRfq(entry) {
+  $('rfq-id').value = entry ? entry.id : '';
+  $('rfq-revision').value = entry ? String(entry.revision) : '0';
+  $('rfq-target').value = entry ? entry.target : ($('rfq-target').value || '');
+  $('rfq-kind').value = entry ? entry.kind : 'supply';
+  $('rfq-expiry').value = entry ? entry.expiry : '';
+  for (const field of ['title', 'company', 'sector', 'location']) {
+    for (const language of ['ar', 'en']) {
+      const node = $('rfq-' + field + '-' + language);
+      if (node) node.value = entry ? String((entry[field] || {})[language] || '') : '';
+    }
+  }
+  for (const language of ['ar', 'en']) {
+    const node = $('rfq-desc-' + language);
+    if (node) node.innerHTML = cleanHtml(entry ? (entry.description || {})[language] || '' : '');
+  }
+  $('rfq-editor-title').textContent = entry ? 'Editing ' + entry.id + ' at revision ' + entry.revision : 'New request';
+}
+async function loadRfq() {
+  const note = $('rfq-note');
+  const params = new URLSearchParams();
+  for (const [key, value] of new FormData($('rfq-search')).entries()) {
+    if (String(value).trim()) params.set(key, String(value).trim());
+  }
+  try {
+    const data = await api('/v1/owner/rfq' + (params.toString() ? '?' + params.toString() : ''));
+    state.rfq = Array.isArray(data.items) ? data.items : [];
+    state.rfqCapabilities = data.capabilities || {};
+    renderRfq();
+    note.className = 'muted';
+    note.textContent = state.rfq.length + ' of ' + (data.scanned || 0) + ' draft(s); filter applied by the ' +
+      (data.filtered_by || 'bridge') + ' over ' + (data.bridge_route || 'the bridge route') + '.';
+  } catch (error) {
+    state.rfq = [];
+    state.rfqCapabilities = {};
+    renderRfq();
+    note.className = 'bad';
+    note.textContent = 'RFQ administration refused by the bridge: ' + String(error.message || error);
+  }
+  const deleteButton = $('rfq-delete');
+  deleteButton.disabled = true;
+  deleteButton.title = 'No endpoint: the bridge publishes no delete route to the Owner Gateway.';
+}
+function renderRfq() {
+  const body = $('rfq-rows');
+  body.textContent = '';
+  for (const row of state.rfq) {
+    const edit = el('button', { class: 'ghost', text: 'edit' });
+    edit.addEventListener('click', () => { fillRfq(row); notice('editing ' + row.id + ' at revision ' + row.revision); });
+    body.append(el('tr', {},
+      el('td', {}, el('code', { text: row.id }), el('div', { class: 'muted', text: row.reference || '' })),
+      el('td', { text: row.title.en || row.title.ar }),
+      el('td', { class: 'muted', text: row.company.en || row.company.ar }),
+      el('td', { class: 'muted', text: row.sector.en || row.sector.ar }),
+      el('td', { text: row.target || '—' }),
+      el('td', { text: row.status + ' · r' + row.revision }),
+      el('td', { class: 'muted', text: row.expiry || '—' }),
+      el('td', {}, el('div', { class: 'row' }, edit))));
+  }
+  if (!state.rfq.length) {
+    body.append(el('tr', {}, el('td', { class: 'muted', colspan: '8', text: 'No request to show.' })));
+  }
+}
+async function saveRfq() {
+  const body = {
+    id: editorValue('rfq-id'), revision: Number(editorValue('rfq-revision') || 0),
+    target: editorValue('rfq-target'), kind: editorValue('rfq-kind'), expiry: editorValue('rfq-expiry'),
+  };
+  for (const field of ['title', 'company', 'sector', 'location']) {
+    body[field] = { ar: editorValue('rfq-' + field + '-ar'), en: editorValue('rfq-' + field + '-en') };
+  }
+  body.description = { ar: richHtml('rfq-desc-ar'), en: richHtml('rfq-desc-en') };
+  if (!body.id) delete body.id;
+  try {
+    const saved = await api('/v1/owner/rfq', { method: 'POST', body });
+    notice('saved ' + saved.id + ' at revision ' + saved.revision + ' (' + saved.status + ')');
+    fillRfq(null);
+    await loadRfq();
+  } catch (error) { notice(String(error.message || error), true); }
 }
 
 $('login-form').addEventListener('submit', async (event) => {
@@ -667,7 +893,7 @@ $('create-form').addEventListener('submit', async (event) => {
   const body = {
     name: form.get('name'), kind: form.get('kind'),
     scopes: String(form.get('scopes') || '').split(/\\s+/).filter(Boolean),
-    platforms: String(form.get('platforms') || '').split(',').map((v) => v.trim()).filter(Boolean),
+    platforms: Array.from(new FormData(event.target).getAll('platforms')).map((v) => String(v).trim()).filter(Boolean),
     platform_mode: form.get('platform_mode'),
     expires_in_hours: form.get('expires_in_hours') ? Number(form.get('expires_in_hours')) : null,
     rate_limit: Number(form.get('rate_limit') || 120),
@@ -721,6 +947,32 @@ $('backup-form').addEventListener('submit', async (event) => {
 });
 $('server-test').addEventListener('click', () => act(testConnectivity, 'connectivity checked'));
 $('server-readiness').addEventListener('click', () => act(readiness, 'readiness compared'));
+$('killswitch-arm').addEventListener('click', toggleKillSwitch);
+$('rfq-search').addEventListener('submit', (event) => { event.preventDefault(); act(loadRfq, 'search applied'); });
+$('rfq-form').addEventListener('submit', (event) => { event.preventDefault(); saveRfq(); });
+$('rfq-delete').addEventListener('click', async () => {
+  const id = editorValue('rfq-id');
+  if (!id) { notice('open a request from the table first', true); return; }
+  try {
+    const response = await fetch('/v1/owner/rfq/' + encodeURIComponent(id), {
+      method: 'DELETE', credentials: 'same-origin', headers: { 'x-csrf': state.csrf },
+    });
+    const data = await response.json().catch(() => ({}));
+    // The bridge has no delete route; the Worker's refusal is the answer, not a success toast.
+    notice(String(data.error || ('HTTP ' + response.status)), true);
+  } catch (error) { notice(String(error.message || error), true); }
+});
+// Rich-text toolbar: no inline handler, no library, only a formatting command on the field it names.
+for (const toolbar of document.querySelectorAll('.toolbar')) {
+  toolbar.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-cmd]');
+    if (!button) return;
+    const field = $(toolbar.getAttribute('data-for'));
+    if (!field) return;
+    field.focus();
+    document.execCommand(button.getAttribute('data-cmd'), false, null);
+  });
+}
 $('server-register').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = new FormData(event.target);
@@ -798,16 +1050,91 @@ export function consoleHtml(nonce) {
     '<input name="scopes" placeholder="mcp.access rfq.read" size="30" required>',
     '<select name="platform_mode"><option value="none">none</option>' +
       '<option value="selected">selected</option><option value="all">all</option></select>',
-    '<input name="platforms" placeholder="made-eg,tenders-sa" size="22">',
+    '<label class="muted" for="create-platforms">platform grant (from the bridge registry)</label>' +
+      '<select id="create-platforms" name="platforms" multiple size="4" aria-label="Platform grant"></select>',
     '<input name="expires_in_hours" placeholder="expiry hours" size="8">',
     '<input name="rate_limit" placeholder="rate 120" size="6" value="120">',
     '<button class="primary" type="submit">create</button></form>',
     '<p class="muted">A new secret is shown once, in this page only.</p></section>',
     '<section><h2>Security controls</h2><div id="controls" class="row"></div>',
+    '<h2 class="spaced">Kill switch</h2>',
+    '<p id="killswitch-state" class="muted" role="status">checking…</p>',
+    '<div class="row"><span class="muted">Type</span><code class="phrase">ARM KILL SWITCH</code>' +
+      '<input id="killswitch-phrase" placeholder="ARM KILL SWITCH" size="20" autocomplete="off" ' +
+      'aria-label="Kill switch confirmation phrase"><button id="killswitch-arm" class="bad" type="button">arm</button></div>',
+    '<p class="muted">Armed, every ordinary client operation answers 503 kill_switch_active. The console, ' +
+      'owner sign-in and recovery stay reachable so the switch can always be turned back off.</p>',
+    '<h2 class="spaced">ChatGPT and Hermes access</h2><div id="aiaccess" class="row"></div>',
+    '<table class="tight"><thead><tr><th>Client</th><th>id</th><th>kind</th><th>state</th>' +
+      '<th>scopes</th></tr></thead><tbody id="aiaccess-clients"></tbody></table>',
+    '<h2 class="spaced">Pending sensitive operations</h2>',
+    '<p id="approvals-note" class="muted">loading…</p>',
+    '<table class="tight"><thead><tr><th>requested</th><th>operation</th><th>target</th>' +
+      '<th>reason</th><th>expires</th><th>decision</th></tr></thead><tbody id="approvals"></tbody></table>',
     '<div class="row spaced">',
     '<button id="recovery-create" class="ghost">issue recovery code</button>',
     '<form id="recover-form" class="row"><input name="code" placeholder="recovery code" size="34">' +
       '<button class="ghost" type="submit">redeem</button></form></div></section>',
+    '<section id="rfq-panel"><h2>RFQ administration</h2>',
+    '<p class="muted">Every request row lives at the engineer bridge. This panel relays one call per ' +
+      'action and stores nothing; if the bridge refuses a call, its own error text is shown below.</p>',
+    '<form id="rfq-search" class="row">',
+    '<input name="q" placeholder="search id, title, company, sector, description" size="30" ' +
+      'aria-label="Search requests">',
+    '<select name="status" aria-label="Filter by status"><option value="">any status</option>' +
+      '<option value="pending_review">pending review</option><option value="approved">approved</option>' +
+      '<option value="rejected">rejected</option><option value="published">published</option>' +
+      '<option value="archived">archived</option></select>',
+    '<select name="target" id="rfq-filter-target" aria-label="Filter by platform">' +
+      '<option value="">any target</option></select>',
+    '<input name="sector" placeholder="sector" size="10" aria-label="Filter by sector">',
+    '<input type="date" name="from" aria-label="Updated from"><input type="date" name="to" aria-label="Updated to">',
+    '<button class="ghost" type="submit">search</button></form>',
+    '<p id="rfq-note" class="muted" role="status">loading…</p>',
+    '<table><thead><tr><th>id</th><th>title</th><th>company</th><th>sector</th><th>target</th>' +
+      '<th>state</th><th>deadline</th><th></th></tr></thead><tbody id="rfq-rows"></tbody></table>',
+    '<h2 class="spaced">Editor</h2>',
+    '<p id="rfq-editor-title" class="muted">New request</p>',
+    '<form id="rfq-form" class="stack">',
+    '<input type="hidden" id="rfq-id" name="id"><input type="hidden" id="rfq-revision" name="revision" value="0">',
+    '<div class="row"><label class="muted" for="rfq-target">publish to</label>' +
+      '<select id="rfq-target" name="target" aria-label="Publishing platform"></select>',
+    '<label class="muted" for="rfq-kind">kind</label><select id="rfq-kind" name="kind" aria-label="RFQ kind">' +
+      '<option>supply</option><option>build</option><option>industry</option></select>',
+    '<label class="muted" for="rfq-expiry">deadline</label>' +
+      '<input type="date" id="rfq-expiry" name="expiry" aria-label="Deadline"></div>',
+    '<div class="row"><input id="rfq-title-ar" dir="rtl" placeholder="العنوان (عربي)" size="34" ' +
+      'aria-label="Title Arabic"><input id="rfq-title-en" placeholder="title (english)" size="34" ' +
+      'aria-label="Title English"></div>',
+    '<div class="row"><input id="rfq-company-ar" dir="rtl" placeholder="الشركة (عربي)" size="34" ' +
+      'aria-label="Company Arabic"><input id="rfq-company-en" placeholder="company (english)" size="34" ' +
+      'aria-label="Company English"></div>',
+    '<div class="row"><input id="rfq-sector-ar" dir="rtl" placeholder="القطاع (عربي)" size="34" ' +
+      'aria-label="Sector Arabic"><input id="rfq-sector-en" placeholder="sector (english)" size="34" ' +
+      'aria-label="Sector English"></div>',
+    '<div class="row"><input id="rfq-location-ar" dir="rtl" placeholder="الموقع (عربي)" size="34" ' +
+      'aria-label="Location Arabic"><input id="rfq-location-en" placeholder="location (english)" size="34" ' +
+      'aria-label="Location English"></div>',
+    '<label class="muted" for="rfq-desc-en">description (english) — rich text</label>',
+    '<div class="row toolbar" data-for="rfq-desc-en"><button type="button" data-cmd="bold">B</button>' +
+      '<button type="button" data-cmd="italic">I</button>' +
+      '<button type="button" data-cmd="insertUnorderedList">• list</button>' +
+      '<button type="button" data-cmd="removeFormat">clear</button></div>',
+    '<div id="rfq-desc-en" class="rich" contenteditable="true" role="textbox" aria-multiline="true" ' +
+      'aria-label="Description English"></div>',
+    '<label class="muted" for="rfq-desc-ar">الوصف (عربي) — rich text</label>',
+    '<div class="row toolbar" data-for="rfq-desc-ar"><button type="button" data-cmd="bold">B</button>' +
+      '<button type="button" data-cmd="italic">I</button>' +
+      '<button type="button" data-cmd="insertUnorderedList">• قائمة</button>' +
+      '<button type="button" data-cmd="removeFormat">مسح</button></div>',
+    '<div id="rfq-desc-ar" class="rich" dir="rtl" contenteditable="true" role="textbox" ' +
+      'aria-multiline="true" aria-label="Description Arabic"></div>',
+    '<div class="row spaced"><button class="primary" type="submit">save request</button>' +
+      '<button id="rfq-delete" class="ghost bad" type="button" disabled>delete</button></div>',
+    '<p class="muted">Delete is disabled on purpose: the bridge publishes no delete route to the Owner ' +
+      'Gateway (measured 404 to both the service credential and an owner session), so the Worker answers ' +
+      '<code>501 bridge_endpoint_missing</code> rather than pretend. Rich text is sanitised in this page ' +
+      'and refused again by the Worker and the bridge.</p></form></section>',
     '<section id="backup-panel"><h2>Backup &amp; recovery center</h2>',
     '<p id="backup-note" class="muted">loading the platform registry…</p>',
     '<div class="row"><button id="backup-refresh" class="ghost">reload backups</button></div>',

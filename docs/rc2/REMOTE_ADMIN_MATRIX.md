@@ -1,0 +1,180 @@
+# RC.2-D completion — remote administration capability matrix
+
+Audited at `rc2/admin` (base 25ee076). Every status code below was **measured**, not read off the
+code: `owner-gateway/test_remote_admin_bridge.mjs` starts the real `ai_bridge` on loopback with a
+throw-away data directory and a synthetic RFQ, then calls each route twice — once with a real owner
+session (the bridge's own single-use bootstrap link) and once with the Owner Gateway's service
+credential (`x-owner-service-key`). The console column is what the page in
+`owner-gateway/owner-console.js` does today.
+
+Two facts decide almost every row:
+
+1. The bridge's **service-credential surface is nine routes and nothing else**
+   (`ai_bridge/backup_api.py:66-76`): `GET /api/ai/platforms`, and `GET|POST /api/ai/backups`
+   plus the six job actions. A service call on any other path is answered
+   `404 not_found: no owner service route for <path>` by `ai_bridge/server.py:1765-1769` — it does
+   **not** fall through to the owner session.
+2. Every RFQ, supplier, quotation, email, approval, client, control and audit row on the bridge is
+   **owner-session only** (`ai_bridge/server.py:1892-1894`: `if not owner(request): 401`).
+
+So "the endpoint exists" is not the same as "the console can call it". A Worker that faked these
+calls would be a button with nothing behind it, which is exactly what this unit refuses to ship.
+
+Legend — console status:
+
+| Status | Meaning |
+|---|---|
+| **IMPLEMENTED** | The page calls a route that exists and answers; proven in `test_console_modules.mjs` / the browser check. |
+| **ENDPOINT EXISTS, NOT WIRED** | The route exists and answers, the page does not call it. |
+| **BLOCKED AT THE BRIDGE** | The route exists but only under the bridge's owner session; the Owner Gateway has no service route for it, so a console control cannot honestly exist yet. |
+| **MISSING** | No HTTP route and no bridge tool. Listed verbatim with what has to be added. |
+
+---
+
+## 1. The matrix
+
+Status codes are `owner session / service credential` as measured on the real bridge.
+
+| # | Operation | Endpoint | Method | Scope | Console status | Evidence |
+|---|---|---|---|---|---|---|
+| 1 | RFQ listing | `/api/ai/central/requests` — `ai_bridge/server.py:1910`, route `:2232`; store `ai_bridge/central.py:90` | GET | owner session (`rfq.read` as an MCP tool) | **WIRED, BLOCKED AT THE BRIDGE** — `GET /v1/owner/rfq` `owner-gateway/console-api.js:483-494` | owner `200` (1 row) / service `404 not_found: no owner service route for /api/ai/central/requests` |
+| 2 | RFQ creation | `/api/ai/central/draft` — `ai_bridge/server.py:1913-1914`, route `:2235`; `central.save` `ai_bridge/central.py:110` | POST | owner session | **WIRED, BLOCKED AT THE BRIDGE** — `POST /v1/owner/rfq` `console-api.js:496-525` | owner `200` (revision 1) / service `404 … /api/ai/central/draft` |
+| 3 | RFQ editing | same route, `revision>0` (revision-checked update; `central.save` `:116` `409 Revision conflict`) | POST | owner session | **WIRED, BLOCKED AT THE BRIDGE** (same route) | owner `200` (revision 2) / service `404` |
+| 4 | RFQ deletion | tool `delete_rfq` `ai_bridge/server.py:577` (scope `rfq.delete`, `:81`) — **no HTTP route at all** | — | `rfq.delete` | **MISSING** — `DELETE /v1/owner/rfq/{id}` answers `501 bridge_endpoint_missing` (`console-api.js:527-540`) and the page disables the button | owner `404` / service `404` for `POST /api/ai/central/{id}/delete` and `DELETE /api/ai/central/{id}` |
+| 5 | Advanced search and filtering | `GET /api/ai/central/requests` accepts **no** query parameters (`central.list()` `ai_bridge/central.py:90-91`) | GET | owner session | **WIRED (Worker-side)** — `filterRfqs()` `console-api.js:896-921`, answer says `filtered_by: "worker"` | owner `200` with `?q=Cement` returned **all** rows: the bridge ignored the filter |
+| 6 | Rich-text editing | field of the draft record; validated by `central.validate_record` `ai_bridge/central.py:29-60` (`ContentCheck` refuses script/iframe/`on*`/`javascript:`) | POST (draft) | owner session | **WIRED** — `contenteditable` fields `#rfq-desc-en/.ar`, page sanitiser `cleanHtml()` `owner-console.js:777-791`, Worker refuses active HTML (`active_html_refused`) | `422 active_html_refused` from the Worker before the bridge is contacted (unit test) |
+| 7 | Arabic and English content | `validate_record` requires exactly `{ar,en}` for title/company/sector/description/location (`ai_bridge/central.py:40-42`) | POST (draft) | owner session | **WIRED** — both languages in the form and in `safeRfq()` | bridge accepted the bilingual synthetic record (`200`); Arabic title round-tripped in the unit test |
+| 8 | Attachment management | `POST /api/ai/attachments/tickets` `server.py:2066`; `POST /api/ai/attachments/upload` `:2079`; `GET|DELETE /api/ai/attachments/blob/{rfq}/{language}/{slot}` `:2123`/`:2103`; routes `:2248-2251` | POST/GET/DELETE | transfer ticket or bearer client; owner session | **BLOCKED AT THE BRIDGE** (no console bytes path; the Worker is not a data path) | owner: ticket `200`, upload `201`, download `200` (sha256 matched), delete `200` / service `404` on all four |
+| 9 | Sector management | `list_sectors` tool `ai_bridge/server.py:824` (scope `sectors.read`) is an aggregate over stored requests; no sector resource, no create/edit/delete | — | `sectors.read` | **MISSING** (no console control) | no route: `GET /api/ai/sectors` → `404` for both authorities |
+| 10 | Supplier management | `GET|POST /api/ai/suppliers` `server.py:1952-1961`; `GET /api/ai/suppliers/{id}` `:1979`; contacts `:1962`; visibility `:1973`; routes `:2267-2270` | GET/POST | owner session | **BLOCKED AT THE BRIDGE** | owner `200` / service `404 … /api/ai/suppliers` |
+| 11 | Quotation management | `GET|POST /api/ai/quotations` `server.py:1985-1989`, route `:2272` | GET/POST | owner session | **BLOCKED AT THE BRIDGE** | owner `200` / service `404 … /api/ai/quotations` |
+| 12 | Approval and rejection (sensitive operations) | **Worker** `GET /v1/owner/approvals` `owner-gateway/worker.js:832`, `POST /v1/owner/approvals/decide` `:838` (D1 `approvals`); bridge-side equivalents `server.py:1840-1889` | GET/POST | owner session on the Worker | **IMPLEMENTED this unit** — panel "Pending sensitive operations", `owner-console.js:668-710`; test proves approve once, replay → `409` | seeded via `POST /v1/approvals/request` `200`; queue `200` (2); approve `200 approved`; replay `409 approval_already_decided`; reject `200 rejected`; audit `approval.decide` rows present |
+| 13 | Platform selection | `GET /api/ai/platforms` `server.py:1992-1996` (service-scoped, `backup_api.py:67`); enable `POST /api/ai/platforms/{id}/enable` `:1999` | GET/POST | `platforms.read` (list) / owner session (enable) | **IMPLEMENTED** — one registry fills the backup picker, the credential grant picker and the RFQ target picker (`renderPlatformPicker` `owner-console.js:296-316`) | service `200` (1 platform registered on the harness bridge) / enable: owner `404`, service `404` |
+| 14 | Publishing and unpublishing | tool `publish_rfq` `server.py:542` (scope `rfq.publish`), `unpublish_rfq` `:812`; dispatch `central.dispatch` `ai_bridge/central.py:141` — **no HTTP route** | — | `rfq.publish` / `rfq.unpublish` | **MISSING** | `POST /api/ai/central/publish` → `404` for both authorities |
+| 15 | Separate email sending controls with manual holds | `GET|POST /api/ai/emails` `server.py:1920-1925`; `POST /api/ai/emails/{id}/{action}` `:1926-1938` (`submit`/`approve`/`hold`/`queue`/`cancel`/`deliver`), `/send` `:1928`; routes `:2262-2264` | GET/POST | owner session | **BLOCKED AT THE BRIDGE** | owner list `200`; `/api/ai/emails/{id}/send` owner `404` for an unknown id / service `404 …` |
+| 16 | Excel export | tool `export_excel` `server.py:1036` (scope `data.export`), builder `ai_bridge/spreadsheet.py:47` — **no HTTP route** | — | `data.export` (+ `export_sensitive` approval when cross-tenant) | **MISSING** | `POST /api/ai/export/excel` → `404` for both authorities |
+| 17 | Activity and audit reporting | **Worker** `GET /v1/audit` `worker.js:1021` (D1 `audit`); bridge `GET /api/ai/audit` `server.py:2044`, `gateway.audit_logs` `ai_bridge/gateway.py:449` | GET | owner session | **IMPLEMENTED** (Worker audit table on the page) / bridge audit **BLOCKED AT THE BRIDGE** | `/v1/audit` `200` with `rfq.create`, `rfq.edit`, `rfq.delete(denied)`, `approval.decide`, `control` rows / bridge audit owner `200` (4 rows), service `404` |
+| 18 | API credential management | **Worker** `GET|POST /v1/clients` `worker.js:969-974`, `/{id}/revoke|enable` `:975`, `/{id}/platforms` `:988`, `/{id}/rotate` `:1008`; bridge mirrors `server.py:2014-2038` | GET/POST | owner session on the Worker | **IMPLEMENTED** — create (secret shown once), grant, enable/disable, rotate, revoke; grant picker now registry-sourced | `POST /v1/clients` `201` (token once, never listed again), grant `200`, revoke `200`; non-owner `401` |
+| 19 | ChatGPT / Hermes access control | **Worker** `POST /v1/controls` `worker.js:961` keys `enable_chatgpt`, `enable_hermes`, `enable_mcp`, `enable_gateway`, `enable_platforms`; per-client `kind` | GET/POST | owner session | **IMPLEMENTED this unit** — panel "ChatGPT and Hermes access" (`AI_CONTROLS` `owner-console.js:740-767`) | toggled from the page in the browser pass; `200`, audit `control` row |
+| 20 | Kill switch | **Worker** `POST /v1/controls` key `kill_switch` `worker.js:960-968`; enforcement `killSwitchVerdict` `:404-412` | GET/POST | owner session | **IMPLEMENTED this unit** — typed phrase `ARM KILL SWITCH`, arm/disarm, state badge | armed: `/v1/verify` → `503 kill_switch_active`; console routes still `200`, unauthenticated `401`; disarm `200` |
+| 21 | Backup and recovery centre | `GET|POST /api/ai/backups`, `…/{id}/{cancel,verify,download}`, `…/restore{,/preview}` — `ai_bridge/backup_api.py:66-76` | GET/POST | `backup.*`, `restore.*` | **IMPLEMENTED** (RC.2-D) | `GET /api/ai/backups` service `200`; owner `403 owner_service_credential_required` |
+| 22 | Server management centre | Worker only (`/v1/owner/servers*`, `console-api.js:547-738`) | GET/POST | owner session | **IMPLEMENTED** (RC.2-D) | 22/22 pre-existing unit tests |
+
+### The measured table (real bridge, loopback, synthetic data)
+
+```
+operation                                owner  service  note
+RFQ creation (owner session)              200    404
+RFQ listing (owner session)               200    404
+RFQ editing (owner session)               200    404
+advanced search q= (owner session)        200    404      the bridge ignores query parameters: 1 row(s) returned
+attachment upload (owner session)         201    404
+attachment download (owner session)       200    404
+attachment delete (owner session)         200    404
+approval queue read (owner session)       200    404
+approval decision, unknown id             404    404      unknown_approval
+activity / audit read (owner session)     200    404      4 row(s)
+supplier listing (owner session)          200    404
+quotation listing (owner session)         200    404
+platform registry (both)                  200    200      1 registered platform(s)
+backup list (service credential)          403    200
+publish (owner session)                   404    404      no HTTP route exists
+Excel export (owner session)              404    404      export_excel is an MCP tool only
+RFQ deletion (owner session)              404    404      no delete route exists
+console GET /v1/owner/rfq → real bridge   —      404      not_found: no owner service route for /api/ai/central/requests
+console POST /v1/owner/rfq → real bridge  —      404      not_found: no owner service route for /api/ai/central/draft
+console DELETE /v1/owner/rfq/{id}         —      501      bridge_endpoint_missing
+console GET /v1/owner/platforms           —      200      real registry
+```
+
+Reproduce: `cd owner-gateway && node test_remote_admin_bridge.mjs`.
+
+---
+
+## 2. What this unit wired
+
+All console routes live under `/v1/owner/`, which the Worker already dispatches to
+`handleConsoleModules` after `adminAuth` (`owner-gateway/worker.js:955-960`), so **`worker.js`
+routing was not edited**. Every mutation carries the `x-csrf` header from the page's own `api()`
+helper and no secret is ever written into the page or into browser storage.
+
+| Console route | Relays to | Status when the bridge has the route | Status today (bridge as measured) |
+|---|---|---|---|
+| `GET /v1/owner/rfq?q&status&target&sector&from&to&limit` | `GET /api/ai/central/requests` | `200` + shaped rows, `filtered_by: "worker"` | `404` + the bridge's own text |
+| `POST /v1/owner/rfq` `{id?,revision,target,kind,expiry,title,company,sector,location,description}` | `POST /api/ai/central/draft` | `201` create / `200` edit | `404` + the bridge's own text |
+| `DELETE /v1/owner/rfq/{id}` | — | — | `501 bridge_endpoint_missing` |
+| `GET /v1/owner/approvals`, `POST /v1/owner/approvals/decide` | Worker D1 | `200` | **works** |
+| `GET /v1/owner/platforms` | `GET /api/ai/platforms` | `200` | **works** |
+
+Server-side refusal rules in the new RFQ path (all before any bridge call): unknown platform
+(`422 unknown_platform`), missing/short field (`422 field_required`), over-long field
+(`422 field_too_long`), active HTML (`422 active_html_refused`), bad expiry (`422 invalid_expiry`),
+bad id (`422 invalid_rfq_id`), bad revision (`422 invalid_revision`). The Worker never invents a
+record shape: it builds exactly the fields `central.validate_record` accepts.
+
+## 3. MISSING — what the bridge has to add (out of scope for this unit)
+
+Each line names the operation verbatim from the owner brief, the tool that already exists, and the
+route + scope the bridge should publish. None of these is invented on the console side.
+
+1. **RFQ deletion** — tool `delete_rfq` (`ai_bridge/server.py:577`, scope `rfq.delete`) has **no
+   HTTP route**. Needs `POST /api/ai/central/{id}/delete` under service scope `rfq.delete`, bound to
+   a single-use owner approval (`delete_rfq`).
+2. **Publishing and unpublishing** — tools `publish_rfq` (`server.py:542`, `rfq.publish`) and
+   `unpublish_rfq` (`:812`, `rfq.unpublish`). Needs `POST /api/ai/rfqs/{id}/publish` and
+   `POST /api/ai/rfqs/{id}/unpublish` under `rfq.publish` / `rfq.unpublish`, each with an owner
+   approval (`publish_rfq`, `unpublish_rfq`). Today `central.dispatch` reports
+   `not_connected` per target — there is no connector, so the honest answer stays a refusal until
+   the owner configures one.
+3. **Excel export** — tool `export_excel` (`server.py:1036`, `data.export`, builder
+   `ai_bridge/spreadsheet.py:47`). Needs `POST /api/ai/export/excel` (`{language}`) under
+   `data.export`, returning the workbook as bytes or a single-use signed link; a cross-tenant export
+   also needs the `export_sensitive` approval (`server.py:751-767`).
+4. **Sector management** — only `list_sectors` (`server.py:824`, `sectors.read`) exists, as an
+   aggregate over stored requests. Needs a sector resource: `GET|POST /api/ai/sectors`,
+   `PATCH|DELETE /api/ai/sectors/{id}` under `sectors.read` / `sectors.write`.
+5. **Supplier management** — exists as owner-session REST (`server.py:1952-1981`); the console
+   cannot reach it. Needs the same routes under the service credential with scopes
+   `suppliers.read` / `suppliers.write` (plus `POST /api/ai/suppliers/{id}/contacts` and
+   `POST /api/ai/suppliers/{id}/visibility`).
+6. **Quotation management** — exists as owner-session REST (`server.py:1985-1989`). Needs
+   `GET|POST /api/ai/quotations` under `quotations.read` / `quotations.write`.
+7. **Separate email sending controls with manual holds** — exist as owner-session REST
+   (`server.py:1920-1938`, actions `submit|approve|hold|queue|cancel|deliver|send`). Needs
+   `GET|POST /api/ai/emails`, `GET /api/ai/emails/{id}` and
+   `POST /api/ai/emails/{id}/{action}` under `mail.read` / `mail.control` / `mail.send`, with
+   `send_email` / `resume_email_sending` owner approvals kept as they are.
+8. **Attachment management** — the four routes exist but are bound to a transfer ticket or a bearer
+   client (`server.py:2066-2139`); the Owner Gateway is not a data path, so no console control can
+   call them. Needs `GET /api/ai/attachments/{rfq}` (manifest, `attachments.read`) and either a
+   signed single-use download link like `/backup/download` (`backup_api.py:419-430`) or an explicit
+   decision that the owner downloads attachments from the bridge UI.
+9. **RFQ listing / creation / editing reachability** — the routes exist and the console is wired to
+   them, but the bridge answers the service credential `404`. Needs the three routes added to
+   `_ROUTES` in `ai_bridge/backup_api.py:66-76` with scopes `rfq.read` / `rfq.create` / `rfq.update`
+   and delegated to `central.list` / `central.save` exactly as the owner session does.
+10. **Bridge-side activity/audit reporting** — `GET /api/ai/audit` (`server.py:2044`,
+    `audit.read`) is owner-session only. The console's own audit (`/v1/audit`) is real and
+    implemented; bridge activity needs the service route if the owner wants both in one page.
+
+Until those are published, the console shows the bridge's refusal verbatim and disables the
+controls that would have no endpoint. There is no path in this unit where a 4xx/5xx becomes a
+success toast.
+
+---
+
+## 4. Verification in this repository
+
+```bash
+cd owner-gateway
+node --test test_console_modules.mjs            # 32/32 — Worker + D1 + local bridge
+node --test worker.test.mjs                     # 4/4
+node --test test-normalisation.mjs              # 1/1
+node test_remote_admin_bridge.mjs               # 21 measured operations, real ai_bridge
+node console-modules-browser-check.mjs          # real Chrome over CDP, stand-in bridge
+REAL_BRIDGE=1 node console-modules-browser-check.mjs   # same page, real ai_bridge
+```
+
+`python -m unittest ai_bridge.test_owner_gateway` needs `wrangler` in `owner-gateway/node_modules`;
+it is not installed here, so the 44 Worker-integration tests skip (unchanged by this unit — no file
+under `ai_bridge/` was touched).
