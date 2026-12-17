@@ -1,5 +1,6 @@
 import {
   Bell,
+  Building2,
   FileText,
   LayoutDashboard,
   Monitor,
@@ -46,6 +47,11 @@ export const sidebarData: SidebarData = {
           url: '/rfq',
           icon: FileText,
         },
+        {
+          title: 'طلبات الموردين',
+          url: '/supplier-requests',
+          icon: Building2,
+        },
       ],
     },
     {
@@ -58,7 +64,11 @@ export const sidebarData: SidebarData = {
             { title: 'Profile', url: '/settings', icon: UserCog },
             { title: 'Account', url: '/settings/account', icon: Wrench },
             { title: 'Appearance', url: '/settings/appearance', icon: Palette },
-            { title: 'Notifications', url: '/settings/notifications', icon: Bell },
+            {
+              title: 'Notifications',
+              url: '/settings/notifications',
+              icon: Bell,
+            },
             { title: 'Display', url: '/settings/display', icon: Monitor },
           ],
         },

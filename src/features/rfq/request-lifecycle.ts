@@ -2,13 +2,30 @@ import { z } from 'zod'
 import { fixtures, type Bilingual, type RfqRecord, type Role } from './model'
 import { reportingMetadataSchema } from './reports/metadata'
 import { editorDocumentSchema } from './request-document-schema'
+import { requestTypes, type RequestType } from './request-type'
 
-export const RECORDS_STORAGE_KEY = 'rfq-prototype-requests-v1'
+export const RECORDS_STORAGE_KEY = requestTypes.rfq.storageKey
+/** Each register persists under its own key; RFQ keeps the original one. */
+export const recordsStorageKey = (type: RequestType = 'rfq') =>
+  requestTypes[type].storageKey
 export type CollectionAction = 'archive' | 'delete' | 'restore'
 const bilingual = z.object({
   ar: z.string().max(20000),
   en: z.string().max(20000),
 })
+const supplierDetails = z
+  .object({
+    company: z.string().max(20000).default(''),
+    contactPerson: z.string().max(20000).default(''),
+    email: z.string().max(320).default(''),
+    phone: z.string().max(64).default(''),
+    whatsapp: z.string().max(64).default(''),
+    country: z.string().max(200).default(''),
+    website: z.string().max(2048).default(''),
+    products: z.string().max(20000).default(''),
+    relatedRfq: z.string().max(256).default(''),
+  })
+  .optional()
 const schema = z
   .array(
     z.object({
@@ -23,6 +40,9 @@ const schema = z
         .optional(),
       reporting: reportingMetadataSchema.optional(),
       reference: z.string().max(256).optional(),
+      // Additive: a record without a type is an RFQ.
+      request_type: z.enum(['rfq', 'supplier_request']).optional(),
+      supplier: supplierDetails,
       documents: z
         .object({
           ar: editorDocumentSchema.optional(),
@@ -60,26 +80,34 @@ const schema = z
     (records) => new Set(records.map((r) => r.id)).size === records.length,
     'Duplicate record IDs'
   )
-export function parseStoredRecords(raw: string | null): RfqRecord[] {
-  if (raw === null) return fixtures
+export function parseStoredRecords(
+  raw: string | null,
+  type: RequestType = 'rfq'
+): RfqRecord[] {
+  // Only the RFQ register has synthetic fixtures; a supplier register starts empty, so an
+  // empty result stays empty instead of rendering sample rows.
+  if (raw === null) return type === 'rfq' ? fixtures : []
   if (raw.length > 6_000_000)
     throw new Error('Stored requests exceed the local prototype limit')
   return schema.parse(JSON.parse(raw))
 }
-export function loadLocalRecords(): {
+export function loadLocalRecords(type: RequestType = 'rfq'): {
   records: RfqRecord[]
   canPersist: boolean
   error: Bilingual | null
 } {
   try {
     return {
-      records: parseStoredRecords(localStorage.getItem(RECORDS_STORAGE_KEY)),
+      records: parseStoredRecords(
+        localStorage.getItem(recordsStorageKey(type)),
+        type
+      ),
       canPersist: true,
       error: null,
     }
   } catch {
     return {
-      records: fixtures,
+      records: type === 'rfq' ? fixtures : [],
       canPersist: false,
       error: {
         ar: 'تعذر قراءة السجلات المحلية. لم نستبدل البيانات المخزنة. يمكنك متابعة بيانات التجربة أو إعادة ضبطها صراحة من الإعدادات.',
@@ -88,6 +116,7 @@ export function loadLocalRecords(): {
     }
   }
 }
+
 export function moveRequest(
   records: RfqRecord[],
   id: string,

@@ -33,7 +33,6 @@ import {
 } from 'lucide-react'
 import { useDirection } from '@/context/direction-provider'
 import { useTheme } from '@/context/theme-provider'
-import { NeumorphicKpiCard } from '@/components/neumorphic/kpi-card'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -73,15 +72,17 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { AiReview } from './ai-review'
+import { NeumorphicKpiCard } from '@/components/neumorphic/kpi-card'
 import { AdminConsole } from './admin'
+import { AiReview } from './ai-review'
 import {
   BRIDGE,
-  centralApi,
+  centralApiFor,
   controlledRecord,
   mergeAcknowledgedRecord,
   isolateCentralEntries,
-  saveCentral,
+  listCentralFor,
+  saveCentralFor,
   type CentralEntry,
   type CentralEvent,
 } from './central-api'
@@ -128,13 +129,20 @@ import { updateRequestDocument, type EditorDocument } from './request-document'
 import {
   loadLocalRecords,
   moveRequest,
-  RECORDS_STORAGE_KEY,
+  recordsStorageKey,
   type CollectionAction,
 } from './request-lifecycle'
 import { RequestRowActions, type RowActionProps } from './request-row-actions'
 import { makeLocalDraft, persistRequestRecords } from './request-store'
+import {
+  emptyRequestRecord,
+  requestTypes,
+  type RequestType,
+  type SupplierRequestDetails,
+} from './request-type'
 import './rfq.css'
 import { StatusPanel } from './status-panel'
+import { SupplierRequestForm } from './supplier-form'
 import {
   serializeSupplierOfferRecords,
   type OfferTarget,
@@ -158,7 +166,7 @@ type View =
   | 'deleted'
   | 'ai'
   | 'admin'
-const navigation = [
+const navigationItems = [
   { id: 'overview', ar: 'نظرة عامة', en: 'Overview', icon: LayoutDashboard },
   { id: 'requests', ar: 'طلبات عروض الأسعار', en: 'Requests', icon: Files },
   { id: 'offers', ar: 'عروض الموردين', en: 'Supplier offers', icon: Building2 },
@@ -228,7 +236,11 @@ const REQUEST_COLUMNS: { id: RequestColumn; ar: string; en: string }[] = [
   { id: 'link', ar: 'رابط النشر', en: 'Published link' },
 ]
 
-function RequestTable({
+/**
+ * The same table renders both registers: the reference, platform, status, deadline, sector,
+ * supplier/offer counts and row actions all read the record, not the register.
+ */
+export function RequestTable({
   records,
   lang,
   open,
@@ -448,9 +460,11 @@ function RequestTable({
                 />
               </TableHead>
             )}
-            {sortHead('title', t('الطلب / الرقم المرجعي', 'Request / reference'))}
-            {shows('platform') &&
-              sortHead('platform', t('المنصة', 'Platform'))}
+            {sortHead(
+              'title',
+              t('الطلب / الرقم المرجعي', 'Request / reference')
+            )}
+            {shows('platform') && sortHead('platform', t('المنصة', 'Platform'))}
             {shows('status') && sortHead('status', t('الحالة', 'Status'))}
             {shows('deadline') &&
               sortHead('deadline', t('آخر موعد • عينة', 'Deadline • sample'))}
@@ -497,7 +511,9 @@ function RequestTable({
                     <span>
                       <strong dir='auto'>{r.title[lang]}</strong>
                       <small>
-                        <bdi>{r.reporting?.reference || r.reference || r.id}</bdi>
+                        <bdi>
+                          {r.reporting?.reference || r.reference || r.id}
+                        </bdi>
                         <span> / </span>
                         {r.sector[lang]}
                       </small>
@@ -597,7 +613,10 @@ function RequestTable({
         </TableBody>
       </Table>
       {pageCount > 1 && (
-        <nav className='rfq-pagination' aria-label={t('ترقيم الصفحات', 'Pagination')}>
+        <nav
+          className='rfq-pagination'
+          aria-label={t('ترقيم الصفحات', 'Pagination')}
+        >
           <Button
             size='sm'
             variant='outline'
@@ -640,7 +659,26 @@ function RequestTable({
   )
 }
 
-export function RfqDashboard() {
+export function RfqDashboard({
+  requestType = 'rfq',
+  onSwitchRequestType,
+}: {
+  /** Which register this page renders. The components are shared, only the data differs. */
+  requestType?: RequestType
+  /** Optional cross-link to the other register, supplied by the route. */
+  onSwitchRequestType?: (type: RequestType) => void
+} = {}) {
+  const meta = requestTypes[requestType]
+  const isSupplierRegister = requestType === 'supplier_request'
+  const navigation = useMemo(
+    () =>
+      navigationItems.map((item) =>
+        item.id === 'requests'
+          ? { ...item, ar: meta.label.ar, en: meta.label.en }
+          : item
+      ),
+    [meta]
+  )
   // the language choice survives reloads and admin navigation; a fresh browser stays Arabic
   const [lang, setLangState] = useState<Language>(() => {
     try {
@@ -685,7 +723,7 @@ export function RfqDashboard() {
     const requested = new URLSearchParams(window.location.search).get('view')
     return requested === 'ai' || requested === 'admin' ? requested : 'requests'
   })
-  const [initialStore] = useState(loadLocalRecords)
+  const [initialStore] = useState(() => loadLocalRecords(requestType))
   const [records, setRecordsState] = useState<RfqRecord[]>(initialStore.records)
   const [persistenceBlocked, setPersistenceBlocked] = useState(
     !initialStore.canPersist
@@ -705,7 +743,9 @@ export function RfqDashboard() {
       }
     | null
   >(null)
-  const [selectedId, setSelectedId] = useState('H104')
+  const [selectedId, setSelectedId] = useState(() =>
+    requestType === 'rfq' ? 'H104' : ''
+  )
   const [platform, setPlatform] = useState('all')
   const [reportPlatform, setReportPlatform] = useState('all')
   const [status, setStatus] = useState('all')
@@ -733,9 +773,16 @@ export function RfqDashboard() {
   const [centralItems, setCentralItems] = useState<CentralEntry[]>([])
   // Email states come from the owner service; without a session the table must say "unavailable"
   // instead of inventing a delivery status. null = not available, {} = session with no rows.
-  const [emailStates, setEmailStates] = useState<Record<string, string> | null>(null)
+  const [emailStates, setEmailStates] = useState<Record<string, string> | null>(
+    null
+  )
   const [centralEvents, setCentralEvents] = useState<CentralEvent[]>([])
   const [centralConnected, setCentralConnected] = useState(false)
+  // Export centre only: the other register's records, fetched when the reports view opens.
+  // An empty or failed read stays empty — the export never invents rows.
+  const [otherRegisterRecords, setOtherRegisterRecords] = useState<RfqRecord[]>(
+    []
+  )
   const recordsRef = useRef(records)
   const setRecords = useCallback((next: RfqRecord[]) => {
     recordsRef.current = next
@@ -749,8 +796,8 @@ export function RfqDashboard() {
   const refreshCentral = useCallback(async () => {
     try {
       const [data, events] = await Promise.all([
-        centralApi<{ items: CentralEntry[] }>('requests'),
-        centralApi<{ items: CentralEvent[] }>('events'),
+        listCentralFor(requestType),
+        centralApiFor<{ items: CentralEvent[] }>(requestType, 'events'),
       ])
       setCentralConnected(true)
       const parsed = isolateCentralEntries(data.items)
@@ -784,14 +831,17 @@ export function RfqDashboard() {
           changed = true
         }
       }
-      if (changed && persistRequestRecords(next, true, () => localStorage)) {
+      if (
+        changed &&
+        persistRequestRecords(next, true, () => localStorage, requestType)
+      ) {
         recordsRef.current = next
         setRecords(next)
       }
     } catch {
       setCentralConnected(false)
     }
-  }, [setRecords])
+  }, [setRecords, requestType])
   useEffect(() => {
     const boot = window.setTimeout(() => void refreshCentral(), 0)
     const timer = window.setInterval(() => void refreshCentral(), 3000)
@@ -800,6 +850,25 @@ export function RfqDashboard() {
       window.clearTimeout(boot)
     }
   }, [refreshCentral])
+  useEffect(() => {
+    if (view !== 'reports') return
+    const other: RequestType =
+      requestType === 'rfq' ? 'supplier_request' : 'rfq'
+    let active = true
+    void listCentralFor(other)
+      .then((data) => {
+        if (!active) return
+        setOtherRegisterRecords(
+          isolateCentralEntries(data.items).valid.map((entry) => entry.record)
+        )
+      })
+      .catch(() => {
+        if (active) setOtherRegisterRecords([])
+      })
+    return () => {
+      active = false
+    }
+  }, [view, requestType])
   const t = (ar: string, en: string) => (lang === 'ar' ? ar : en)
   const counts = summarize(records)
   // Only real published URLs from the owner service reach the table; a record without one shows
@@ -814,7 +883,7 @@ export function RfqDashboard() {
     records.find((r) => r.id === selectedId) ??
     activeRecords[0] ??
     records[0] ??
-    fixtures[0]
+    (isSupplierRegister ? emptyRequestRecord(requestType) : fixtures[0])
   const filtered = queryRegister(
     records,
     {
@@ -872,7 +941,10 @@ export function RfqDashboard() {
     let active = true
     let error: { ar: string; en: string } | null = null
     try {
-      localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(records))
+      localStorage.setItem(
+        recordsStorageKey(requestType),
+        JSON.stringify(records)
+      )
     } catch {
       error = {
         ar: 'تعذر حفظ التغييرات محليًا؛ قد لا تبقى بعد تحديث الصفحة. تحقق من مساحة المتصفح والسماح بالتخزين.',
@@ -885,14 +957,15 @@ export function RfqDashboard() {
     return () => {
       active = false
     }
-  }, [records, persistenceBlocked])
+  }, [records, persistenceBlocked, requestType])
   async function applyCollection(id: string, action: CollectionAction) {
     const current = recordsRef.current.find((r) => r.id === id)
     if (current?.control) {
       try {
         const result = moveRequest(recordsRef.current, id, action, role)
         if (!result.ok) throw Error(result.message[lang])
-        const remote = await saveCentral(
+        const remote = await saveCentralFor(
+          requestType,
           result.records.find((r) => r.id === id)!
         )
         const next = mergeAcknowledgedRecord(
@@ -901,7 +974,12 @@ export function RfqDashboard() {
           controlledRecord(remote)
         )
         if (
-          !persistRequestRecords(next, !persistenceBlocked, () => localStorage)
+          !persistRequestRecords(
+            next,
+            !persistenceBlocked,
+            () => localStorage,
+            requestType
+          )
         )
           throw Error('Local persistence refused; server draft retained')
         recordsRef.current = next
@@ -920,7 +998,8 @@ export function RfqDashboard() {
       action,
       role,
       !persistenceBlocked,
-      localStorage
+      localStorage,
+      requestType
     )
     if (result.ok) {
       setRecords(result.records)
@@ -971,11 +1050,44 @@ export function RfqDashboard() {
     onEdit: (id) => open(id, 'workspace', 'editor'),
     onMove: collectionAction,
   }
+  /** One supplier form instance, rendered by the detail and the editor views. */
+  const supplierCard = (record: RfqRecord, readOnly: boolean) => (
+    <Card className='rfq-card' data-testid='supplier-details'>
+      <CardHeader className='rfq-card-heading'>
+        <div>
+          <CardTitle>
+            {t('بيانات المورد', 'Supplier information')}{' '}
+            <span className='rfq-heading-count'>
+              {record.reporting?.reference ||
+                record.reference ||
+                record.id ||
+                '—'}
+            </span>
+          </CardTitle>
+          <p>
+            {t(
+              'نفس حقول طلب عرض السعر مع حقول المورد: الشركة، مسؤول التواصل، البريد، الهاتف، واتساب، الدولة، الموقع، المنتجات/الخدمات، ومرجع طلب العرض المرتبط.',
+              'The RFQ form plus the supplier fields: company, contact person, email, phone, WhatsApp, country, website, products/services and the related RFQ reference.'
+            )}
+          </p>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <SupplierRequestForm
+          key={`${record.id}:${record.control?.revision ?? 0}`}
+          record={record}
+          lang={lang}
+          readOnly={readOnly}
+          onSave={supplierSaved}
+        />
+      </CardContent>
+    </Card>
+  )
   function persistOfferRecords(next: RfqRecord[]) {
     if (persistenceBlocked) return false
     try {
       localStorage.setItem(
-        RECORDS_STORAGE_KEY,
+        recordsStorageKey(requestType),
         serializeSupplierOfferRecords(next)
       )
     } catch {
@@ -990,7 +1102,7 @@ export function RfqDashboard() {
     return true
   }
   function reloadLocal() {
-    const loaded = loadLocalRecords()
+    const loaded = loadLocalRecords(requestType)
     if (!loaded.canPersist) {
       setPersistenceBlocked(true)
       setStorageError(loaded.error)
@@ -1145,7 +1257,7 @@ export function RfqDashboard() {
       if (kind === 'publish') {
         if (!record.control)
           throw Error('Owner approval on the server is required')
-        await centralApi('dispatch', {
+        await centralApiFor(requestType, 'dispatch', {
           id: record.id,
           revision: record.control.revision,
         })
@@ -1155,7 +1267,7 @@ export function RfqDashboard() {
         })
       } else {
         if (!record.control || record.control.status !== 'pending_review') {
-          const remote = await saveCentral(record)
+          const remote = await saveCentralFor(requestType, record)
           const next = mergeAcknowledgedRecord(
             recordsRef.current,
             record,
@@ -1200,7 +1312,7 @@ export function RfqDashboard() {
           text
         )[0]
         if (current.control || centralConnected) {
-          committed = await saveCentral(acknowledged)
+          committed = await saveCentralFor(requestType, acknowledged)
           acknowledged = controlledRecord(committed)
           setCentralItems((items) => [
             committed!,
@@ -1213,7 +1325,12 @@ export function RfqDashboard() {
           acknowledged
         )
         if (
-          !persistRequestRecords(next, !persistenceBlocked, () => localStorage)
+          !persistRequestRecords(
+            next,
+            !persistenceBlocked,
+            () => localStorage,
+            requestType
+          )
         )
           throw Error('Local request persistence refused')
         setRecords(next)
@@ -1239,12 +1356,98 @@ export function RfqDashboard() {
         return false
       }
     },
-    [lang, persistenceBlocked, centralConnected, refreshCentral, setRecords]
+    [
+      lang,
+      persistenceBlocked,
+      centralConnected,
+      refreshCentral,
+      setRecords,
+      requestType,
+    ]
   )
+  /**
+   * Save the supplier block of a supplier request through the supplier-request tools. When
+   * the bridge refuses, its message is returned unchanged so the form can show it verbatim.
+   */
+  async function supplierSaved(
+    id: string,
+    details: SupplierRequestDetails
+  ): Promise<{ ok: boolean; message?: string }> {
+    const current = recordsRef.current.find((r) => r.id === id)
+    if (!current)
+      return {
+        ok: false,
+        message: t('الطلب غير موجود.', 'Request not found.'),
+      }
+    const updated: RfqRecord = {
+      ...current,
+      request_type: 'supplier_request',
+      supplier: details,
+      company: details.company
+        ? { ar: details.company, en: details.company }
+        : current.company,
+      title: current.title[lang]?.trim()
+        ? current.title
+        : {
+            ar: details.company || 'طلب مورد',
+            en: details.company || 'Supplier request',
+          },
+      activity: [
+        ...current.activity,
+        {
+          ar: 'حُدثت بيانات المورد وحُفظت في سجل طلبات الموردين.',
+          en: 'Supplier details updated in the supplier-request register.',
+        },
+      ],
+    }
+    try {
+      let acknowledged: RfqRecord = updated
+      if (current.control || centralConnected) {
+        const remote = await saveCentralFor('supplier_request', updated)
+        acknowledged = controlledRecord(remote)
+        setCentralItems((items) => [
+          remote,
+          ...items.filter((x) => x.id !== id),
+        ])
+      }
+      const next = mergeAcknowledgedRecord(
+        recordsRef.current,
+        current,
+        acknowledged
+      )
+      if (
+        !persistRequestRecords(
+          next,
+          !persistenceBlocked,
+          () => localStorage,
+          requestType
+        )
+      )
+        throw Error('Local persistence refused; server draft retained')
+      setRecords(next)
+      setStorageError(null)
+      return {
+        ok: true,
+        message: t('حُفظت بيانات المورد.', 'Supplier details saved.'),
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : String(error),
+      }
+    }
+  }
   function newDraft() {
-    const draft = makeLocalDraft(records, platform)
+    const draft = makeLocalDraft(records, platform, requestType)
     const next = [draft, ...records]
-    if (!persistRequestRecords(next, !persistenceBlocked, () => localStorage)) {
+    if (
+      !persistRequestRecords(
+        next,
+        !persistenceBlocked,
+        () => localStorage,
+        requestType
+      )
+    ) {
       setNotice({
         ar: 'تعذر إنشاء الطلب: التخزين غير متاح أو تجاوزنا حدود السجل المحلي. لم نغير البيانات.',
         en: 'Could not create request: storage unavailable or local limits exceeded. Existing data unchanged.',
@@ -1323,6 +1526,29 @@ export function RfqDashboard() {
               </button>
             ))}
         </nav>
+        {onSwitchRequestType && !compact && (
+          <button
+            className='rfq-nav-item'
+            data-testid='nav-switch-register'
+            title={
+              isSupplierRegister
+                ? t('طلبات عروض الأسعار', 'RFQ Requests')
+                : t('طلبات الموردين', 'Supplier Requests')
+            }
+            onClick={() =>
+              onSwitchRequestType(
+                isSupplierRegister ? 'rfq' : 'supplier_request'
+              )
+            }
+          >
+            <Files size={18} />
+            <span>
+              {isSupplierRegister
+                ? t('طلبات عروض الأسعار', 'RFQ Requests')
+                : t('طلبات الموردين', 'Supplier Requests')}
+            </span>
+          </button>
+        )}
         <button
           className='rfq-nav-item rfq-secondary-settings'
           data-testid='nav-settings'
@@ -1737,21 +1963,21 @@ export function RfqDashboard() {
                           'المستند الأصلي داخل مساحة العمل، بلا إعادة تصميم أو اتصال خلفي.',
                           'The original document embedded in the workspace, without redesign or backend connections.'
                         )
-                    : view === 'admin'
-                      ? t(
-                          'إدارة حقيقية على خدمة المالك المحلية: كل أمر يُنفَّذ فعليًا على الخادم ثم يُقرأ مرة أخرى.',
-                          'Real administration on the local owner service: every write runs on the server and is read back.'
-                        )
-                      : t(
-                          'مساحة محلية للمراجعة والتجربة، وليست نظام تشغيل حقيقياً.',
-                          'A local space for review and exploration, not a live operational system.'
-                        )}
+                      : view === 'admin'
+                        ? t(
+                            'إدارة حقيقية على خدمة المالك المحلية: كل أمر يُنفَّذ فعليًا على الخادم ثم يُقرأ مرة أخرى.',
+                            'Real administration on the local owner service: every write runs on the server and is read back.'
+                          )
+                        : t(
+                            'مساحة محلية للمراجعة والتجربة، وليست نظام تشغيل حقيقياً.',
+                            'A local space for review and exploration, not a live operational system.'
+                          )}
               </p>
             </div>
             {['overview', 'requests'].includes(view) && (
               <Button className='rfq-primary' onClick={newDraft}>
                 <Plus size={17} />
-                {t('طلب جديد', 'New RFQ')}
+                {meta.create[lang]}
               </Button>
             )}
             {view === 'detail' && (
@@ -2014,6 +2240,7 @@ export function RfqDashboard() {
             <div hidden={view !== 'reports'}>
               <ExportCenter
                 records={records}
+                otherRecords={otherRegisterRecords}
                 lang={lang}
                 links={Object.fromEntries(
                   centralItems.flatMap((item) =>
@@ -2082,7 +2309,9 @@ export function RfqDashboard() {
                           'المحذوفات القابلة للاسترجاع',
                           'Recoverable recycle bin'
                         )
-                      : t('دليل الطلبات', 'Request register')}{' '}
+                      : isSupplierRegister
+                        ? t('سجل طلبات الموردين', 'Supplier request register')
+                        : t('دليل الطلبات', 'Request register')}{' '}
                   <span className='rfq-heading-count'>{filtered.length}</span>
                 </CardTitle>
                 <span className='rfq-small'>
@@ -2239,6 +2468,8 @@ export function RfqDashboard() {
               </div>
               <div className='rfq-detail-grid'>
                 <div>
+                  {isSupplierRegister &&
+                    supplierCard(selected, selectedReadOnly)}
                   <Card className='rfq-card'>
                     <CardHeader>
                       <CardTitle>{t('موجز الطلب', 'Request brief')}</CardTitle>
@@ -2564,6 +2795,10 @@ export function RfqDashboard() {
                   )}
                 </div>
               )}
+              {isSupplierRegister &&
+                workspaceRecord &&
+                !workspaceContext &&
+                supplierCard(workspaceRecord, workspaceReadOnly)}
               {workspaceRecord ? (
                 <EmbeddedWorkspace
                   key={`${workspaceRecord.id}:${workspaceMode}`}
@@ -2609,6 +2844,7 @@ export function RfqDashboard() {
                 items={centralItems}
                 events={centralEvents}
                 lang={lang}
+                requestType={requestType}
                 refresh={refreshCentral}
                 connected={centralConnected}
                 openSnapshot={(record) => {
@@ -2794,11 +3030,15 @@ export function RfqDashboard() {
                         )
                       )
                         return
+                      // The RFQ register resets to its fixtures; the supplier register
+                      // resets to an empty register, never to sample supplier rows.
+                      const resetRecords = isSupplierRegister ? [] : fixtures
                       if (
                         !persistRequestRecords(
-                          fixtures,
+                          resetRecords,
                           true,
-                          () => localStorage
+                          () => localStorage,
+                          requestType
                         )
                       ) {
                         setNotice({
@@ -2809,7 +3049,7 @@ export function RfqDashboard() {
                       }
                       setPersistenceBlocked(false)
                       setStorageError(null)
-                      setRecords(fixtures)
+                      setRecords(resetRecords)
                       setSendLog([])
                       resetFilters()
                       setNotice({
@@ -2818,7 +3058,12 @@ export function RfqDashboard() {
                       })
                     }}
                   >
-                    {t('إعادة بيانات الغلاف التجريبية', 'Reset shell fixtures')}
+                    {isSupplierRegister
+                      ? t('إفراغ سجل طلبات الموردين', 'Clear supplier register')
+                      : t(
+                          'إعادة بيانات الغلاف التجريبية',
+                          'Reset shell fixtures'
+                        )}
                   </Button>
                 </CardContent>
               </Card>

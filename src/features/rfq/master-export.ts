@@ -1,5 +1,11 @@
-import type { RfqRecord, Language } from './model'
+import type { Bilingual, RfqRecord, Language } from './model'
 import { reportPlatforms } from './reports/metadata'
+import {
+  filterByRequestType,
+  requestTypeOf,
+  requestTypes,
+  type SupplierRequestDetails,
+} from './request-type'
 
 export const MASTER_COLUMNS = [
   'Name',
@@ -15,6 +21,53 @@ export const MASTER_COLUMNS = [
   'Quotations Count',
   'Attachments',
 ] as const
+
+/** Supplier report: the supplier block first, then its register facts. */
+export const SUPPLIER_COLUMNS = [
+  'Company',
+  'Contact person',
+  'Email',
+  'Phone',
+  'WhatsApp',
+  'Country',
+  'Website',
+  'Products / services',
+  'Related RFQ',
+  'Reference',
+  'Status',
+  'Deadline',
+] as const
+
+/** Combined report: the twelve RFQ columns plus an explicit Request Type column. */
+export const COMBINED_COLUMNS = ['Request Type', ...MASTER_COLUMNS] as const
+
+export type ReportKind = 'rfq' | 'supplier' | 'combined'
+
+export const reportKinds: {
+  id: ReportKind
+  label: Bilingual
+  sheet: Bilingual
+  filename: string
+}[] = [
+  {
+    id: 'rfq',
+    label: { ar: 'تقرير طلبات عروض الأسعار', en: 'RFQ requests' },
+    sheet: { ar: 'تقرير الطلبات', en: 'RFQ master' },
+    filename: 'RFQ_Master_Report.xlsx',
+  },
+  {
+    id: 'supplier',
+    label: { ar: 'تقرير طلبات الموردين', en: 'Supplier requests' },
+    sheet: { ar: 'تقرير طلبات الموردين', en: 'Supplier requests' },
+    filename: 'Supplier_Requests_Report.xlsx',
+  },
+  {
+    id: 'combined',
+    label: { ar: 'تقرير موحّد', en: 'Combined requests' },
+    sheet: { ar: 'كل الطلبات', en: 'All requests' },
+    filename: 'All_Requests_Report.xlsx',
+  },
+]
 
 export type MasterRow = { record: RfqRecord; link?: string }
 const NOT_PROVIDED = 'Not provided'
@@ -88,22 +141,103 @@ export function masterRows(
   })
 }
 
-/** Build the master workbook: exact column order, clickable links, filters, frozen header. */
-export async function buildMasterWorkbook(
+/** Supplier report rows: only real fields, `Not provided` where the record is silent. */
+export function supplierRows(records: RfqRecord[], lang: Language): string[][] {
+  return filterByRequestType(records, 'supplier_request').map((record) => {
+    const supplier: Partial<SupplierRequestDetails> = record.supplier ?? {}
+    const field = (key: keyof SupplierRequestDetails) => {
+      const value = supplier[key]
+      return typeof value === 'string' && value.trim()
+        ? value.trim()
+        : NOT_PROVIDED
+    }
+    const reference =
+      record.reporting?.reference || record.reference || record.id
+    return [
+      safeCell(
+        field('company') === NOT_PROVIDED
+          ? record.company?.[lang] || NOT_PROVIDED
+          : field('company')
+      ),
+      safeCell(field('contactPerson')),
+      safeCell(field('email')),
+      safeCell(field('phone')),
+      safeCell(field('whatsapp')),
+      safeCell(field('country')),
+      safeCell(field('website')),
+      safeCell(field('products')),
+      safeCell(field('relatedRfq')),
+      safeCell(reference),
+      safeCell(record.status),
+      safeCell(record.reporting?.expiresAt || record.expiry || NOT_PROVIDED),
+    ]
+  })
+}
+
+/** Combined rows: the RFQ columns, preceded by the record's register name. */
+export function combinedRows(
   records: RfqRecord[],
   lang: Language,
-  links: Record<string, string> = {}
-): Promise<ArrayBuffer> {
-  const { default: ExcelJS } = await import('exceljs')
-  const book = new ExcelJS.Workbook()
-  book.creator = 'RFQ Desk'
-  const sheet = book.addWorksheet(
-    lang === 'ar' ? 'تقرير الطلبات' : 'RFQ master',
-    {
-      views: [{ rightToLeft: lang === 'ar', state: 'frozen', ySplit: 1 }],
-    }
+  links: Record<string, string> = {},
+  type: 'all' | 'rfq' | 'supplier_request' = 'all'
+): string[][] {
+  const selected = records.filter(
+    (record) => type === 'all' || requestTypeOf(record) === type
   )
-  sheet.addRow([...MASTER_COLUMNS])
+  return selected.map((record) => [
+    safeCell(requestTypes[requestTypeOf(record)].short[lang]),
+    ...masterRows([record], lang, links)[0],
+  ])
+}
+
+export function reportColumns(kind: ReportKind): readonly string[] {
+  return kind === 'supplier'
+    ? SUPPLIER_COLUMNS
+    : kind === 'combined'
+      ? COMBINED_COLUMNS
+      : MASTER_COLUMNS
+}
+
+export function reportRows(
+  kind: ReportKind,
+  records: RfqRecord[],
+  lang: Language,
+  links: Record<string, string> = {},
+  type: 'all' | 'rfq' | 'supplier_request' = 'all'
+): string[][] {
+  return kind === 'supplier'
+    ? supplierRows(records, lang)
+    : kind === 'combined'
+      ? combinedRows(records, lang, links, type)
+      : masterRows(filterByRequestType(records, 'rfq'), lang, links)
+}
+
+type SheetOptions = {
+  sheetName: string
+  columns: readonly string[]
+  rows: string[][]
+  /** 1-based column that carries a published link, if the report has one. */
+  linkColumn?: number
+  /** 1-based column that wraps, if the report has a long text column. */
+  wrapColumn?: number
+  rightToLeft: boolean
+}
+
+/**
+ * One writer for every request report: exact column order, header style, filters, frozen
+ * header, per-row height and clickable links. The RFQ report is this same code path with
+ * `MASTER_COLUMNS`, so it cannot drift from the other two reports.
+ */
+async function writeRequestSheet(
+  book: import('exceljs').Workbook,
+  options: SheetOptions
+) {
+  const { sheetName, columns, rows, linkColumn, wrapColumn, rightToLeft } =
+    options
+  const sheet = book.addWorksheet(sheetName, {
+    views: [{ rightToLeft, state: 'frozen', ySplit: 1 }],
+  })
+  sheet.addRow([...columns])
   sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }
   sheet.getRow(1).fill = {
     type: 'pattern',
@@ -112,49 +246,80 @@ export async function buildMasterWorkbook(
   }
   sheet.getRow(1).alignment = { vertical: 'middle' }
 
-  for (const row of masterRows(records, lang, links)) {
+  for (const row of rows) {
     const added = sheet.addRow(row)
-    const linkCell = added.getCell(2)
-    if (row[1] !== NOT_PROVIDED) {
-      linkCell.value = { text: row[1], hyperlink: row[1] }
-      linkCell.font = { color: { argb: 'FF0B5394' }, underline: true }
+    if (linkColumn) {
+      const linkCell = added.getCell(linkColumn)
+      const value = row[linkColumn - 1]
+      if (value !== NOT_PROVIDED) {
+        linkCell.value = { text: value, hyperlink: value }
+        linkCell.font = { color: { argb: 'FF0B5394' }, underline: true }
+      }
     }
-    added.getCell(7).alignment = { wrapText: true, vertical: 'top' }
-    const description = String(row[6] ?? '')
-    added.height = Math.min(
-      120,
-      Math.max(18, Math.ceil(description.length / 90) * 15)
-    )
+    if (wrapColumn) {
+      added.getCell(wrapColumn).alignment = {
+        wrapText: true,
+        vertical: 'top',
+      }
+      const text = String(row[wrapColumn - 1] ?? '')
+      added.height = Math.min(
+        120,
+        Math.max(18, Math.ceil(text.length / 90) * 15)
+      )
+    }
   }
 
   sheet.columns?.forEach((column, index) => {
     const widest = Math.min(
       60,
-      Math.max(
-        12,
-        ...masterRows(records, lang, links).map(
-          (r) => String(r[index] ?? '').length + 2
-        )
-      )
+      Math.max(12, ...rows.map((row) => String(row[index] ?? '').length + 2))
     )
     column.width = widest
   })
   sheet.autoFilter = {
     from: { row: 1, column: 1 },
-    to: { row: sheet.rowCount, column: MASTER_COLUMNS.length },
+    to: { row: sheet.rowCount, column: columns.length },
   }
-  sheet.views = [{ state: 'frozen', ySplit: 1, rightToLeft: lang === 'ar' }]
-  return (await book.xlsx.writeBuffer()) as ArrayBuffer
+  sheet.views = [{ state: 'frozen', ySplit: 1, rightToLeft }]
 }
 
-export async function downloadMasterWorkbook(
+/** Build one of the three request workbooks through the shared writer. */
+export async function buildRequestWorkbook(
+  kind: ReportKind,
   records: RfqRecord[],
   lang: Language,
   links: Record<string, string> = {},
-  filename = 'RFQ_Master_Report.xlsx'
+  type: 'all' | 'rfq' | 'supplier_request' = 'all'
+): Promise<ArrayBuffer> {
+  const { default: ExcelJS } = await import('exceljs')
+  const book = new ExcelJS.Workbook()
+  book.creator = 'RFQ Desk'
+  const meta = reportKinds.find((entry) => entry.id === kind)!
+  await writeRequestSheet(book, {
+    sheetName: meta.sheet[lang],
+    columns: reportColumns(kind),
+    rows: reportRows(kind, records, lang, links, type),
+    linkColumn: kind === 'rfq' ? 2 : kind === 'combined' ? 3 : undefined,
+    wrapColumn: kind === 'supplier' ? 8 : kind === 'combined' ? 8 : 7,
+    rightToLeft: lang === 'ar',
+  })
+  return (await book.xlsx.writeBuffer()) as ArrayBuffer
+}
+
+/** Build the RFQ master workbook: exact column order, clickable links, filters, frozen header. */
+export async function buildMasterWorkbook(
+  records: RfqRecord[],
+  lang: Language,
+  links: Record<string, string> = {}
+): Promise<ArrayBuffer> {
+  return buildRequestWorkbook('rfq', records, lang, links)
+}
+
+async function saveWorkbook(
+  buffer: ArrayBuffer,
+  filename: string
 ): Promise<boolean> {
   try {
-    const buffer = await buildMasterWorkbook(records, lang, links)
     const url = URL.createObjectURL(
       new Blob([buffer], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -166,6 +331,39 @@ export async function downloadMasterWorkbook(
     anchor.click()
     setTimeout(() => URL.revokeObjectURL(url), 5000)
     return true
+  } catch {
+    return false
+  }
+}
+
+export async function downloadMasterWorkbook(
+  records: RfqRecord[],
+  lang: Language,
+  links: Record<string, string> = {},
+  filename = 'RFQ_Master_Report.xlsx'
+): Promise<boolean> {
+  try {
+    return await saveWorkbook(
+      await buildMasterWorkbook(records, lang, links),
+      filename
+    )
+  } catch {
+    return false
+  }
+}
+
+/** Download any of the request reports; the RFQ path keeps its original name. */
+export async function downloadRequestWorkbook(
+  kind: ReportKind,
+  records: RfqRecord[],
+  lang: Language,
+  links: Record<string, string> = {},
+  type: 'all' | 'rfq' | 'supplier_request' = 'all'
+): Promise<boolean> {
+  const meta = reportKinds.find((entry) => entry.id === kind)!
+  try {
+    const buffer = await buildRequestWorkbook(kind, records, lang, links, type)
+    return await saveWorkbook(buffer, meta.filename)
   } catch {
     return false
   }

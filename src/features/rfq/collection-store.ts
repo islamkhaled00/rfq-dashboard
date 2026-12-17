@@ -2,9 +2,10 @@ import { type RfqRecord, type Role } from './model'
 import {
   moveRequest,
   parseStoredRecords,
-  RECORDS_STORAGE_KEY,
+  recordsStorageKey,
   type CollectionAction,
 } from './request-lifecycle'
+import type { RequestType } from './request-type'
 
 // Persist the whole validated candidate before changing visible collection state.
 export function persistCollectionMove(
@@ -13,7 +14,8 @@ export function persistCollectionMove(
   action: CollectionAction,
   role: Role,
   canPersist: boolean,
-  storage: Pick<Storage, 'setItem'>
+  storage: Pick<Storage, 'setItem'>,
+  type: RequestType = 'rfq'
 ) {
   const failed = {
     ok: false,
@@ -28,8 +30,8 @@ export function persistCollectionMove(
   if (!result.ok) return result
   try {
     const raw = JSON.stringify(result.records)
-    parseStoredRecords(raw)
-    storage.setItem(RECORDS_STORAGE_KEY, raw)
+    parseStoredRecords(raw, type)
+    storage.setItem(recordsStorageKey(type), raw)
   } catch {
     return failed
   }

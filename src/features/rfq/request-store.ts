@@ -1,17 +1,20 @@
 import { fixtures, platforms, type RfqRecord } from './model'
 import { reportPlatforms } from './reports/metadata'
-import { parseStoredRecords, RECORDS_STORAGE_KEY } from './request-lifecycle'
+import { parseStoredRecords, recordsStorageKey } from './request-lifecycle'
+import type { RequestType } from './request-type'
+import { supplierRequestDraft } from './supplier-request'
 
 export function persistRequestRecords(
   records: RfqRecord[],
   canPersist: boolean,
-  getStorage: () => Pick<Storage, 'setItem'>
+  getStorage: () => Pick<Storage, 'setItem'>,
+  type: RequestType = 'rfq'
 ) {
   if (!canPersist) return false
   try {
     const raw = JSON.stringify(records)
-    parseStoredRecords(raw)
-    getStorage().setItem(RECORDS_STORAGE_KEY, raw)
+    parseStoredRecords(raw, type)
+    getStorage().setItem(recordsStorageKey(type), raw)
     return true
   } catch {
     return false
@@ -19,17 +22,22 @@ export function persistRequestRecords(
 }
 export function makeLocalDraft(
   records: RfqRecord[],
-  filter: string
+  filter: string,
+  type: RequestType = 'rfq'
 ): RfqRecord {
   let serial = records.length + 1
   const identity = () => `LOCAL-${String(serial).padStart(3, '0')}`
   while (records.some((r) => r.id === identity())) serial++
   const mapped = reportPlatforms.find((p) => p.id === filter)
+  const platform = platforms.some((p) => p.id === filter) ? filter : 'supply'
+  const reporting = mapped ? { reporting: { platformId: mapped.id } } : {}
+  if (type === 'supplier_request')
+    return { ...supplierRequestDraft(identity(), platform, type), ...reporting }
   return {
     ...fixtures[2],
     id: identity(),
-    platform: platforms.some((p) => p.id === filter) ? filter : 'supply',
-    ...(mapped ? { reporting: { platformId: mapped.id } } : {}),
+    platform,
+    ...reporting,
     title: { ar: 'طلب جديد', en: 'New RFQ' },
     company: { ar: '', en: '' },
     description: { ar: '', en: '' },
