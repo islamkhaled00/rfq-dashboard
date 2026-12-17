@@ -28,7 +28,8 @@ from .backup_jobs import (BACKUP_SCOPES, BackupJobs, canonical_request,  # RC.2-
                           is_owner_credential)
 from . import backup_api  # RC.2 integration: the owner console's REST surface (additive)
 from . import backup_intake  # RC.2 integration: portable archive -> restore intake (additive)
-from .central import Central, PLATFORMS, Sectors
+from .central import (Central, PLATFORMS, REQUEST_TYPES, Sectors,
+                      request_type as record_type)
 from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES, RATE_WINDOW
 from .authz import (PlatformScope, canonical_target, enforcement_environment, record_target,
                     worker_switch)
@@ -132,6 +133,26 @@ SENSITIVE_OPERATIONS.setdefault('restore_apply',
                                 'restoring an archive onto this installation')
 from .restore import Restore  # noqa: E402  (the engine itself imports nothing that sends)
 # ============================ end RC.2-C module registration ============================
+# ========================== RC.2.1 supplier requests (additive) ==========================
+# A supplier request is a first-class record on the same pipeline: same store, same validation
+# skeleton, same revisions, same approvals, same platform isolation and the same publication
+# path. Its tools therefore reuse the ``rfq.*`` scopes: the authority is over the same table, and
+# a new scope would be a new thing to grant for no additional boundary. Nothing here is granted
+# automatically - a credential that could not delete an RFQ cannot delete a supplier request.
+SUPPLIER_REQUEST_TOOL_SCOPES = {
+    'supplier_request_create': 'rfq.create',
+    'supplier_request_update': 'rfq.update',
+    'supplier_request_get': 'rfq.read',
+    'supplier_request_list': 'rfq.read',
+    'supplier_request_delete': 'rfq.delete',
+    'supplier_request_restore': 'rfq.restore',
+    'supplier_request_approve': 'rfq.approve',
+    'supplier_request_publish': 'rfq.publish',
+    'supplier_request_unpublish': 'rfq.unpublish',
+}
+TOOLS = TOOLS + [name for name in SUPPLIER_REQUEST_TOOL_SCOPES if name not in TOOLS]
+TOOL_SCOPES.update(SUPPLIER_REQUEST_TOOL_SCOPES)
+# ======================== end RC.2.1 tool registration ==================================
 COOKIE = 'rfq_owner'
 
 
@@ -469,7 +490,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return client
     endpoint = f'{issuer}/mcp'
     private_file = store.bootstrap(endpoint, ui_origin)
-    server = MCPServer('rfq-ai-bridge', instructions='Use rfq_list_drafts/rfq_get_draft/rfq_update_draft for the central dashboard. All draft edits revoke owner approval. The four *_request tools retain the separate legacy proposal API for compatibility only. Source labels are caller-declared. Publishing and unpublishing run through a connected platform connector, execute only the stored revision the owner approved, and refuse with integration_unavailable when no connector is registered; binary attachment transfer, Excel and PDF writing are unavailable and return integration_unavailable; approve_rfq only records an owner-scope decision and never publishes.', log_level='CRITICAL')
+    server = MCPServer('rfq-ai-bridge', instructions='Use rfq_list_drafts/rfq_get_draft/rfq_update_draft for the central dashboard. All draft edits revoke owner approval. The four *_request tools retain the separate legacy proposal API for compatibility only. Source labels are caller-declared. Publishing and unpublishing run through a connected platform connector, execute only the stored revision the owner approved, and refuse with integration_unavailable when no connector is registered; binary attachment transfer, Excel and PDF writing are unavailable and return integration_unavailable; approve_rfq only records an owner-scope decision and never publishes. Supplier requests are first-class records on the same pipeline: create/list/get them with supplier_request_create/_list/_get under the same rfq.* scopes, and publish one only to a platform whose registry entry declares the supplier_requests capability - it is never published as an RFQ.', log_level='CRITICAL')
 
     # RC.2 integration (additive): the tool bodies before MCP's ToolError translation. The
     # REST surface calls these so a refusal keeps its own HTTP status (403/404/409/410/428)
@@ -569,7 +590,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                              sector=service_query(query, 'sector') or None,
                                              from_date=service_query(query, 'from') or None,
                                              to_date=service_query(query, 'to') or None,
-                                             collection=service_query(query, 'collection') or None)
+                                             collection=service_query(query, 'collection') or None,
+                                             request_type=service_query(query, 'request_type')
+                                             or None)
 
     def service_rfq_draft(params, body, query):
         """POST /api/ai/central/draft — rfq.create at revision 0, rfq.update afterwards."""
@@ -842,7 +865,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             # Exactly the call `backup_api._create` makes: the kind is derived from the platform
             # list by `canonical_request`, so the digest describes the job that will be created
             # and nothing the caller merely claims.
-            return 'database', _backup_request(platforms or None, attachments)
+            return 'database', _backup_request(platforms or None, attachments,
+                                               request_type=body.get('request_type'))
 
         def by_id(body, target):
             return str(target), {'id': str(target)}
@@ -1121,50 +1145,260 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         revision, or name a platform the owner did not approve. One owner approval buys one
         attempt, and a refusal spends nothing and opens no connection.
         """
-        require('publish_rfq', 'enable_publish')
-        rfq_id = str((record or {}).get('id') or '')
-        zscope().require_record(_stored_record(rfq_id), 'publish_rfq')
-        # RC.2-E: an owner approval is owed even when the caller is the console's service
-        # credential (approval_client()); the executor peeks before it spends.
-        return publication_executor().execute(approval_client() or {}, 'publish_rfq', rfq_id)
+        return _publication('publish_rfq', record)
 
     @tool()
     def create_rfq(record: dict) -> dict:
         """Create a pending draft (never published); every create needs owner approval later."""
-        require('create_rfq', 'enable_create')
-        zscope().require_new_record(record, 'create_rfq')
-        return central.save(record, 0, 'agent')
+        return _creation('create_rfq', record, 'rfq')
 
     @tool()
     def update_rfq(id: str, patch: dict, revision: int) -> dict:
         """Edit revokes any previous approval; revision required."""
-        require('update_rfq', 'enable_edit')
-        scope = zscope()
-        current = central.get(id)
-        stored = current.get('record') or {}
-        scope.require_record(stored, 'update_rfq')
-        merged = {**stored, **patch}
-        scope.require_same_tenant(stored, merged, 'update_rfq')
-        scope.require_new_record(merged, 'update_rfq')
-        return central.save(merged, revision, 'agent')
+        return _update_request('update_rfq', id, patch, revision)
 
     @tool()
     def delete_rfq(id: str) -> dict:
         """Soft delete only; the record stays restorable."""
-        require('delete_rfq', 'enable_delete')
-        zscope().require_record(central.get(id).get('record') or {}, 'delete_rfq')
-        approval_gate('delete_rfq', id)
-        # Archiving is an owner act: the agent actor is structurally barred from moving a
-        # request out of the active collection, and the approval above is the authority.
-        return central.archive(id, 'owner')
+        return _delete_request('delete_rfq', id)
 
     @tool()
     def restore_rfq(id: str) -> dict:
         """Restore a soft-deleted record."""
-        require('restore_rfq')
-        zscope().require_record(central.get(id).get('record') or {}, 'restore_rfq')
-        approval_gate('restore_rfq', id)
-        return central.restore(id, 'owner')
+        return _restore_request('restore_rfq', id)
+
+    # ======================================================================================
+    # RC.2.1 addition - supplier requests on the same pipeline.
+    #
+    # Every operation below is one code path with the RFQ surface above: the same `require()`
+    # (scope + control switch + audit), the same `PlatformScope` checks against the *stored*
+    # record, the same owner approval gate, the same `Central.save` (revision, content hash,
+    # revoked approvals), the same publication executor and the same store. Nothing is
+    # reimplemented; `request_type` is the only extra parameter, and the helpers below are what
+    # the RFQ tools call too, so the two names cannot drift apart.
+    # ======================================================================================
+    def _require_type(item, kind, tool):
+        """A supplier-request tool acts on supplier requests and on nothing else.
+
+        The RFQ tools stay generic on purpose: a supplier request is a first-class record, so
+        the console's existing detail/delete/restore/publish routes must keep working on it. The
+        *supplier-request* names are the ones that must not silently act on an RFQ.
+        """
+        if kind is None:
+            return item
+        found = record_type((item or {}).get('record') or {})
+        if found != kind:
+            raise BridgeError(404, f'record_type_mismatch: {str((item or {}).get("id") or "")[:64]} '
+                                   f'is a {found} record, and {tool} acts on {kind} records')
+        return item
+
+    def _request_payload(record, kind):
+        """The category a create writes: decided by the tool, never by the caller for a supplier
+        request, and refused when an RFQ tool is handed another category."""
+        if not isinstance(record, dict) or not record:
+            raise BridgeError(422, 'invalid_request: record must be an object')
+        payload = dict(record)
+        if kind == 'supplier_request':
+            payload['request_type'] = kind
+            return payload
+        found = record_type(record)
+        if found != 'rfq':
+            raise BridgeError(422, f'record_type_mismatch: create_rfq writes rfq records; use '
+                                   f'supplier_request_create for a {found}')
+        return payload
+
+    def _related_rfq(record):
+        """An optional related RFQ must resolve - by record id or by its own reference.
+
+        Optional because a supplier request often arrives before any RFQ exists; required to
+        resolve when present, so a dangler is refused instead of stored. Resolution goes through
+        the caller's own scope, so a restricted credential cannot learn that a foreign RFQ
+        exists.
+        """
+        related = str((record or {}).get('related_rfq') or '').strip()
+        if not related:
+            return None
+        found = None
+        for candidate in zscope().visible_drafts(central.list()):
+            stored = candidate.get('record') or {}
+            if record_type(stored) != 'rfq':
+                continue
+            if candidate.get('id') == related or str(stored.get('reference') or '') == related:
+                found = candidate
+                break
+        if found is None:
+            raise BridgeError(422, f'unknown_related_rfq: {related[:64]!r} is not a stored RFQ id '
+                                   f'or reference this credential can see')
+        return found['id']
+
+    def _creation(tool, record, kind):
+        """Create one pending draft in ``kind``: scope, tenant, related RFQ, then the store."""
+        require(tool, 'enable_create')
+        payload = _request_payload(record, kind)
+        scope = zscope()
+        scope.require_new_record(payload, tool)
+        if kind == 'supplier_request':
+            _related_rfq(payload)
+        return central.save(payload, 0, 'agent')
+
+    def _update_request(tool, ident, patch, revision, kind=None):
+        """Edit one stored draft; a revision is required and the edit revokes any approval."""
+        require(tool, 'enable_edit')
+        scope = zscope()
+        current = _require_type(central.get(ident), kind, tool)
+        stored = current.get('record') or {}
+        scope.require_record(stored, tool)
+        merged = {**stored, **patch}
+        if kind == 'supplier_request':
+            _related_rfq(merged)
+        scope.require_same_tenant(stored, merged, tool)
+        scope.require_new_record(merged, tool)
+        return central.save(merged, revision, 'agent')
+
+    def _delete_request(tool, ident, kind=None):
+        """Soft delete one record under its own single-use owner approval."""
+        require(tool, 'enable_delete')
+        item = _require_type(central.get(ident), kind, tool)
+        zscope().require_record(item.get('record') or {}, tool)
+        approval_gate(tool, ident)
+        # Archiving is an owner act: the agent actor is structurally barred from moving a
+        # request out of the active collection, and the approval above is the authority.
+        return central.archive(ident, 'owner')
+
+    def _restore_request(tool, ident, kind=None):
+        """Restore one soft-deleted record under its own single-use owner approval."""
+        require(tool)
+        item = _require_type(central.get(ident), kind, tool)
+        zscope().require_record(item.get('record') or {}, tool)
+        approval_gate(tool, ident)
+        return central.restore(ident, 'owner')
+
+    def _approve_request(tool, ident, revision, targets, kind=None):
+        """Record an owner-scope approval of the exact current revision for named platforms."""
+        require(tool, 'enable_crm')
+        scope = zscope()
+        item = _require_type(central.get(ident), kind, tool)
+        scope.require_record(item.get('record') or {}, tool)
+        scope.require_targets(targets, tool)
+        return central.review([{'id': ident, 'revision': revision}], targets, 'approve')[0]
+
+    def _publication(tool, record, kind=None):
+        """Publish/unpublish through the one executor; the stored record is the intent.
+
+        RC.2-E: an owner approval is owed even when the caller is the console's service
+        credential (approval_client()); the executor peeks before it spends. The record's own
+        category decides the capability the platform must declare and the collection the
+        connector receives, so a supplier request is never dispatched as an RFQ.
+        """
+        require(tool, 'enable_publish')
+        ident = str((record or {}).get('id') or '')
+        if not ident:
+            raise BridgeError(422, 'invalid_rfq_id: the record to publish is named by its id')
+        _require_type(central.get(ident), kind, tool)
+        zscope().require_record(_stored_record(ident), tool)
+        return publication_executor().execute(approval_client() or {}, tool, ident)
+
+    def _unpublication(tool, ident, kind=None):
+        require(tool, 'enable_publish')
+        _require_type(central.get(ident), kind, tool)
+        zscope().require_record(_stored_record(ident), tool)
+        return publication_executor().execute(approval_client() or {}, tool, ident)
+
+    def _request_list(tool, kind, platform='all', status='all', sector='', collection='',
+                      q='', date_from='', date_to='', limit=50, offset=0):
+        """The shared listing filter, narrowed to one category (``all`` narrows nothing).
+
+        `backup_api.filter_drafts` is the same filter the console's RFQ list route uses, so the
+        pagination (`limit`/`offset`, `total` before the window, `has_more`), the search and the
+        date bounds are literally the same code - the category is one more narrowing on it.
+        """
+        require(tool)
+        scope = zscope()
+        category = None if kind == 'all' else kind
+        rows = [item for item in scope.visible_drafts(central.list())
+                if category is None or record_type(item.get('record') or {}) == category]
+        chosen = None if platform in ('all', '', None) else platform
+        if chosen is not None:
+            scope.require_target(chosen, tool)
+        return backup_api.filter_drafts(
+            rows, query=q, platform=chosen, limit=limit, offset=offset,
+            status=None if status in ('', 'all') else status, sector=sector or None,
+            from_date=date_from or None, to_date=date_to or None,
+            collection=collection or None, request_type=category)
+
+    @tool()
+    def supplier_request_create(record: dict) -> dict:
+        """Create a pending supplier request; publishing it still needs an owner approval.
+
+        The record carries the request's own fields on the shared draft skeleton: `company` is
+        the supplier's name, `contact` the person, `location` the country, `products` what the
+        supplier offers. `reference` is allocated from the independent `SR-` series when the
+        caller does not supply one.
+        """
+        return _creation('supplier_request_create', record, 'supplier_request')
+
+    @tool()
+    def supplier_request_update(id: str, patch: dict, revision: int) -> dict:
+        """Edit a supplier request; the edit revokes any previous owner approval."""
+        return _update_request('supplier_request_update', id, patch, revision,
+                               'supplier_request')
+
+    @tool()
+    def supplier_request_get(id: str) -> dict:
+        """Read one supplier request, with its reference, fields and attachments."""
+        require('supplier_request_get')
+        item = _require_type(central.get(id), 'supplier_request', 'supplier_request_get')
+        zscope().require_record(item.get('record') or {}, 'supplier_request_get')
+        return item
+
+    @tool()
+    def supplier_request_list(platform: str = 'all', status: str = 'all', sector: str = '',
+                              collection: str = 'active', q: str = '', date_from: str = '',
+                              date_to: str = '', request_type: str = 'supplier_request',
+                              limit: int = 50, offset: int = 0) -> dict:
+        """List/search requests with the RFQ list's filters and pagination.
+
+        `request_type` selects the category the list is about - `supplier_request` (the default),
+        `rfq`, or `all` for the shared table - and `q` searches the record's own fields,
+        including the contact person, email, phone and source platform of a supplier request.
+        """
+        category = str(request_type or 'supplier_request').strip().lower()
+        if category not in REQUEST_TYPES and category != 'all':
+            raise BridgeError(422, f'invalid_request_type: {category[:32]!r} is not one of '
+                                   + ', '.join(REQUEST_TYPES + ('all',)))
+        return _request_list('supplier_request_list', category, platform=platform,
+                             status=status, sector=sector, collection=collection, q=q,
+                             date_from=date_from, date_to=date_to, limit=limit, offset=offset)
+
+    @tool()
+    def supplier_request_delete(id: str) -> dict:
+        """Soft delete a supplier request (owner approval required; nothing is erased)."""
+        return _delete_request('supplier_request_delete', id, 'supplier_request')
+
+    @tool()
+    def supplier_request_restore(id: str) -> dict:
+        """Restore a soft-deleted supplier request."""
+        return _restore_request('supplier_request_restore', id, 'supplier_request')
+
+    @tool()
+    def supplier_request_approve(id: str, revision: int, targets: list[str]) -> dict:
+        """Approve the exact current revision for the named platforms; publishing is separate."""
+        return _approve_request('supplier_request_approve', id, revision, targets,
+                                'supplier_request')
+
+    @tool()
+    def supplier_request_publish(record: dict) -> dict:
+        """Publish a supplier request through the RFQ publication path and approval binding.
+
+        The platform's registry entry must declare `supplier_requests`; otherwise the refusal
+        names that platform and nothing is dispatched, spent or silently published as an RFQ.
+        """
+        return _publication('supplier_request_publish', record, 'supplier_request')
+
+    @tool()
+    def supplier_request_unpublish(id: str) -> dict:
+        """Withdraw a supplier request's publication, under the same approval and capability."""
+        return _unpublication('supplier_request_unpublish', id, 'supplier_request')
 
     @tool()
     def add_supplier(id: str, name: str, country: str | None = None) -> dict:
@@ -1373,20 +1607,20 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 'sector_ar': sector.get('ar', ''), 'sector_en': sector.get('en', ''),
                 'platform': record.get('platform', ''), 'expiry': record.get('expiry', ''),
                 'collection': record.get('collection', 'active'), 'updated_at': item.get('updated_at', ''),
+                # RC.2.1: a first-class record states its own category, so an export of the
+                # shared table can never look like a list of RFQs only.
+                'request_type': record_type(record),
             })
         return rows
 
     CSV_FIELDS = ['id', 'revision', 'status', 'title_ar', 'title_en', 'company_ar', 'company_en',
-                  'sector_ar', 'sector_en', 'platform', 'expiry', 'collection', 'updated_at']
+                  'sector_ar', 'sector_en', 'platform', 'expiry', 'collection', 'updated_at',
+                  'request_type']
 
     @tool()
     def approve_rfq(id: str, revision: int, targets: list[str]) -> dict:
         """Approve the exact current revision for the given platform targets. Publishing is a separate operation."""
-        require('approve_rfq', 'enable_crm')
-        scope = zscope()
-        scope.require_record(central.get(id).get('record') or {}, 'approve_rfq')
-        scope.require_targets(targets, 'approve_rfq')
-        return central.review([{'id': id, 'revision': revision}], targets, 'approve')[0]
+        return _approve_request('approve_rfq', id, revision, targets)
 
     @tool()
     def unpublish_rfq(id: str) -> dict:
@@ -1396,9 +1630,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         the stored record, the approval must cover that exact withdrawal, and at most one
         attempt is made.
         """
-        require('unpublish_rfq', 'enable_publish')
-        zscope().require_record(_stored_record(id), 'unpublish_rfq')
-        return publication_executor().execute(approval_client() or {}, 'unpublish_rfq', id)
+        return _unpublication('unpublish_rfq', id)
 
     @tool()
     def list_sectors() -> dict:
@@ -1419,6 +1651,14 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         require('get_attachments')
         record = central.get(id).get('record') or {}
         zscope().require_record(record, 'get_attachments')
+        if record_type(record) == 'supplier_request':
+            # A supplier request carries the attachments it arrived with as record metadata; this
+            # build stores no bytes for them, and says so rather than reporting a stored file.
+            items = [{'rfq_id': id, **entry, 'bytes_stored': False, 'stored': None,
+                      'manifest': True} for entry in record.get('attachments') or []
+                     if isinstance(entry, dict)]
+            return {'items': items, 'total': len(items), 'stored_total': 0,
+                    'request_type': 'supplier_request'}
         stored = {(row['language'], row['slot']): row for row in attachments_store.list(id)}
         items = []
         for language, doc in (record.get('documents') or {}).items():
@@ -1753,7 +1993,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     # caller may only request platforms its stored credential is granted.
     # ======================================================================================
     def _backup_request(platforms=None, include_attachments=True, kind=None, date_field=None,
-                        preset=None, date_from=None, date_to=None, parent_id=None):
+                        preset=None, date_from=None, date_to=None, parent_id=None,
+                        request_type=None):
         """Normalise the request, resolving platform slugs to canonical publication targets.
 
         Accepting ``made-in-egypt`` here is not a widening: the value is resolved to a target
@@ -1768,7 +2009,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                   'attachments': bool(include_attachments),
                                   'date_field': date_field, 'preset': preset,
                                   'date_from': date_from, 'date_to': date_to,
-                                  'parent_id': parent_id}, PLATFORMS)
+                                  'parent_id': parent_id,
+                                  'request_type': request_type}, PLATFORMS)
 
     def _backup_limits():
         return {'concurrent': backup_jobs.max_concurrent, 'queued': backup_jobs.max_queue,
@@ -1781,18 +2023,22 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                       kind: str | None = None, date_field: str | None = None,
                       preset: str | None = None, date_from: str | None = None,
                       date_to: str | None = None, parent_id: str | None = None,
-                      note: str = '') -> dict:
-        """Queue a background backup job of the kind the caller asked for.
+                      note: str = '', request_type: str | None = None) -> dict:
+        """Queue a background backup job of the kind and record category the caller asked for.
 
         ``kind`` is honoured, not inferred and not ignored: ``full`` covers every platform and
         all time, ``selective`` narrows platforms and/or an Africa/Cairo date range, and
         ``incremental`` continues the chain of its parent (named by ``parent_id``, or the newest
         finished backup). An incremental with nothing to continue is refused by the job runner
         rather than silently built as a full copy.
+
+        ``request_type`` is the record category (``rfq``, ``supplier_request`` or ``all``, the
+        default): a full backup can be narrowed to one category, and the manifest records the
+        choice so a narrowed archive never looks like the whole database.
         """
         client = require('backup_create')
         request = _backup_request(platforms, include_attachments, kind, date_field, preset,
-                                  date_from, date_to, parent_id)
+                                  date_from, date_to, parent_id, request_type)
         if request['kind'] in ('full', 'incremental'):
             # The same rule download_backup applies: a copy of the whole database - or a delta
             # of one, which inherits its parent's selection - is owner work, not something a

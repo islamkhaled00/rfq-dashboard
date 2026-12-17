@@ -43,6 +43,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .attachments import Attachments
 from .authz import canonical_target, record_target
+from .central import request_type
 from .platforms import Platforms
 from .spreadsheet import NOT_PROVIDED, build_master_workbook, html_to_text
 from .store import BridgeError, encode
@@ -61,6 +62,9 @@ except ZoneInfoNotFoundError:  # pragma: no cover - deployment misconfiguration
         'backup date filtering needs the Africa/Cairo zone: install the `tzdata` package '
         '(or the OS tz database) before enabling the backup foundation') from None
 KINDS = ('full', 'selective', 'incremental')
+#: The record categories a backup selects. ``all`` is the default, so a caller that never asked
+#: for a category keeps building exactly the archive it built before.
+TYPE_FILTERS = ('all', 'rfq', 'supplier_request')
 DATE_FIELDS = ('received', 'created', 'modified', 'published')
 PRESETS = ('today', '7d', '30d', 'current_month', 'previous_month', 'current_year', 'custom')
 STATES = ('building', 'ready', 'failed', 'expired')
@@ -109,7 +113,7 @@ SECTIONS = {
 ARCHIVE_CSV_FIELDS = [
     'id', 'revision', 'status', 'title_ar', 'title_en', 'company_ar', 'company_en',
     'sector_ar', 'sector_en', 'platform', 'platforms', 'expiry', 'collection',
-    'received_at', 'created_at', 'modified_at', 'published_at', 'updated_at',
+    'received_at', 'created_at', 'modified_at', 'published_at', 'updated_at', 'request_type',
 ]
 
 #: Country names for the master workbook, keyed by the platform's country suffix. Mirrors the
@@ -361,9 +365,14 @@ class BackupService:
         epoch = int(moment.timestamp())
         return epoch, cairo_day(epoch)
 
-    def _selection(self, kind, platforms, date_field, preset, date_from, date_to, at):
+    def _selection(self, kind, platforms, date_field, preset, date_from, date_to, at,
+                   request_type=None):
         if kind not in KINDS:
             raise BridgeError(422, f'unknown_backup_kind: {kind}')
+        category = str(request_type or 'all').strip().lower()
+        if category not in TYPE_FILTERS:
+            raise BridgeError(422, f'unknown_request_type: {category[:32]!r} is not one of '
+                                   + ', '.join(TYPE_FILTERS))
         field = date_field or 'received'
         if field not in DATE_FIELDS:
             raise BridgeError(422, f'unknown_date_field: {field}')
@@ -377,7 +386,7 @@ class BackupService:
                                        'use kind=selective for a date range')
             return {'kind': kind, 'platforms': chosen, 'date_field': field, 'preset': 'all',
                     'date_from': None, 'date_to': None, 'start_epoch': None, 'end_epoch': None,
-                    'tz': TZ_NAME, 'at': int(at)}
+                    'request_type': category, 'tz': TZ_NAME, 'at': int(at)}
         name = preset or DEFAULT_PRESET
         if name not in PRESETS:
             raise BridgeError(422, f'unknown_preset: {name}')
@@ -390,7 +399,8 @@ class BackupService:
                 raise BridgeError(422, 'empty_range: date_to must not precede date_from')
             return {'kind': kind, 'platforms': chosen, 'date_field': field, 'preset': name,
                     'date_from': str(date_from), 'date_to': str(date_to if date_to else date_from),
-                    'start_epoch': start, 'end_epoch': end, 'tz': TZ_NAME, 'at': int(at)}
+                    'start_epoch': start, 'end_epoch': end, 'request_type': category,
+                    'tz': TZ_NAME, 'at': int(at)}
         if date_from is not None or date_to is not None:
             raise BridgeError(422, 'preset_ranges_take_no_dates: use preset=custom for exact dates')
         first, last = preset_window(name, at)
@@ -398,7 +408,7 @@ class BackupService:
                 'date_from': first.isoformat(), 'date_to': last.isoformat(),
                 'start_epoch': cairo_midnight(first),
                 'end_epoch': cairo_midnight(last + timedelta(days=1)),
-                'tz': TZ_NAME, 'at': int(at)}
+                'request_type': category, 'tz': TZ_NAME, 'at': int(at)}
 
     # ----------------------------------------------------------------- reading
     def _has_table(self, name):
@@ -512,11 +522,17 @@ class BackupService:
         chosen = set(selection['platforms']['ids'])
         start, end = selection['start_epoch'], selection['end_epoch']
         field = selection['date_field']
-        excluded = {'platform': 0, 'range': 0, 'no_timestamp': 0}
+        category = selection.get('request_type') or 'all'
+        excluded = {'platform': 0, 'range': 0, 'no_timestamp': 0, 'request_type': 0}
         kept, soft_deleted = [], []
         for item in self._drafts():
             record = item.get('record') or {}
             if not isinstance(record, dict) or not record.get('id'):
+                continue
+            if category != 'all' and request_type(record) != category:
+                # The category filter is stated in the manifest, so a narrowed archive says
+                # which records it deliberately left out rather than looking like a full one.
+                excluded['request_type'] += 1
                 continue
             if record.get('collection') == 'deleted':
                 soft_deleted.append(item)
@@ -651,6 +667,7 @@ class BackupService:
             'sector_en': (record.get('sector') or {}).get('en', ''),
             'platform': (record.get('reporting') or {}).get('platformId') or record.get('platform', ''),
             'platforms': ','.join(entry['platforms']),
+            'request_type': request_type(record),
             'expiry': record.get('expiry', ''), 'collection': entry['collection'],
             'received_at': stamps['received_utc'], 'created_at': stamps['created_utc'],
             'modified_at': stamps['modified_utc'], 'published_at': stamps['published_utc'],
@@ -755,14 +772,16 @@ class BackupService:
 
     # ------------------------------------------------------------------- build
     def create(self, kind='selective', platforms=None, date_field=None, preset=None,
-               date_from=None, date_to=None, parent_id=None, now=None, ttl=None, actor='owner'):
+               date_from=None, date_to=None, parent_id=None, now=None, ttl=None, actor='owner',
+               request_type=None):
         """Build one artifact and record its metadata. Raises before claiming success."""
         at = int(self.clock() if now is None else now)
         parent = None
         if kind == 'incremental':
             if not parent_id:
                 raise BridgeError(422, 'incremental_requires_parent_id')
-            if any(value is not None for value in (platforms, date_field, preset, date_from, date_to)):
+            if any(value is not None for value in (platforms, date_field, preset, date_from,
+                                                   date_to, request_type)):
                 raise BridgeError(422, 'incremental_inherits_parent_selection: an incremental '
                                        'backup takes its platforms and range from its parent')
             parent = self.get(parent_id)
@@ -777,7 +796,8 @@ class BackupService:
             # preset must never turn a record that aged out of the window into a deletion.
             selection = dict(selection, at=at, kind='incremental')
         else:
-            selection = self._selection(kind, platforms, date_field, preset, date_from, date_to, at)
+            selection = self._selection(kind, platforms, date_field, preset, date_from, date_to, at,
+                                        request_type=request_type)
 
         ident = 'bk-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(at)) + '-' + uuid.uuid4().hex[:8]
         self._insert(ident, kind, at, selection, parent, actor,
@@ -878,6 +898,9 @@ class BackupService:
             'attachment_bytes': sum(int(row['size'] or 0) for row in attachment_rows),
             'duplicates_merged': len(snapshot['duplicates']),
             'soft_deleted': len(snapshot['soft_deleted']),
+            'rfqs': sum(1 for key in carried if request_type(records[key]['record']) == 'rfq'),
+            'supplier_requests': sum(1 for key in carried
+                                     if request_type(records[key]['record']) == 'supplier_request'),
             'deleted_in_increment': len(deletions),
         }
         by_suppliers, by_quotations = {}, {}
@@ -980,6 +1003,7 @@ class BackupService:
             'created_at_cairo': cairo_display(at),
             'platforms': selection['platforms']['ids'],
             'platforms_mode': selection['platforms']['mode'],
+            'request_type': selection.get('request_type') or 'all',
             'date_field': selection['date_field'],
             'date_from': selection.get('date_from'),
             'date_to': selection.get('date_to'),

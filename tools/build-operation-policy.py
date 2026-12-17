@@ -16,11 +16,17 @@ from ai_bridge import server as S  # noqa: E402
 
 RECORD = {'get_rfq', 'update_rfq', 'delete_rfq', 'restore_rfq', 'publish_rfq', 'unpublish_rfq',
           'approve_rfq', 'get_attachments', 'upload_attachment',
+          # RC.2.1: a supplier request is a record of the same table, so its operations are
+          # classified exactly like the RFQ ones (create/get/list are tenant-wide, the rest name
+          # one stored record).
           'download_attachment', 'delete_attachment', 'get_rfq_recipients', 'rfq_get_request',
           'rfq_update_request', 'rfq_get_draft', 'rfq_update_draft', 'send_rfq_email',
           'get_email_status', 'hold_email', 'approve_email', 'send_email',
           'resume_email_sending', 'cancel_email', 'get_email_delivery_report',
-          'generate_report', 'add_supplier', 'add_quotation'}
+          'generate_report', 'add_supplier', 'add_quotation',
+          'supplier_request_update', 'supplier_request_delete', 'supplier_request_restore',
+          'supplier_request_approve', 'supplier_request_publish',
+          'supplier_request_unpublish'}
 PLATFORM_ONLY = {'sync_platform', 'test_platform_connection', 'get_platform_status'}
 GLOBAL = {'get_dashboard', 'list_rfqs', 'search_rfqs', 'get_audit_logs', 'get_published_links',
           'rfq_list_requests', 'rfq_submit_request', 'rfq_list_drafts', 'list_platforms',
@@ -32,7 +38,10 @@ GLOBAL = {'get_dashboard', 'list_rfqs', 'search_rfqs', 'get_audit_logs', 'get_pu
           # is derived inside the tool from the credential's stored grant, never from the caller's
           # request, so the gateway requirement stays "platform: optional, record: none".
           'backup_create', 'backup_list', 'backup_status', 'backup_cancel', 'backup_verify',
-          'backup_download_link', 'restore_preview', 'restore_apply'}
+          'backup_download_link', 'restore_preview', 'restore_apply',
+          # RC.2.1: creating and listing supplier requests is tenant-wide, exactly as
+          # create_rfq / get_rfq / list_rfqs are.
+          'supplier_request_create', 'supplier_request_get', 'supplier_request_list'}
 
 pairs = S.TOOL_SCOPES
 classified = RECORD | PLATFORM_ONLY | GLOBAL
