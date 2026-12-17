@@ -282,12 +282,18 @@ async function main() {
     record('record carrying request_type', typedOwner.status, typedService.status, JSON.stringify(typedService.data).slice(0, 48));
 
     // The type dimension as a query parameter: accepted, and silently ignored.
+    // RC.2.1: the two registers are separate on purpose. `/central/requests` answers RFQ rows and
+    // refuses a crossed `request_type` with 422 record_type_mismatch; the supplier register has its
+    // own family (`/api/ai/supplier-requests`). Measured, not assumed.
     const typedQuery = await serviceCall('/api/ai/central/requests?request_type=supplier_request');
-    assert.equal(typedQuery.status, 200);
-    const stored = typedQuery.data.items.length;
-    assert.ok(stored >= 2, 'every stored row is returned, typed or not: ' + stored);
-    record('listing ?request_type= (service)', 200, typedQuery.status,
-      'the parameter is ignored: ' + stored + ' row(s), no request_type echoed');
+    assert.equal(typedQuery.status, 422, 'a crossed request_type must be refused, not silently ignored');
+    const refusal = String((typedQuery.data && typedQuery.data.error) || '');
+    // The bridge's own words, measured: `invalid_request_type: 'supplier_request'; the /central
+    // family serves the rfq register …`. The assertion names the code, not my guess at it.
+    assert.ok(refusal.includes('invalid_request_type'),
+      'the refusal must name the crossed register: ' + refusal.slice(0, 120));
+    record('listing ?request_type= (service)', 422, typedQuery.status,
+      'crossed register refused: ' + refusal.slice(0, 60));
 
     // What the console does with all of that, against the same bridge.
     const srConsole = await handleConsoleModules(env,
@@ -295,7 +301,7 @@ async function main() {
     const srBody = await srConsole.json();
     assert.equal(srConsole.status, 200, JSON.stringify(srBody).slice(0, 200));
     assert.equal(srBody.bridge_family, 'shared');
-    assert.equal(srBody.probe.status, 404);
+    assert.equal(srBody.probe.status, 200, 'the mirrored supplier-request family is served by this bridge');
     record('console GET /v1/owner/supplier-requests', '—', srConsole.status,
       'family ' + srBody.bridge_family + ', probe ' + srBody.probe.status + ', ' + srBody.total + ' row(s)');
 
