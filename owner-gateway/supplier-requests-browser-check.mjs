@@ -4,9 +4,10 @@
  * No Playwright and no wrangler: `worker.fetch` is served by a tiny Node adapter over the real
  * D1-shaped SQLite shim, and the backend is `python -m ai_bridge` on loopback with a throw-away
  * data directory. So the rows this script creates, edits and deletes are stored by the same
- * engine the production console talks to — including the parts of RC.2.1 the bridge does not
- * have yet (no `/api/ai/supplier-requests` route, no `request_type` in a record). What this
- * proves is that the console works anyway, and says which mechanism it used.
+ * engine the production console talks to — including the mirrored `/api/ai/supplier-requests`
+ * family RC.2.1 added and the supplier-request fields the bridge requires (`contact`,
+ * `products`, `email`, `phone`, `whatsapp`, `source_platform`, `received_at`). What this proves
+ * is that the panel administers that family over the wire, and says which family it used.
  *
  *   node supplier-requests-browser-check.mjs
  *
@@ -297,8 +298,10 @@ try {
   assert.equal(switched.rfqHidden, true, 'the switch hides the RFQ list');
   assert.equal(switched.srVisible, true, 'and shows the supplier list');
   assert.ok(/0 supplier request\(s\)/.test(switched.note), 'the supplier list starts empty: ' + switched.note);
-  assert.ok(/\(shared\)|applied by the console/.test(switched.note),
+  assert.ok(/narrowed by the bridge/.test(switched.note),
     'the panel says which authority applied the type: ' + switched.note);
+  assert.ok(/\/api\/ai\/supplier-requests/.test(switched.note) && /applied by the bridge/.test(switched.note),
+    'and which family answered: ' + switched.note);
   assert.ok(/1 RFQ\(s\)/.test(switched.counts), 'the switch reports both totals: ' + switched.counts);
   steps.push('the type switch moves between the two lists and reports both totals');
 
@@ -311,6 +314,16 @@ try {
     document.getElementById('sr-title-en').value = 'Pump supply request';
     document.getElementById('sr-company-ar').value = 'الإسكندرية للمضخات';
     document.getElementById('sr-company-en').value = 'Alex Pumps';
+    document.getElementById('sr-contact-ar').value = 'أحمد فتحي';
+    document.getElementById('sr-contact-en').value = 'Ahmed Fathy';
+    document.getElementById('sr-products-ar').value = 'مضخات مياه';
+    document.getElementById('sr-products-en').value = 'Water pumps';
+    document.getElementById('sr-email').value = 'ahmed@alexpumps.example';
+    document.getElementById('sr-phone').value = '+20 100 123 4567';
+    document.getElementById('sr-whatsapp').value = '+20 100 123 4567';
+    document.getElementById('sr-website').value = 'https://alexpumps.example';
+    document.getElementById('sr-source-platform').value = 'made-eg';
+    document.getElementById('sr-received-at').value = '2026-12-01';
     document.getElementById('sr-sector-ar').value = 'مياه';
     document.getElementById('sr-sector-en').value = 'Water';
     document.getElementById('sr-location-ar').value = 'مصر';
@@ -381,7 +394,8 @@ try {
   await waitFor(page, '!document.getElementById("sr-approval").classList.contains("hidden")', 'the approval panel');
   const approvalText = await evaluate(page, 'document.getElementById("sr-approval").innerText');
   assert.ok(/needs the owner.s approval/.test(approvalText), 'the approval panel: ' + approvalText);
-  assert.ok(/delete_rfq/.test(approvalText), 'the operation is named: ' + approvalText);
+  assert.ok(/supplier_request_delete/.test(approvalText),
+    'the operation is named by the family that serves it: ' + approvalText);
   steps.push('the delete is refused 428 and the panel offers the exact approval');
 
   await evaluate(page, `(() => {
@@ -426,14 +440,15 @@ try {
   assert.equal(scriptErrors.length, 0, 'console errors: ' + JSON.stringify(scriptErrors).slice(0, 400));
   // Chromium logs every non-2xx fetch at `log` level. The page displays these refusals instead of
   // throwing on them, so the only entries allowed here are the measured ones: the approval demand
-  // (428) it handles, and the 404 the bridge answers for the mirrored family it does not publish.
+  // (428) the panel handles with its approve-and-retry control. The family probe answers 200 on
+  // this bridge, so a 404 would be a finding, not an expected entry.
   const network = entries.filter((entry) => entry.source === 'network');
   for (const entry of network) {
-    assert.match(String(entry.text), /428|404/,
+    assert.match(String(entry.text), /428/,
       'unexpected refused request: ' + String(entry.text) + ' ' + String(entry.url || ''));
   }
-  steps.push('zero page exceptions, zero script errors; the only refused requests are the 428 '
-    + 'approval and the 404 probe the page displays (' + network.length + ' entry/entries)');
+  steps.push('zero page exceptions, zero script errors; the only refused request is the 428 '
+    + 'approval the page displays (' + network.length + ' entry/entries)');
 
   if (SHOT) {
     const srShot = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });

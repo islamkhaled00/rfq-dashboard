@@ -100,7 +100,8 @@ function draft(over = {}) {
  * which is what makes "the console omits the field on this bridge" a measurement rather than a
  * claim.
  */
-function startBridge({ version = 19, downloadUrl, central = false, supplierFamily = false } = {}) {
+function startBridge({ version = 19, downloadUrl, central = false, supplierFamily = false,
+  familyProbe = 0 } = {}) {
   const requests = [];
   const drafts = central ? [draft({ id: 'RFQ-AUD-1', target: 'made-eg' }),
     draft({ id: 'RFQ-AUD-2', target: 'tenders-sa', title: 'Saudi valve tender', company: 'Jeddah Pipes',
@@ -110,6 +111,8 @@ function startBridge({ version = 19, downloadUrl, central = false, supplierFamil
     draft({ id: 'SR-AUD-1', target: 'made-eg', title: 'Supplier clearance', company: 'Alex Pumps',
       sector: 'Water', reference: 'SR-AUD-1' })] : [];
   const mails = [];
+  // The bridge's own SR- series: allocated when a create sends no reference.
+  let srNumbers = 0;
   // The sectors the bridge "already stores", seeded from the drafts above - exactly what the
   // real bridge does on its first listing.
   const sectors = central ? [
@@ -319,13 +322,23 @@ function startBridge({ version = 19, downloadUrl, central = false, supplierFamil
         filtered_by: 'bridge' };
     };
     if (supplierFamily && path === '/api/ai/supplier-requests' && request.method === 'GET') {
-      return send(200, filterList(drafts.filter((row) => typeOf(row) === 'supplier_request')));
+      // The real bridge pins the category on every answer (`server.py:service_supplier_request_list`).
+      return send(200, { ...filterList(drafts.filter((row) => typeOf(row) === 'supplier_request')),
+        request_type: 'supplier_request' });
+    }
+    // A bridge that answers the probe with something other than 2xx/404 is not a bridge without
+    // the route: 401/403 (this Worker's credential), 422 or 5xx must reach the console as errors.
+    if (familyProbe && path === '/api/ai/supplier-requests' && request.method === 'GET') {
+      return send(familyProbe, { error: 'probe_refused: the service credential was not accepted' });
     }
     if (supplierFamily && path === '/api/ai/supplier-requests' && request.method === 'POST') {
       const record = body.record || {};
       if (record.request_type !== 'supplier_request') {
         return send(422, { error: 'invalid_request: the mirrored family stores supplier requests only' });
       }
+      // The reference comes from the bridge's own SR- series when the caller sends none
+      // (`ai_bridge/central.py:_numbered`); the console never invents one on this family.
+      if (!record.reference) record.reference = 'SR-' + String(srNumbers += 1).padStart(6, '0');
       const stored = {
         id: record.id, revision: (Number(body.revision) || 0) + 1, status: 'pending_review',
         record: { ...record, reporting: record.reporting || {} },
@@ -342,7 +355,10 @@ function startBridge({ version = 19, downloadUrl, central = false, supplierFamil
       if (!row) return send(404, { error: 'Draft not found' });
       if (!srOne[2] && request.method === 'GET') return send(200, row);
       if (!srOne[2] || srOne[2] === '/restore') {
-        const tool = srOne[2] === '/restore' ? 'restore_rfq' : 'delete_rfq';
+        // The real bridge names these tools after the family it serves
+        // (`ai_bridge/backup_api.py:APPROVABLE_TOOLS`), not after their RFQ counterparts: an
+        // approval is filed against one tool name, so the console must ask for the right one.
+        const tool = srOne[2] === '/restore' ? 'supplier_request_restore' : 'supplier_request_delete';
         if (!approved.has(tool + ':' + row.id)) {
           return send(428, { error: 'approval_required: ' + tool + ' on ' + row.id,
             approval_required: true, tool, target: row.id, params: { id: row.id },
@@ -351,11 +367,21 @@ function startBridge({ version = 19, downloadUrl, central = false, supplierFamil
             approvable_from_console: true, approve_via: 'POST /v1/owner/approvals' });
         }
         approved.delete(tool + ':' + row.id);
-        row.record.collection = tool === 'delete_rfq' ? 'archived' : 'active';
+        row.record.collection = tool === 'supplier_request_delete' ? 'archived' : 'active';
         row.revision += 1;
         return send(200, row);
       }
       if (srOne[2] === '/review') return send(404, { error: 'not_found: no owner service route for ' + path });
+      // Publication owes an approval the console is not allowed to file (the bridge's own
+      // APPROVABLE_TOOLS names deletions only), so it is measured as 428 and stays refused.
+      if (!approved.has('supplier_request_publish:' + row.id)) {
+        return send(428, { error: 'approval_required: supplier_request_publish on ' + row.id,
+          approval_required: true, tool: 'supplier_request_publish', target: row.id,
+          params: { id: row.id }, single_use: true,
+          params_digest: createHash('sha256').update(JSON.stringify({ tool: 'supplier_request_publish',
+            target: row.id, params: { id: row.id } })).digest('hex'),
+          approvable_from_console: false, approve_via: 'POST /v1/owner/approvals' });
+      }
       return send(503, { error: 'integration_unavailable: no platform connector is registered' });
     }
 
@@ -1231,12 +1257,19 @@ test('every new console route refuses a caller with no owner session', async () 
 // ---------------------------------------------------------------------------------------------
 // RC.2.1 — supplier requests: the same panel, a separate list
 // ---------------------------------------------------------------------------------------------
+// A complete offer, as `ai_bridge/central.py:_validate_supplier_request` requires it: the bridge
+// refuses a supplier request without a contact, what is offered, how to reach the supplier, the
+// platform it arrived from and the date it was received.
 const SR_BODY = {
   title: { ar: 'طلب توريد مضخات', en: 'Pump supply request' },
   company: { ar: 'الإسكندرية للمضخات', en: 'Alex Pumps' },
+  contact: { ar: 'أحمد فتحي', en: 'Ahmed Fathy' },
+  products: { ar: 'مضخات مياه', en: 'Water pumps' },
   sector: { ar: 'مياه', en: 'Water' },
   description: { ar: '<p>وصف عربي</p>', en: '<p>Supplier enquiry</p>' },
   location: { ar: 'مصر', en: 'Egypt' },
+  email: 'ahmed@alexpumps.example', phone: '+20 100 123 4567', whatsapp: '+20 100 123 4567',
+  website: 'https://alexpumps.example', source_platform: 'made-eg', received_at: '2026-12-01',
   kind: 'supply', expiry: '2027-06-30', target: 'made-eg',
 };
 
@@ -1267,7 +1300,10 @@ test('a stored request is typed by its own record, never by the list it came fro
 });
 
 test('the two request lists never mix and report their totals separately', async () => {
-  const bridge = await startBridge({ central: true });
+  // The bridge under test is the one this tree ships: `GET /api/ai/supplier-requests` answers
+  // 200 with a valid service key, which the real-bridge test at the end of this file measures
+  // again over the wire.
+  const bridge = await startBridge({ central: true, supplierFamily: true });
   try {
     const env = makeEnv(bridge.origin);
     const rfq = await (await call(env, '/v1/owner/rfq?limit=20', { headers: ownerHeaders })).json();
@@ -1277,6 +1313,9 @@ test('the two request lists never mix and report their totals separately', async
     assert.equal(rfq.totals.supplier_request, 1, 'and reports the other type separately');
     assert.equal(rfq.request_type, 'rfq');
     assert.equal(rfq.type_filtered_by, 'console', 'the type dimension says who applied it');
+    assert.equal(rfq.bridge_family, 'shared',
+      'an RFQ is stored on the shared register, whether or not the mirror exists');
+    assert.equal(rfq.probe, null, 'the RFQ panel has no second family to probe');
     assert.equal(rfq.type_source, 'no_discriminator',
       'an RFQ row carries neither request_type nor an SR- reference');
 
@@ -1284,13 +1323,73 @@ test('the two request lists never mix and report their totals separately', async
     assert.equal(sr.status, undefined);
     assert.deepEqual(sr.items.map((row) => row.id), ['SR-AUD-1']);
     assert.equal(sr.total, 1);
+    assert.equal(sr.request_type, 'supplier_request');
+    assert.equal(sr.bridge_family, 'mirrored', 'the family this bridge actually serves');
+    assert.equal(sr.bridge_route, 'GET /api/ai/supplier-requests');
+    assert.equal(sr.probe.available, true);
+    assert.equal(sr.probe.status, 200, 'the probe measured the route that answers');
+    assert.equal(sr.probe.family, 'mirrored');
+    assert.equal(sr.probe.probe_path, '/api/ai/supplier-requests?limit=1',
+      'the exact call the probe made');
+    assert.equal(sr.probe.request_type, 'supplier_request',
+      'the bridge says which register it served');
+    assert.equal(sr.type_filtered_by, 'bridge', 'the bridge applied the type itself');
+    assert.equal(sr.foreign, 0, 'the mirrored register held no row of the other type');
+    assert.equal(sr.totals.supplier_request, 1);
+    assert.equal(sr.totals.rfq, null,
+      'the mirrored register counts its own rows; the RFQ count stays on the RFQ panel');
+
+    // Search narrows each list on its own rows.
+    const srSearch = await (await call(env, '/v1/owner/supplier-requests?q=alex', { headers: ownerHeaders })).json();
+    assert.deepEqual(srSearch.items.map((row) => row.id), ['SR-AUD-1']);
+    const rfqSearch = await (await call(env, '/v1/owner/rfq?q=alex', { headers: ownerHeaders })).json();
+    assert.equal(rfqSearch.total, 0, 'the same search finds nothing in the RFQ list');
+
+    // The window is the bridge's on the mirrored list, and the console's typed window on the
+    // shared one: either way pages neither overlap nor skip.
+    const forwarded = bridge.requests.filter((entry) => entry.path.startsWith('/api/ai/supplier-requests?'));
+    assert.ok(forwarded.some((entry) => entry.path.includes('limit=20')),
+      'the supplier list forwards its window to the mirrored route');
+    const first = await (await call(env, '/v1/owner/rfq?limit=1&offset=0', { headers: ownerHeaders })).json();
+    const second = await (await call(env, '/v1/owner/rfq?limit=1&offset=1', { headers: ownerHeaders })).json();
+    assert.equal(first.total, 2);
+    assert.equal(second.total, 2);
+    assert.notEqual(first.items[0].id, second.items[0].id);
+    assert.equal(first.has_more, true);
+    assert.equal(second.has_more, false);
+
+    // The detail view refuses to open a row of the other type into this panel's editor.
+    const foreign = await (await call(env, '/v1/owner/rfq/SR-AUD-1', { headers: ownerHeaders })).json();
+    assert.equal(foreign.request_type, 'supplier_request', 'the row says what it is wherever it is read');
+  } finally { bridge.server.close(); }
+});
+
+test('a bridge with no mirrored family answers 404 and the console falls back to the shared register', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin);
+    const rfq = await (await call(env, '/v1/owner/rfq?limit=20', { headers: ownerHeaders })).json();
+    assert.deepEqual(rfq.items.map((row) => row.id).sort(), ['RFQ-AUD-1', 'RFQ-AUD-2'],
+      'a supplier request is never listed as an RFQ');
+    assert.equal(rfq.total, 2, 'the RFQ total counts RFQs only');
+    assert.equal(rfq.totals.supplier_request, 1, 'and reports the other type separately');
+    assert.equal(rfq.type_filtered_by, 'console', 'the type dimension says who applied it');
+
+    const sr = await (await call(env, '/v1/owner/supplier-requests?limit=20', { headers: ownerHeaders })).json();
+    assert.equal(sr.status, undefined);
+    assert.deepEqual(sr.items.map((row) => row.id), ['SR-AUD-1']);
+    assert.equal(sr.total, 1);
     assert.equal(sr.totals.rfq, 2, 'the supplier panel also reports the RFQ count, separately');
     assert.equal(sr.request_type, 'supplier_request');
-    assert.equal(sr.bridge_family, 'shared', 'the mirrored family is not on this bridge');
+    assert.equal(sr.bridge_family, 'shared', 'the mirrored family is genuinely not on this bridge');
     assert.equal(sr.probe.available, false);
+    assert.equal(sr.probe.family, 'shared');
     assert.equal(sr.probe.status, 404, 'the probe measured the missing route');
+    assert.equal(sr.probe.bridge_status, 404);
     assert.match(sr.probe.error, /supplier-requests/);
     assert.equal(sr.bridge_route, 'GET /api/ai/central/requests', 'the route the bridge does publish');
+    assert.equal(sr.type_filtered_by, 'console', 'the console applied the type on the shared store');
+    assert.equal(sr.type_source, 'reference_prefix', 'the SR- reference is the discriminator here');
 
     // Search narrows each list on its own rows.
     const srSearch = await (await call(env, '/v1/owner/supplier-requests?q=alex', { headers: ownerHeaders })).json();
@@ -1313,8 +1412,38 @@ test('the two request lists never mix and report their totals separately', async
   } finally { bridge.server.close(); }
 });
 
+test('a probe a bridge refuses is an error, never a silent fallback to the shared register', async () => {
+  // 404 is the only answer that means "no such route". Everything else is a measurement that
+  // could not be taken, and serving the shared register under a `shared` label after one of
+  // these would report the wrong list with confidence.
+  for (const answered of [401, 403, 422, 503]) {
+    const bridge = await startBridge({ central: true, familyProbe: answered });
+    try {
+      const env = makeEnv(bridge.origin);
+      const response = await call(env, '/v1/owner/supplier-requests', { headers: ownerHeaders });
+      const body = await response.json();
+      // 401/403 are this Worker's credential, so they stay a 502 upstream failure - with the
+      // bridge's own number kept in the detail instead of being thrown away.
+      const relayed = answered === 401 || answered === 403 ? 502 : answered;
+      assert.equal(response.status, relayed, 'the bridge answered ' + answered);
+      assert.equal(body.error, 'supplier_family_unavailable');
+      assert.match(body.detail, new RegExp('answered ' + relayed));
+      if (relayed !== answered) assert.match(body.detail, new RegExp('this bridge said ' + answered));
+      assert.equal(body.bridge_family, undefined, 'no family is claimed');
+      assert.ok(!bridge.requests.some((entry) => entry.path.startsWith('/api/ai/central/requests')),
+        'a refused probe never falls back to the shared store');
+
+      // And the refusal is not cached: the next call measures the bridge again.
+      const before = bridge.requests.filter((entry) => entry.path.startsWith('/api/ai/supplier-requests')).length;
+      await call(env, '/v1/owner/supplier-requests', { headers: ownerHeaders });
+      const after = bridge.requests.filter((entry) => entry.path.startsWith('/api/ai/supplier-requests')).length;
+      assert.equal(after, before + 1, 'a refused probe is re-measured, not remembered (' + answered + ')');
+    } finally { bridge.server.close(); }
+  }
+});
+
 test('a supplier request is created, edited, published, deleted and restored at the bridge', async () => {
-  const bridge = await startBridge({ central: true });
+  const bridge = await startBridge({ central: true, supplierFamily: true });
   try {
     const env = makeEnv(bridge.origin, { OWNER_APPROVAL_KEY: APPROVAL });
     const created = await post(env, '/v1/owner/supplier-requests', { ...SR_BODY, revision: 0 });
@@ -1322,13 +1451,20 @@ test('a supplier request is created, edited, published, deleted and restored at 
     assert.equal(created.status, 201, JSON.stringify(saved));
     assert.match(saved.id, /^SR-[A-Z0-9]+$/, 'the id is an SR-… reference: ' + saved.id);
     assert.equal(saved.request_type, 'supplier_request');
-    assert.equal(saved.type_source, 'reference_prefix');
-    assert.equal(saved.reference, saved.id, 'the reference is what keeps it out of the RFQ list');
+    // On the mirrored family the type travels in the record itself, because that register
+    // stores supplier requests only and says so.
+    assert.equal(saved.type_source, 'request_type');
+    // The bridge owns the numbering: the console sends none and reads the allocated one back.
+    assert.match(saved.reference, /^SR-\d{6}$/, 'the bridge numbered it: ' + saved.reference);
+    assert.notEqual(saved.reference, saved.id, 'the number belongs to the bridge series, not to the generated id');
 
-    const sent = bridge.requests.find((entry) => entry.method === 'POST' && entry.path === '/api/ai/central/draft');
-    assert.equal(sent.body.record.request_type, undefined,
-      'this bridge refuses request_type, so the console must not send it');
-    assert.match(sent.body.record.reporting.reference, /^SR-/);
+    const sent = bridge.requests.find((entry) => entry.method === 'POST'
+      && entry.path === '/api/ai/supplier-requests');
+    assert.ok(sent, 'creation speaks the mirrored route the bridge publishes');
+    assert.equal(sent.body.record.request_type, 'supplier_request',
+      'the mirrored family requires the type in the record');
+    assert.equal(sent.body.record.reporting.reference, undefined,
+      'the bridge numbers a supplier request itself, so the console sends no reference');
     assert.equal(sent.body.record.reporting.platformId, 'made-eg', 'the platform came from the registry');
 
     // The new row is in the supplier list and nowhere else.
@@ -1342,14 +1478,16 @@ test('a supplier request is created, edited, published, deleted and restored at 
     assert.equal(edited.status, 200);
     assert.equal((await edited.json()).revision, 2);
 
-    // Publishing is the bridge's own route, and its answers are relayed whole. A publish owes an
-    // approval (`publish_rfq`), and this bridge's APPROVABLE_TOOLS does not let the console file
-    // that one: the console says so with the bridge's own refusal instead of pretending to send.
+    // Publishing is the bridge's own route, and its answers are relayed whole. On the mirrored
+    // family the publish owes `supplier_request_publish`, and neither side's approvable list
+    // names it: the console says so with the bridge's own refusal instead of pretending to send.
     const publish = await post(env, '/v1/owner/supplier-requests/' + saved.id + '/publish', {});
     assert.equal(publish.status, 428, 'publish owes an owner approval');
     const requirement = (await publish.json()).approval;
-    assert.equal(requirement.tool, 'publish_rfq');
-    const filed = await post(env, '/v1/owner/approvals', { tool: 'publish_rfq', target: saved.id,
+    assert.equal(requirement.tool, 'supplier_request_publish');
+    assert.equal(requirement.approvable_from_console, false,
+      'the bridge itself says this one is not the console\'s to file');
+    const filed = await post(env, '/v1/owner/approvals', { tool: requirement.tool, target: saved.id,
       params: requirement.params, params_digest: requirement.params_digest });
     assert.equal(filed.status, 422, 'the console may not pre-approve a publish');
     assert.equal((await filed.json()).error, 'not_approvable_from_console');
@@ -1358,7 +1496,9 @@ test('a supplier request is created, edited, published, deleted and restored at 
     const unpublish = await post(env, '/v1/owner/supplier-requests/' + saved.id + '/unpublish', {});
     assert.equal(unpublish.status, 428, 'unpublish reaches the bridge and relays its own demand');
 
-    // Deletion: typed phrase first, then the bridge's single-use approval.
+    // Deletion: typed phrase first, then the bridge's single-use approval. The mirrored family
+    // names it `supplier_request_delete`, so that is the approval the console must file - the
+    // RFQ name would be a different tool and buy nothing.
     const noPhrase = await call(env, '/v1/owner/supplier-requests/' + saved.id,
       { method: 'DELETE', headers: ownerHeaders, body: JSON.stringify({ confirm: 'yes' }) });
     assert.equal(noPhrase.status, 422);
@@ -1370,9 +1510,11 @@ test('a supplier request is created, edited, published, deleted and restored at 
       { method: 'DELETE', headers: ownerHeaders, body: JSON.stringify({ confirm: 'DELETE ' + saved.id }) });
     assert.equal(refuseDelete.status, 428);
     const deleteRequirement = (await refuseDelete.json()).approval;
-    assert.equal(deleteRequirement.tool, 'delete_rfq');
-    await post(env, '/v1/owner/approvals', { tool: 'delete_rfq', target: saved.id,
-      params: deleteRequirement.params, params_digest: deleteRequirement.params_digest });
+    assert.equal(deleteRequirement.tool, 'supplier_request_delete');
+    const deleteFiled = await post(env, '/v1/owner/approvals', { tool: 'supplier_request_delete',
+      target: saved.id, params: deleteRequirement.params,
+      params_digest: deleteRequirement.params_digest });
+    assert.equal(deleteFiled.status, 201, 'the console may file the deletion it is asked for');
     const deleted = await call(env, '/v1/owner/supplier-requests/' + saved.id,
       { method: 'DELETE', headers: ownerHeaders, body: JSON.stringify({ confirm: 'DELETE ' + saved.id }) });
     assert.equal(deleted.status, 200);
@@ -1387,18 +1529,70 @@ test('a supplier request is created, edited, published, deleted and restored at 
       { confirm: 'RESTORE ' + saved.id });
     assert.equal(restoreRefused.status, 428);
     const restoreRequirement = (await restoreRefused.json()).approval;
-    await post(env, '/v1/owner/approvals', { tool: 'restore_rfq', target: saved.id,
-      params: restoreRequirement.params, params_digest: restoreRequirement.params_digest });
+    assert.equal(restoreRequirement.tool, 'supplier_request_restore');
+    const restoreFiled = await post(env, '/v1/owner/approvals', { tool: 'supplier_request_restore',
+      target: saved.id, params: restoreRequirement.params,
+      params_digest: restoreRequirement.params_digest });
+    assert.equal(restoreFiled.status, 201);
     const restored = await post(env, '/v1/owner/supplier-requests/' + saved.id + '/restore',
       { confirm: 'RESTORE ' + saved.id });
     assert.equal(restored.status, 200);
     assert.equal((await restored.json()).collection, 'active');
+
+    // Every step reached the mirrored route, not the shared one: the 428 attempt and the
+    // approved retry are the two DELETE calls this panel made.
+    assert.equal(bridge.requests.filter((entry) => entry.method === 'DELETE'
+      && entry.path === '/api/ai/supplier-requests/' + saved.id).length, 2,
+      'refused once, then deleted after the approval — both on the mirrored route');
+    assert.ok(!bridge.requests.some((entry) => entry.method === 'DELETE'
+      && entry.path.startsWith('/api/ai/central/')), 'the shared store was never deleted from');
 
     const audit = await (await call(env, '/v1/audit', { headers: ownerHeaders })).json();
     for (const action of ['supplier_request.create', 'supplier_request.edit',
       'supplier_request.delete', 'supplier_request.restore']) {
       assert.ok(audit.items.some((row) => row.action === action && row.ok), action);
     }
+  } finally { bridge.server.close(); }
+});
+
+test('a supplier request on the shared register is created, edited, deleted and restored', async () => {
+  // The same panel against a bridge that publishes no mirrored family: the `SR-…` reference is
+  // the discriminator, and `request_type` is never sent because this family refuses it.
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin, { OWNER_APPROVAL_KEY: APPROVAL });
+    const created = await post(env, '/v1/owner/supplier-requests', { ...SR_BODY, revision: 0 });
+    const saved = await created.json();
+    assert.equal(created.status, 201, JSON.stringify(saved));
+    assert.equal(saved.type_source, 'reference_prefix');
+    const sent = bridge.requests.find((entry) => entry.method === 'POST' && entry.path === '/api/ai/central/draft');
+    assert.equal(sent.body.record.request_type, undefined,
+      'this bridge refuses request_type, so the console must not send it');
+    assert.match(sent.body.record.reporting.reference, /^SR-/);
+
+    const refuseDelete = await call(env, '/v1/owner/supplier-requests/' + saved.id,
+      { method: 'DELETE', headers: ownerHeaders, body: JSON.stringify({ confirm: 'DELETE ' + saved.id }) });
+    assert.equal(refuseDelete.status, 428);
+    const deleteRequirement = (await refuseDelete.json()).approval;
+    assert.equal(deleteRequirement.tool, 'delete_rfq', 'the shared family names the RFQ tool');
+    await post(env, '/v1/owner/approvals', { tool: 'delete_rfq', target: saved.id,
+      params: deleteRequirement.params, params_digest: deleteRequirement.params_digest });
+    const deleted = await call(env, '/v1/owner/supplier-requests/' + saved.id,
+      { method: 'DELETE', headers: ownerHeaders, body: JSON.stringify({ confirm: 'DELETE ' + saved.id }) });
+    assert.equal(deleted.status, 200);
+    assert.equal((await deleted.json()).collection, 'archived');
+
+    const restoreRefused = await post(env, '/v1/owner/supplier-requests/' + saved.id + '/restore',
+      { confirm: 'RESTORE ' + saved.id });
+    assert.equal(restoreRefused.status, 428);
+    const restoreRequirement = (await restoreRefused.json()).approval;
+    assert.equal(restoreRequirement.tool, 'restore_rfq');
+    await post(env, '/v1/owner/approvals', { tool: 'restore_rfq', target: saved.id,
+      params: restoreRequirement.params, params_digest: restoreRequirement.params_digest });
+    const restored = await post(env, '/v1/owner/supplier-requests/' + saved.id + '/restore',
+      { confirm: 'RESTORE ' + saved.id });
+    assert.equal(restored.status, 200);
+    assert.equal((await restored.json()).collection, 'active');
   } finally { bridge.server.close(); }
 });
 
@@ -1495,7 +1689,8 @@ test('when the bridge publishes the mirrored family the console uses it', async 
       && entry.path === '/api/ai/supplier-requests').pop();
     assert.ok(sent, 'the mirrored route was used');
     assert.equal(sent.body.record.request_type, 'supplier_request');
-    assert.match(sent.body.record.reporting.reference, /^SR-/);
+    assert.equal(sent.body.record.reporting.reference, undefined,
+      'the number comes from the bridge\'s own SR- series, never from the console');
 
     // The RFQ panel keeps speaking the shared family, and still refuses to show an SR row.
     const rfq = await (await call(env, '/v1/owner/rfq', { headers: ownerHeaders })).json();
@@ -1587,7 +1782,11 @@ async function startRealBridge(serviceKey, approvalKey) {
   await post('/api/ai/config', { enabled: true });
   const platform = await post('/api/ai/platforms', { id: 'made-eg', name: 'Made in Egypt',
     api_base: 'https://made-eg.example/connector', auth_method: 'oauth2',
-    capabilities: ['list', 'read'], site_url: 'https://made-eg.example' });
+    // `supplier_requests` is what a supplier request needs to be publishable at all
+    // (`ai_bridge/connectors.py`); without it the bridge refuses at the capability check and
+    // never reaches the owner-approval gate this test is about.
+    capabilities: ['list', 'read', 'publish', 'unpublish', 'supplier_requests'],
+    site_url: 'https://made-eg.example' });
   assert.equal(platform.status, 200, 'the real bridge registered one platform');
   return { origin, child, dataDir, post };
 }
@@ -1710,19 +1909,39 @@ test('end to end: supplier requests are administered against the real bridge', a
     console.log('# real bridge unavailable: ' + String(error.message || error));
     return;
   }
+  // Every call the console makes to the bridge is traced, so the family probe is measured
+  // rather than assumed: the exact URL it asks for, the header it carries, what came back.
+  const trace = [];
+  const inherited = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const href = typeof input === 'string' ? input : String(input && input.url);
+    const entry = { method: String(init.method || 'GET').toUpperCase(), href,
+      headers: { ...(init.headers || {}) } };
+    trace.push(entry);
+    const response = await inherited(input, init);
+    entry.status = response.status;
+    try { entry.body = (await response.clone().text()).slice(0, 120); } catch { entry.body = ''; }
+    return response;
+  };
   try {
     const env = makeEnv(real.origin, { OWNER_APPROVAL_KEY: APPROVAL });
     const svc = { 'x-owner-service-key': SERVICE, 'content-type': 'application/json' };
 
-    // ---- 1. the mirrored family the RC.2.1 brief names, measured on this bridge ---------
+    // ---- 1. the mirrored family, measured on this bridge -------------------------------
     const mirroredList = await fetch(real.origin + '/api/ai/supplier-requests?limit=1', { headers: svc });
     const mirroredBody = await mirroredList.text();
     console.log('# measured GET /api/ai/supplier-requests → ' + mirroredList.status + ' '
-      + mirroredList.headers.get('content-type') + ' ' + JSON.stringify(mirroredBody.slice(0, 40)));
-    assert.equal(mirroredList.status, 404, 'this bridge publishes no mirrored supplier-request route');
-    assert.match(mirroredBody, /Not Found/i);
+      + mirroredList.headers.get('content-type') + ' ' + JSON.stringify(mirroredBody.slice(0, 60)));
+    assert.equal(mirroredList.status, 200, 'this bridge publishes the mirrored supplier-request family');
+    assert.match(mirroredList.headers.get('content-type') || '', /application\/json/);
+    assert.equal(JSON.parse(mirroredBody).request_type, 'supplier_request',
+      'the family names the one register it serves');
+    // The service key is what unlocks it: the same call without it is refused.
+    const anonymous = await fetch(real.origin + '/api/ai/supplier-requests?limit=1');
+    console.log('# measured GET /api/ai/supplier-requests without the key → ' + anonymous.status);
+    assert.equal(anonymous.status, 401, 'the family belongs to the service credential');
 
-    // ---- 2. `request_type` in the record, measured on this bridge ------------------------
+    // ---- 2. the rfq-only save route is not a place to file a supplier request -----------
     const typed = await fetch(real.origin + '/api/ai/central/draft', { method: 'POST', headers: svc,
       body: JSON.stringify({ revision: 0, record: {
         id: 'SR-TYPE1', title: { ar: 'ع', en: 't' }, company: { ar: 'ش', en: 'c' },
@@ -1733,16 +1952,33 @@ test('end to end: supplier requests are administered against the real bridge', a
         offers: [], activity: [], request_type: 'supplier_request' } }) });
     const typedBody = await typed.text();
     console.log('# measured POST /api/ai/central/draft with request_type → ' + typed.status + ' ' + typedBody.slice(0, 80));
-    assert.equal(typed.status, 422, 'the bridge refuses the field the brief describes');
+    assert.equal(typed.status, 422, 'the rfq-only family refuses a supplier request');
 
-    // ---- 3. the console administers one anyway, through the routes that exist -----------
+    // ---- 3. the console administers one, and its own probe is measured -------------------
     const created = await post(env, '/v1/owner/supplier-requests', { ...SR_BODY, revision: 0 });
     const saved = await created.json();
     console.log('# measured POST /v1/owner/supplier-requests → ' + created.status + ' ' + saved.id);
     assert.equal(created.status, 201, JSON.stringify(saved));
     assert.match(saved.id, /^SR-[A-Z0-9]+$/);
+
+    const probes = trace.filter((entry) => entry.href.endsWith('/api/ai/supplier-requests?limit=1'));
+    const probe = probes.find((entry) => entry.headers['x-owner-service-key'] === SERVICE
+      && entry.headers.accept === 'application/json');
+    for (const entry of probes) {
+      console.log('# console probe: ' + entry.method + ' ' + entry.href
+        + ' headers=' + Object.keys(entry.headers).join(',')
+        + ' key=' + (entry.headers['x-owner-service-key'] ? 'service' : 'none')
+        + ' → ' + entry.status + ' ' + JSON.stringify(entry.body));
+    }
+    assert.ok(probe, 'the console probed the mirrored route itself, over the wire');
+    assert.equal(probe.status, 200, 'the probe the console made measured the route');
+    assert.equal(probe.headers.accept, 'application/json');
+    assert.equal(probe.headers['x-owner-service-key'], SERVICE,
+      'the probe carries the service key, not an owner token');
+    assert.equal(probe.headers.authorization, undefined, 'no owner bearer goes to the bridge');
+
     assert.equal(saved.request_type, 'supplier_request');
-    assert.equal(saved.type_source, 'reference_prefix');
+    assert.equal(saved.type_source, 'request_type', 'the mirrored family stores the type');
 
     const srList = await (await call(env, '/v1/owner/supplier-requests', { headers: ownerHeaders })).json();
     const rfqList = await (await call(env, '/v1/owner/rfq?limit=50', { headers: ownerHeaders })).json();
@@ -1750,8 +1986,10 @@ test('end to end: supplier requests are administered against the real bridge', a
       + rfqList.total + ' (' + rfqList.bridge_family + '), probe ' + srList.probe.status);
     assert.deepEqual(srList.items.map((row) => row.id), [saved.id]);
     assert.equal(srList.total, 1);
-    assert.equal(srList.bridge_family, 'shared');
-    assert.equal(srList.probe.status, 404, 'the panel reports the measured probe');
+    assert.equal(srList.bridge_family, 'mirrored', 'the family this bridge serves');
+    assert.equal(srList.bridge_route, 'GET /api/ai/supplier-requests');
+    assert.equal(srList.probe.available, true);
+    assert.equal(srList.probe.status, 200, 'the panel reports the measured probe');
     assert.equal(rfqList.total, 0, 'the RFQ list is empty: the only stored request is a supplier request');
     assert.ok(!rfqList.items.some((row) => row.id === saved.id));
 
@@ -1772,9 +2010,11 @@ test('end to end: supplier requests are administered against the real bridge', a
     const deleteRequirement = (await deleteRefused.json()).approval;
     console.log('# measured DELETE → ' + deleteRefused.status + ' tool=' + deleteRequirement.tool);
     assert.equal(deleteRefused.status, 428);
-    assert.equal(deleteRequirement.tool, 'delete_rfq');
-    const approval = await post(env, '/v1/owner/approvals', { tool: 'delete_rfq', target: saved.id,
-      params: deleteRequirement.params, params_digest: deleteRequirement.params_digest });
+    // The mirrored family names its own deletion: filing `delete_rfq` would buy nothing.
+    assert.equal(deleteRequirement.tool, 'supplier_request_delete');
+    const approval = await post(env, '/v1/owner/approvals', { tool: deleteRequirement.tool,
+      target: saved.id, params: deleteRequirement.params,
+      params_digest: deleteRequirement.params_digest });
     assert.equal(approval.status, 201, JSON.stringify(await approval.clone().json()));
     const deleted = await call(env, '/v1/owner/supplier-requests/' + saved.id,
       { method: 'DELETE', headers: ownerHeaders, body: JSON.stringify({ confirm: 'DELETE ' + saved.id }) });
@@ -1790,8 +2030,10 @@ test('end to end: supplier requests are administered against the real bridge', a
     const restoreRefused = await post(env, '/v1/owner/supplier-requests/' + saved.id + '/restore',
       { confirm: 'RESTORE ' + saved.id });
     const restoreRequirement = (await restoreRefused.json()).approval;
+    console.log('# measured RESTORE → ' + restoreRefused.status + ' tool=' + restoreRequirement.tool);
     assert.equal(restoreRefused.status, 428);
-    await post(env, '/v1/owner/approvals', { tool: 'restore_rfq', target: saved.id,
+    assert.equal(restoreRequirement.tool, 'supplier_request_restore');
+    await post(env, '/v1/owner/approvals', { tool: restoreRequirement.tool, target: saved.id,
       params: restoreRequirement.params, params_digest: restoreRequirement.params_digest });
     const restored = await post(env, '/v1/owner/supplier-requests/' + saved.id + '/restore',
       { confirm: 'RESTORE ' + saved.id });
@@ -1822,7 +2064,7 @@ test('end to end: supplier requests are administered against the real bridge', a
     assert.equal(afterRfq.total, 1, 'the supplier list did not grow');
     assert.deepEqual(afterRfqList.items.map((row) => row.id), [rfqSaved.id]);
 
-    // ---- 6. the email pipeline: compose, hold, release, then send ----------------------
+    // ---- 7. the email pipeline: compose, hold, release, then send ----------------------
     const composed = await post(env, '/v1/owner/supplier-requests/' + saved.id + '/emails',
       { subject: 'Clarification', body: 'Please confirm the pump curve.',
         recipients: ['supplier@example.com'], hold: true });
@@ -1844,11 +2086,12 @@ test('end to end: supplier requests are administered against the real bridge', a
     console.log('# measured send → ' + sent.status + ' ' + sentBody.slice(0, 140));
     // Sending is its own decision and it is the bridge's: the message leaves the hold, reaches
     // `queued`, and then the send itself owes an owner approval the console is not allowed to
-    // file (APPROVABLE_TOOLS names backup_create, delete_rfq and restore_rfq only). The panel
-    // shows that sentence; it never claims the mail went out.
+    // file (APPROVABLE_TOOLS names the deletions only). The panel shows that sentence; it never
+    // claims the mail went out.
     assert.equal(sent.status, 428, 'send owes an owner approval');
     assert.match(JSON.parse(sentBody).error, /approval_required: send_email/);
   } finally {
+    globalThis.fetch = inherited;
     if (real) {
       real.child.kill();
       try { rmSync(real.dataDir, { recursive: true, force: true }); } catch { /* windows handle */ }
