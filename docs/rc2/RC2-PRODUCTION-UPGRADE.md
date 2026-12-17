@@ -9,7 +9,7 @@ runs anything against a second copy "to compare".
 | Worker | `rfq-owner-gateway` |
 | D1 database | `rfq-owner-control` |
 | D1 id | `5028fcdd-f52e-47b2-9d37-7e79634ef206` |
-| Deployed version | **REQUIRED INPUT** — see §1.4. The repository records no deployment/version id anywhere (`docs/`, `owner-gateway/`, `dist/rc2-packages.json` were all checked); the id in the task brief (`46298e70-…`) is shaped like one but is not recorded in this repo, so it is not copied here as a fact. Read the live one with `wrangler deployments status` before touching anything. |
+| Deployed version | **REQUIRED INPUT** — see §1.3. The repository records no deployment/version id anywhere (`docs/`, `owner-gateway/`, `dist/rc2-packages.json` were all checked); the id in the task brief (`46298e70-…`) is shaped like one but is not recorded in this repo, so it is not copied here as a fact. Read the live one with `wrangler deployments status` before touching anything. |
 | D1 migration ledger | **absent** — `d1_migrations` has never existed on this database |
 | Release source | `rc2-pack/dist/RFQ-Owner-Cloudflare-RC2.zip` — sha256 `c4d387f3cf90b4dba26b9218851bb20237a06957a1e3a9538b2eb3add6c69e4f` |
 
@@ -30,7 +30,7 @@ migration in full, with the bookkeeping repair and the restore analysis),
    column exists. `ai_bridge/test_d1_migration.py` proves both directions.
 2. **One writer at a time.** Kill switch on, or the bridge's `OWNER_GATEWAY_REQUIRED` traffic
    paused, for the whole window. Never run two `wrangler d1` commands at once.
-3. **Export before every write.** §3 produces the pre-change snapshot; §8 produces one again
+3. **Export before every write.** §3 produces the pre-change snapshot; §9b produces one again
    before any restore. An export is the only thing that survives a mistaken restore.
 4. **A failure is repaired, not re-run blind.** An interrupted `migrations apply` can leave the
    schema one statement ahead of the ledger. Inspect (§2.5), repair
@@ -49,7 +49,7 @@ migration in full, with the bookkeeping repair and the restore analysis),
 | # | Input | How to obtain it |
 |---|---|---|
 | 1.1 | Cloudflare account access (which human, which account, which MFA) | `npx wrangler whoami` must show the account that owns `rfq-owner-control` |
-| 1.2 | Confirmation that `rfq-owner-control` / `5028fcdd-…` is the live database the Worker is bound to | `npx wrangler d1 list`, then compare with §1.4's binding output |
+| 1.2 | Confirmation that `rfq-owner-control` / `5028fcdd-…` is the live database the Worker is bound to | `npx wrangler d1 list`, then compare with §2.2's binding output |
 | 1.3 | The live deployed **version id** and its creation time | `npx wrangler deployments status --name rfq-owner-gateway --json` |
 | 1.4 | Which **vars** the deployed Worker currently carries (`TOKEN_TTL_SECONDS`, `AUDIENCE`, `BRIDGE_ORIGIN`, anything added later) | printed by `wrangler deployments status` / `wrangler versions view <id>`; needed for `--keep-vars` (§6) |
 | 1.5 | The **names** of the four secrets, confirmed present | `npx wrangler secret list --name rfq-owner-gateway` |
@@ -74,7 +74,15 @@ npx wrangler d1 list            # 'rfq-owner-control' present, id 5028fcdd-f52e-
 
 ### 2.1 Private configuration
 
-Copy the package's `wrangler.toml` beside you and change **only** the database name and id:
+Extract the owner package **beside** the private config, outside the repository, and edit the
+copy of `wrangler.toml` that came with it — that keeps `main`, `migrations/` and the real database
+id in one place, which is where wrangler looks for them:
+
+```bash
+mkdir -p <PRIVATE_DIR>
+unzip -q RFQ-Owner-Cloudflare-RC2.zip -d <PRIVATE_DIR>/owner-cf
+$EDITOR <PRIVATE_DIR>/owner-cf/wrangler.toml      # change exactly two lines
+```
 
 ```toml
 name = "rfq-owner-gateway"
@@ -92,7 +100,17 @@ TOKEN_TTL_SECONDS = "3600"
 AUDIENCE = "rfq-owner-gateway"
 ```
 
-Save it as `<PRIVATE_DIR>/wrangler.toml`. Every command below passes `--config <PRIVATE_DIR>/wrangler.toml`.
+Every command below passes `--config <PRIVATE_DIR>/owner-cf/wrangler.toml`. Wrangler resolves
+`main` and `migrations_dir` relative to the configuration file's directory, so this layout gives it
+`owner-cf/worker.js` and `owner-cf/migrations/` without extra configuration.
+
+If you must keep the config somewhere else, then `main` and `migrations_dir` have to be made
+explicit (`main = "<PRIVATE_DIR>/owner-cf/worker.js"`,
+`migrations_dir = "<PRIVATE_DIR>/owner-cf/migrations"`); otherwise wrangler looks for a
+`migrations/` folder next to the config and, if it is missing, offers to **create an empty one** —
+which then makes `migrations apply` report "no migrations to apply" for a database that has never
+been migrated. If you see that prompt, you are in the wrong directory: answer no and fix the config.
+
 **The repository's `owner-gateway/wrangler.toml` ships `database_name = "rfq-owner-gateway"` and
 `database_id = "REPLACE_WITH_D1_ID"`; using it unmodified would either fail or aim at the wrong
 object.** Never commit the private copy.
@@ -105,13 +123,13 @@ npx wrangler versions list --name rfq-owner-gateway        # the last 10, for th
 ```
 
 Record the current **version id**, its timestamp, and the bindings/vars it reports. This is the
-rollback target in §8. If the command reports no deployment, stop: this is not the environment
+rollback target in §9a. If the command reports no deployment, stop: this is not the environment
 this document was written for.
 
 ### 2.3 Time Travel baseline
 
 ```bash
-npx wrangler d1 time-travel info rfq-owner-control --config <PRIVATE_DIR>/wrangler.toml --json
+npx wrangler d1 time-travel info rfq-owner-control --config <PRIVATE_DIR>/owner-cf/wrangler.toml --json
 ```
 
 Record the returned bookmark and its timestamp. Free plan keeps **7 days**, Paid **30**
@@ -133,17 +151,17 @@ window.
 ### 2.5 Database generation (this decides §5)
 
 ```bash
-npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --command "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
 ```
 
 ```bash
-npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --command "SELECT COUNT(*) AS has_token_jti FROM pragma_table_info('clients') WHERE name='token_jti'"
 ```
 
 ```bash
-npx wrangler d1 migrations list rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml
+npx wrangler d1 migrations list rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml
 ```
 
 Interpretation (the ledger is expected to be absent on this deployment):
@@ -155,7 +173,7 @@ Interpretation (the ledger is expected to be absent on this deployment):
 | present, `0001` recorded | present | consistent | §5 path C (nothing to apply) |
 | present, `0001` recorded | absent | bookkeeping lies | repair first (§5 path B, step 2) |
 
-Also record the table inventory. The RC.2 Worker needs these 12 tables to pre-exist:
+Also record the table inventory. The RC.2 Worker needs these 13 tables to pre-exist:
 `settings, clients, authorizations, revoked_tokens, revoked_families, oauth_grants,
 oauth_redirects, audit, admin_sessions, owner_login, recovery, rate_limits, approvals`.
 Three more (`bridge_servers`, `bridge_config_history`, `bridge_credentials`) are created by
@@ -194,7 +212,7 @@ migration:
 ```bash
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 npx wrangler d1 export rfq-owner-control --remote \
-  --config <PRIVATE_DIR>/wrangler.toml \
+  --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --output <EXPORT_DIR>/rfq-owner-control-pre-rc2-${STAMP}.sql
 sha256sum <EXPORT_DIR>/rfq-owner-control-pre-rc2-${STAMP}.sql | tee <EXPORT_DIR>/rfq-owner-control-pre-rc2-${STAMP}.sql.sha256
 ```
@@ -204,7 +222,7 @@ sha256sum <EXPORT_DIR>/rfq-owner-control-pre-rc2-${STAMP}.sql | tee <EXPORT_DIR>
 - Keep the schema *and* the data (do not pass `--no-schema` / `--no-data`).
 - Record the timestamp, byte size and sha256 in the change record. This file contains credential
   hashes and audit rows — treat it as confidential, and never attach it to a ticket.
-- An export is not a substitute for §8's Time Travel bookmark: it is the copy you can read when
+- An export is not a substitute for §2.3's Time Travel bookmark: it is the copy you can read when
   the database will not open.
 
 ---
@@ -231,14 +249,14 @@ maintains the `d1_migrations` ledger** — which this deployment has never had.
 
 ```bash
 # 1. See what wrangler thinks is pending (this also creates nothing).
-npx wrangler d1 migrations list rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml
+npx wrangler d1 migrations list rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml
 ```
 
 ### Path A — expected: no `d1_migrations`, no `token_jti` (verified in §2.5)
 
 ```bash
 # 2. Apply. Wrangler creates d1_migrations, runs 0001 (ALTER), runs 0002 (SELECT 1), records both.
-npx wrangler d1 migrations apply rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml
+npx wrangler d1 migrations apply rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml
 ```
 
 - Interactive by design; `-y/--force` skips the confirmation prompt when you are not at a TTY.
@@ -254,22 +272,24 @@ npx wrangler d1 migrations apply rfq-owner-control --remote --config <PRIVATE_DI
 
 ```bash
 # 1. Export again — this is a write path.
-npx wrangler d1 export rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler d1 export rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --output <EXPORT_DIR>/rfq-owner-control-pre-baseline-$(date -u +%Y%m%dT%H%M%SZ).sql
 
 # 2. Record what already landed. The file is idempotent and never drops/re-adds the column:
 #    it deletes a ledger row whose DDL is absent, and inserts a ledger row whose DDL is present.
-npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --file docs/migration/repair_bookkeeping.sql
 
 # 3. Now apply must report nothing to apply (and must not touch the column):
-npx wrangler d1 migrations list rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml
-npx wrangler d1 migrations apply rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml
+npx wrangler d1 migrations list rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml
+npx wrangler d1 migrations apply rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml
 ```
 
 `docs/migration/repair_bookkeeping.sql` is the repository's own repair, written for exactly this
-disagreement; it creates `d1_migrations` with the schema wrangler expects
-(`id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP`) if it is missing.
+disagreement. Its `d1_migrations` DDL is byte-for-byte the table wrangler 4.175.0 creates
+(`wrangler-dist/cli.js`: `id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE,
+applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL`), so the ledger it writes is the one
+`migrations apply` and `migrations list` read.
 
 ### Path C — ledger consistent
 
@@ -278,13 +298,13 @@ Nothing to apply. Record it and go to §6.
 ### Verify the migration (all four, before deploying anything)
 
 ```bash
-npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --command "SELECT id, name, applied_at FROM d1_migrations ORDER BY id"
-npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --command "SELECT COUNT(*) AS has_token_jti FROM pragma_table_info('clients') WHERE name='token_jti'"
-npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler d1 execute rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --command "SELECT COUNT(*) FROM clients"
-npx wrangler d1 migrations list rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml
+npx wrangler d1 migrations list rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml
 ```
 
 Expected: two ledger rows (`0001_token_jti.sql`, `0002_token_jti_backfill.sql`), `has_token_jti = 1`,
@@ -296,25 +316,24 @@ Worker keeps working through all of this — it does not read the new column.
 ## 6. Deploy the Worker from the owner package
 
 From the **extracted** owner package (not the repository), so that what you deploy is what was
-packaged and scanned:
+packaged and scanned. This is the same `<PRIVATE_DIR>/owner-cf` tree §2.1 configured:
 
 ```bash
 # 1. Verify the archive before trusting it (the sha256 recorded at packaging time).
 sha256sum RFQ-Owner-Cloudflare-RC2.zip
 #    c4d387f3cf90b4dba26b9218851bb20237a06957a1e3a9538b2eb3add6c69e4f
-unzip -q RFQ-Owner-Cloudflare-RC2.zip -d <PRIVATE_DIR>/owner-cf
 cd <PRIVATE_DIR>/owner-cf
 sha256sum -c SHA256SUMS.txt
 
 # 2. Syntax and an offline bundle: no network, no account, no side effects.
 for f in worker.js console-api.js owner-console.js operation-policy.js; do node --check "$f"; done
 npm ci                                   # installs wrangler ^4.173.1 from the lockfile
-npx wrangler deploy --dry-run --config <PRIVATE_DIR>/wrangler.toml
+npx wrangler deploy --dry-run --config <PRIVATE_DIR>/owner-cf/wrangler.toml
 #    expect: env.DB (rfq-owner-control)  D1 Database, TOKEN_TTL_SECONDS, AUDIENCE
 #    if the dry run prints a different database name, your --config is not the private one. Stop.
 
 # 3. Deploy.
-npx wrangler deploy --config <PRIVATE_DIR>/wrangler.toml --keep-vars
+npx wrangler deploy --config <PRIVATE_DIR>/owner-cf/wrangler.toml --keep-vars
 ```
 
 **`--keep-vars` is not optional on an existing deployment.** Wrangler 4 deletes the Worker's
@@ -325,9 +344,9 @@ the file for a first deploy and does not mention this — on an upgrade it would
 var that had been added since (`BRIDGE_ORIGIN`, tuned `TOKEN_TTL_SECONDS`, and anything the console
 wrote as a var). Secrets are **not** touched by a deploy; vars are.
 
-`worker.js` also carries a hard guard: `main` must be `worker.js`, and the module imports
-`console-api.js` / `owner-console.js` / `operation-policy.js` from the package root. Deploying from
-anywhere else fails at bundle time rather than at run time.
+`worker.js` imports `./console-api.js`, `./owner-console.js` and `./operation-policy.js`
+(relative, lines 6–8), so all four files must sit in the directory you deploy from; a partial
+extraction fails at bundle time rather than at run time.
 
 ---
 
@@ -361,7 +380,7 @@ Run in this order; each row is a pass/fail, not a formality.
 |---|---|---|---|
 | V1 | Worker alive | `curl -sS https://<WORKER_HOST>/health` | `200 {"ok":true,"service":"rfq-owner-gateway",…}` |
 | V2 | New version serving | `npx wrangler deployments status --name rfq-owner-gateway --json` | the version id/timestamp from the deploy, 100% of traffic |
-| V3 | Schema probe satisfied | any `POST /v1/verify` with a valid client token | **not** `503 schema_migration_required` |
+| V3 | Schema probe satisfied | `curl -sS -X POST https://<WORKER_HOST>/v1/verify -H 'content-type: application/json' -d '{"token":"probe"}'` | **not** `503 schema_migration_required`; `401 invalid_token` is the expected answer once the column exists. The probe runs before the token is validated (`worker.js` `tokenJtiReady`), so no real credential is needed |
 | V4 | Ledger consistent | `wrangler d1 migrations list … --remote` | nothing pending |
 | V5 | Column present | `SELECT COUNT(*) … pragma_table_info('clients')` | `1` |
 | V6 | Data preserved | `SELECT COUNT(*) FROM clients` (and §2.6 queries again) | identical to the §2.6 snapshot |
@@ -369,7 +388,7 @@ Run in this order; each row is a pass/fail, not a formality.
 | V8 | Vars intact | `wrangler deployments status … --json` / `versions view <id>` | the §1.4 list, nothing dropped by the deploy |
 | V9 | Console reachable | open `https://<WORKER_HOST>/owner`, sign in with `OWNER_TOKEN` | login succeeds; clients, grants, approvals, audit, kill switch all render |
 | V10 | Bridge handshake | one real client call through the bridge | succeeds, or `401 superseded_token` **only** for a client the owner has not reissued (§9) |
-| V11 | Kill switch still what it was | console → kill switch state | state from §2.6, unchanged |
+| V11 | Kill switch still what it was | `curl -sS https://<WORKER_HOST>/health` → `controls`, and the console toggle | the state captured in §2.7, unchanged |
 | V12 | Console server panels | console → bridge server panel | `bridge_servers`/`bridge_config_history` appear on first use (created lazily); no `no such table` |
 
 ---
@@ -383,7 +402,7 @@ day.
 
 ```bash
 npx wrangler deployments status --name rfq-owner-gateway --json     # confirm the current id
-npx wrangler rollback <VERSION_ID> --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler rollback <VERSION_ID> --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --name rfq-owner-gateway -m "RC.2 upgrade rollback"
 ```
 
@@ -402,12 +421,12 @@ npx wrangler rollback <VERSION_ID> --config <PRIVATE_DIR>/wrangler.toml \
 
 ```bash
 # 1. Export the damaged database first — a restore destroys the evidence.
-npx wrangler d1 export rfq-owner-control --remote --config <PRIVATE_DIR>/wrangler.toml \
+npx wrangler d1 export rfq-owner-control --remote --config <PRIVATE_DIR>/owner-cf/wrangler.toml \
   --output <EXPORT_DIR>/rfq-owner-control-post-incident-$(date -u +%Y%m%dT%H%M%SZ).sql
 
 # 2. Restore to the bookmark captured in §2.3 (or a timestamp inside the retention window).
 npx wrangler d1 time-travel restore rfq-owner-control --bookmark <BOOKMARK_ID> \
-  --config <PRIVATE_DIR>/wrangler.toml
+  --config <PRIVATE_DIR>/owner-cf/wrangler.toml
 #    or: --timestamp <unix seconds | RFC3339>
 ```
 
@@ -504,6 +523,7 @@ would damage this deployment:
 | §2 `npx wrangler d1 create rfq-owner-gateway` | creates a **second** database; the Worker would then point at an empty one, and the real control-plane rows would be orphaned | §4: no create step at all |
 | §3 `d1 execute --remote --file=schema.sql` then each migration file by hand | never creates `d1_migrations`; applying `0001` by hand desynchronises schema and ledger permanently (and the file is not idempotent — a second run is `duplicate column name`) | §5: `d1 migrations apply` is the only path; `repair_bookkeeping.sql` baselines when the column already exists |
 | §2 `database_name = "rfq-owner-gateway"` | the live database is `rfq-owner-control` | §2.1 private config, `--config` on every command |
+| (implicit) run `migrations apply` from any directory | wrangler resolves `migrations_dir` relative to the config, and offers to create an **empty** `migrations/` if it is missing — after which `apply` reports "nothing to apply" on an unmigrated database | §2.1 keeps the config beside the package's own `migrations/`, and §2.1 says to refuse that prompt |
 | §5 `npx wrangler deploy` | silently drops existing **vars** (wrangler 4 deletes vars before setting the config's own) | §6 `--keep-vars`, plus §1.4/§8 V8 |
 | §9 `npx wrangler rollback` with no version id | rolls back to "the previous version" — not necessarily the one you recorded, and not reproducible | §9a `wrangler rollback <VERSION_ID>` positional |
 | §9 "D1 keeps a point-in-time backup for 30 days" | true only on Workers Paid; Free keeps 7 | §10, with the plan marked REQUIRED INPUT |
