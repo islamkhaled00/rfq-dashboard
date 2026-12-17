@@ -1,4 +1,7 @@
 {
+  "kind": "full",
+  "schema_version": 1,
+  "created_at": 1797508752,
   "counts": {
     "attachment_bytes": 112128,
     "attachments": 24,
@@ -17,16 +20,8 @@
     "supplier_contacts": 7,
     "suppliers": 20
   },
-  "kind": "full",
-  "selection": null,
-  "schema_version": 1,
-  "tables_excluded": null,
-  "created_at": 1797508752,
-  "notes": null
-}
-{
   "deleted_members": 1,
-  "ids": [
+  "deleted_ids": [
     "RFQ-0007"
   ]
 }
