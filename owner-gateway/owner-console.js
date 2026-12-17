@@ -49,8 +49,39 @@ table.tight td,table.tight th{padding:4px 6px}
 .toolbar button{font-size:12px;padding:2px 6px}
 `;
 
+/**
+ * The two request panels, defined once.
+ *
+ * One list and one editor, built twice: a supplier request is stored exactly like an RFQ, so it
+ * is administered exactly like one. `prefix` is the whole difference in the markup, which is what
+ * keeps the two panels structurally identical instead of two drifting copies. The same array is
+ * injected into the page script and rendered as markup, so the ids can never disagree with the
+ * code that binds them.
+ */
+const REQUEST_PANELS = [
+  {
+    key: 'rfq', prefix: 'rfq', type: 'rfq', api: '/v1/owner/rfq', noun: 'request',
+    title: 'RFQ administration', confirmDestructive: false,
+    intro: 'Every request row lives at the engineer bridge. This panel relays one call per action '
+      + 'and stores nothing; if the bridge refuses a call, its own error text is shown below.',
+  },
+  {
+    key: 'supplier_request', prefix: 'sr', type: 'supplier_request',
+    api: '/v1/owner/supplier-requests', noun: 'supplier request',
+    title: 'Supplier requests', confirmDestructive: true,
+    intro: 'A supplier request is a stored request record with its own type and an SR- reference, '
+      + 'so it gets the same controls as an RFQ and its own list: it never appears in the RFQ '
+      + 'panel, and the totals are reported separately.',
+  },
+];
+
+/** `select` markup filled from the bridge registry by the page, never a hardcoded platform. */
+function platformSelect(prefix, keepFirst) {
+  return '<select name="target" id="' + prefix + '-filter-target" aria-label="Filter by platform">'
+    + (keepFirst ? '<option value="">any target</option>' : '') + '</select>';
+}
 const SCRIPT = `
-const state = { csrf: '', clients: [], controls: {}, targets: [], platforms: [], backups: [], servers: null, backupPoll: null, approvals: [], rfq: [], rfqCapabilities: {}, rfqPage: { limit: 20, offset: 0, total: 0, page: 1, hasMore: false }, sectors: [] };
+const state = { csrf: '', clients: [], controls: {}, targets: [], platforms: [], backups: [], servers: null, backupPoll: null, approvals: [], sectors: [], activeRequestPanel: 'rfq' };
 // The list API always returns arrays, but a stale page or an intermediary might not: treat any
 // other shape as an empty list so rendering can never throw.
 function list(value) {
@@ -311,8 +342,10 @@ function renderPlatformPicker() {
     select.append(el('option', { value: '', text: 'no platforms reported', disabled: '' }));
   }
   select.disabled = !state.platforms.length;
-  // The same registry fills the credential grant and the RFQ filter: one source, three pickers.
-  for (const [id, keepFirst] of [['create-platforms', false], ['rfq-filter-target', true], ['rfq-target', false]]) {
+  // The same registry fills the credential grant and both request panels' pickers: one source,
+  // five pickers, no hardcoded target anywhere in the page.
+  for (const [id, keepFirst] of [['create-platforms', false], ['rfq-filter-target', true],
+    ['rfq-target', false], ['sr-filter-target', true], ['sr-target', false]]) {
     const node = $(id);
     if (!node) continue;
     const first = keepFirst && node.firstElementChild ? node.firstElementChild.cloneNode(true) : null;
@@ -661,7 +694,7 @@ async function switchPreview(id) {
       el('code', { class: 'phrase', text: phrase }), input, go));
 }
 async function loadModules() {
-  await Promise.allSettled([loadPlatforms(), loadBackups(), loadServers(), loadApprovals(), loadRfq(), loadSectors()]);
+  await Promise.allSettled([loadPlatforms(), loadBackups(), loadServers(), loadApprovals(), loadRequests(), loadSectors()]);
   renderKillSwitch();
   renderAiAccess();
 }
@@ -795,24 +828,425 @@ function cleanHtml(html) {
   return box.innerHTML;
 }
 function richHtml(id) { return cleanHtml($(id) ? $(id).innerHTML : ''); }
-function fillRfq(entry) {
-  $('rfq-id').value = entry ? entry.id : '';
-  $('rfq-revision').value = entry ? String(entry.revision) : '0';
-  $('rfq-target').value = entry ? entry.target : ($('rfq-target').value || '');
-  $('rfq-kind').value = entry ? entry.kind : 'supply';
-  $('rfq-expiry').value = entry ? entry.expiry : '';
-  for (const field of ['title', 'company', 'sector', 'location']) {
+/* =====================================================================================
+   RC.2.1 — one request panel, two types
+
+   A supplier request is the same stored record as an RFQ with a different type, so it gets the
+   same panel — literally the same code, built twice — rather than a second implementation that
+   could drift. Every call still goes to the Worker, which relays to the bridge; the type travels
+   in the URL *and* is checked on every row the bridge returns, so a supplier request can never
+   appear in the RFQ list or the other way round.
+   ===================================================================================== */
+// The same definitions the markup was rendered from: one list, two instances.
+const REQUEST_PANELS = ${JSON.stringify(REQUEST_PANELS.map(({ key, prefix, type, api, noun, confirmDestructive }) => ({ key, prefix, type, api, noun, confirmDestructive })))};
+const requestPanels = {};
+function requestPanel(cfg) {
+  const id = (name) => cfg.prefix + '-' + name;
+  const node = (name) => $(id(name));
+  const value = (name) => (node(name) ? String(node(name).value || '') : '');
+  const model = { items: [], capabilities: {}, totals: {}, opened: null, mails: [],
+    page: { limit: 20, offset: 0, total: 0, page: 1, hasMore: false } };
+
+  function fill(entry) {
+    const set = (name, text) => { if (node(name)) node(name).value = text; };
+    set('id', entry ? entry.id : '');
+    set('revision', entry ? String(entry.revision) : '0');
+    set('reference', entry ? entry.reference : '');
+    set('target', entry ? entry.target : (value('target') || ''));
+    set('kind', entry ? entry.kind : 'supply');
+    set('expiry', entry ? entry.expiry : '');
+    for (const field of ['title', 'company', 'sector', 'location']) {
+      for (const language of ['ar', 'en']) {
+        const input = node(field + '-' + language);
+        if (input) input.value = entry ? String((entry[field] || {})[language] || '') : '';
+      }
+    }
     for (const language of ['ar', 'en']) {
-      const node = $('rfq-' + field + '-' + language);
-      if (node) node.value = entry ? String((entry[field] || {})[language] || '') : '';
+      const area = node('desc-' + language);
+      if (area) area.innerHTML = cleanHtml(entry ? (entry.description || {})[language] || '' : '');
+    }
+    if (node('editor-title')) {
+      node('editor-title').textContent = entry
+        ? 'Editing ' + entry.id + ' at revision ' + entry.revision
+        : 'New ' + cfg.noun;
+    }
+    if (node('delete')) node('delete').disabled = !(entry && entry.id);
+    model.opened = entry || null;
+  }
+
+  async function loadMails() {
+    const body = node('mails');
+    if (!body) return;
+    const opened = editorValue(id('id'));
+    if (!opened) {
+      model.mails = [];
+      body.textContent = '';
+      body.append(el('tr', {}, el('td', { class: 'muted', colspan: '5',
+        text: 'Open a ' + cfg.noun + ' to see the messages queued against it.' })));
+      if (node('mail-note')) node('mail-note').textContent = 'no ' + cfg.noun + ' open';
+      return;
+    }
+    try {
+      const data = await api(cfg.api + '/' + encodeURIComponent(opened) + '/emails');
+      model.mails = Array.isArray(data.items) ? data.items : [];
+      if (node('mail-note')) {
+        node('mail-note').className = 'muted';
+        node('mail-note').textContent = model.mails.length + ' message(s) for ' + opened +
+          ' · over ' + (data.bridge_route || 'the bridge') + '. A composed message is held, never sent.';
+      }
+    } catch (error) {
+      model.mails = [];
+      if (node('mail-note')) {
+        node('mail-note').className = 'bad';
+        node('mail-note').textContent = 'email pipeline refused by the bridge: ' + String(error.message || error);
+      }
+    }
+    renderMails();
+  }
+
+  function renderMails() {
+    const body = node('mails');
+    if (!body) return;
+    body.textContent = '';
+    for (const mail of model.mails) {
+      const act = (action) => {
+        const run = async () => {
+          try {
+            const done = await api(cfg.api + '/' + encodeURIComponent(editorValue(id('id'))) +
+              '/emails/' + encodeURIComponent(mail.id) + '/' + action, { method: 'POST', body: {} });
+            notice(action + ' ' + mail.id + ' · ' + (done.state || 'updated'));
+            await loadMails();
+          } catch (error) { notice(String(error.message || error), true); }
+        };
+        return run;
+      };
+      const actions = el('div', { class: 'row' });
+      for (const action of ['hold', 'release', 'send']) {
+        const button = el('button', { class: 'ghost', type: 'button', text: action });
+        if (action === 'send') {
+          button.addEventListener('click', () => {
+            if (confirm('Send ' + mail.id + ' to ' + mail.recipients.join(', ') + '?')) act('send')();
+          });
+        } else {
+          button.addEventListener('click', act(action));
+        }
+        actions.append(button);
+      }
+      body.append(el('tr', {},
+        el('td', {}, el('code', { text: mail.id })),
+        el('td', { class: 'muted', text: mail.state || '—' }),
+        el('td', { text: mail.subject || '—' }),
+        el('td', { class: 'muted', text: (mail.recipients || []).join(', ') }),
+        el('td', {}, actions)));
+    }
+    if (!model.mails.length) {
+      body.append(el('tr', {}, el('td', { class: 'muted', colspan: '5',
+        text: 'No message for this ' + cfg.noun + ' yet.' })));
     }
   }
-  for (const language of ['ar', 'en']) {
-    const node = $('rfq-desc-' + language);
-    if (node) node.innerHTML = cleanHtml(entry ? (entry.description || {})[language] || '' : '');
+
+  async function load() {
+    const note = node('note');
+    const params = new URLSearchParams();
+    const form = node('search');
+    if (form) {
+      for (const [key, entry] of new FormData(form).entries()) {
+        if (String(entry).trim()) params.set(key, String(entry).trim());
+      }
+    }
+    params.set('limit', String(model.page.limit));
+    params.set('offset', String(model.page.offset));
+    try {
+      const data = await api(cfg.api + '?' + params.toString());
+      model.items = Array.isArray(data.items) ? data.items : [];
+      model.capabilities = data.capabilities || {};
+      model.totals = data.totals || {};
+      model.page.total = Number(data.total) || model.items.length;
+      model.page.page = Number(data.page) || 1;
+      model.page.hasMore = Boolean(data.has_more);
+      render();
+      if (note) {
+        note.className = 'muted';
+        const from = model.page.total ? model.page.offset + 1 : 0;
+        const other = cfg.type === 'supplier_request' ? model.totals.rfq : model.totals.supplier_request;
+        note.textContent = from + '–' + (model.page.offset + model.items.length) + ' of ' +
+          model.page.total + ' ' + cfg.noun + '(s) · page ' + model.page.page +
+          ' · narrowed by the ' + (data.filtered_by || 'bridge') +
+          ' over ' + (data.bridge_route || 'the bridge route') +
+          ' · the type is applied by the ' + (data.type_filtered_by || 'console') +
+          ' (' + (data.type_source || 'no discriminator') + ')' +
+          (Number.isFinite(Number(other)) ? ' · ' + other + ' ' +
+            (cfg.type === 'supplier_request' ? 'RFQ' : 'supplier request') + '(s) also stored' : '') +
+          (data.probe && data.probe.available === false
+            ? ' · /api/ai/supplier-requests: ' + data.probe.status + ' ' + data.probe.error : '');
+      }
+    } catch (error) {
+      model.items = [];
+      model.capabilities = {};
+      render();
+      if (note) {
+        note.className = 'bad';
+        note.textContent = (cfg.type === 'supplier_request'
+          ? 'Supplier requests refused by the bridge: ' : 'RFQ administration refused by the bridge: ') +
+          String(error.message || error);
+      }
+    }
+    const remove = node('delete');
+    if (remove) {
+      remove.disabled = !editorValue(id('id'));
+      remove.title = remove.disabled
+        ? 'Open a ' + cfg.noun + ' from the table first.'
+        : 'Soft delete at the bridge: the ' + cfg.noun + ' is archived and stays restorable.';
+    }
+    renderPage();
   }
-  $('rfq-editor-title').textContent = entry ? 'Editing ' + entry.id + ' at revision ' + entry.revision : 'New request';
+
+  function renderPage() {
+    const label = node('page');
+    if (label) {
+      label.textContent = 'page ' + model.page.page + ' · ' + model.page.total +
+        ' matching ' + cfg.noun + '(s)';
+    }
+    if (node('prev')) node('prev').disabled = model.page.offset <= 0;
+    if (node('next')) node('next').disabled = !model.page.hasMore;
+  }
+
+  function render() {
+    const body = node('rows');
+    if (!body) return;
+    body.textContent = '';
+    for (const row of model.items) {
+      const open = el('button', { class: 'ghost', type: 'button', text: 'open' });
+      open.addEventListener('click', () => act(() => openRequest(row.id), cfg.noun + ' loaded'));
+      const edit = el('button', { class: 'ghost', type: 'button', text: 'edit' });
+      edit.addEventListener('click', () => {
+        fill(row);
+        notice('editing ' + row.id + ' at revision ' + row.revision);
+        loadMails();
+      });
+      const remove = el('button', { class: 'ghost bad', type: 'button', text: 'delete' });
+      remove.addEventListener('click', () => {
+        fill(row);
+        notice('press delete again in the editor to remove ' + row.id);
+        loadMails();
+      });
+      const restore = el('button', { class: 'ghost', type: 'button', text: 'restore' });
+      restore.addEventListener('click', () => act(async () => {
+        const done = await restoreRequest(row.id);
+        if (done) await load();
+        return done;
+      }, cfg.noun + ' restored'));
+      const actions = [open, edit];
+      if (row.collection === 'archived') actions.push(restore); else actions.push(remove);
+      body.append(el('tr', {},
+        el('td', {}, el('code', { text: row.id }), el('div', { class: 'muted', text: row.reference || '' })),
+        el('td', { text: row.title.en || row.title.ar }),
+        el('td', { class: 'muted', text: row.company.en || row.company.ar }),
+        el('td', { class: 'muted', text: row.sector.en || row.sector.ar }),
+        el('td', { text: row.platform || '—' }),
+        el('td', { text: row.status + ' · r' + row.revision + (row.collection === 'archived' ? ' · archived' : '') }),
+        el('td', { class: 'muted', text: row.expiry || '—' }),
+        el('td', { class: 'muted', text: row.updated_at || '—' }),
+        el('td', {}, el('div', { class: 'row' }, actions))));
+    }
+    if (!model.items.length) {
+      body.append(el('tr', {}, el('td', { class: 'muted', colspan: '9',
+        text: 'No ' + cfg.noun + ' to show.' })));
+    }
+  }
+
+  async function openRequest(ident) {
+    const row = await api(cfg.api + '/' + encodeURIComponent(ident));
+    if (row.request_type && row.request_type !== cfg.type) {
+      notice(ident + ' is a ' + (row.request_type === 'rfq' ? 'RFQ' : row.request_type) +
+        ', not a ' + cfg.noun + ' — it is listed in its own panel', true);
+      return null;
+    }
+    fill(row);
+    notice('opened ' + row.id + ' at revision ' + row.revision + ' (' + row.collection + ')');
+    await loadMails();
+    return row;
+  }
+
+  async function removeRequest() {
+    const ident = editorValue(id('id'));
+    if (!ident) { notice('open a ' + cfg.noun + ' from the table first', true); return; }
+    const host = node('approval');
+    // Typed confirmation for a destructive action, exactly as the kill switch and the backup
+    // controls ask for it. The Worker enforces the same phrase on the supplier-request route.
+    const phrase = 'DELETE ' + ident;
+    if (cfg.confirmDestructive && editorValue(id('confirm')) !== phrase) {
+      notice('type "' + phrase + '" in the confirmation field to delete ' + ident, true);
+      return;
+    }
+    const run = async () => {
+      try {
+        const done = await api(cfg.api + '/' + encodeURIComponent(ident), { method: 'DELETE',
+          body: cfg.confirmDestructive ? { confirm: phrase } : {} });
+        notice('deleted ' + done.id + ' · archived, still restorable');
+        fill(null);
+        if (node('confirm')) node('confirm').value = '';
+        await load();
+        await loadMails();
+      } catch (error) {
+        if (approvalNeeded(error)) { approvalPanel(host, error, run, 'delete ' + ident); return; }
+        notice(String(error.message || error), true);
+      }
+    };
+    await run();
+  }
+
+  async function restoreRequest(ident) {
+    try {
+      const body = cfg.confirmDestructive ? { confirm: 'RESTORE ' + ident } : {};
+      const done = await api(cfg.api + '/' + encodeURIComponent(ident) + '/restore',
+        { method: 'POST', body });
+      notice('restored ' + done.id + ' · ' + done.collection);
+      return done;
+    } catch (error) {
+      if (approvalNeeded(error)) {
+        approvalPanel(node('approval'), error, () => restoreRequest(ident), 'restore ' + ident);
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async function save() {
+    const body = {
+      id: editorValue(id('id')), revision: Number(value('revision') || 0),
+      target: value('target'), kind: value('kind'), expiry: value('expiry'),
+      reference: value('reference'),
+    };
+    for (const field of ['title', 'company', 'sector', 'location']) {
+      body[field] = { ar: value(field + '-ar'), en: value(field + '-en') };
+    }
+    body.description = { ar: richHtml(id('desc-ar')), en: richHtml(id('desc-en')) };
+    if (!body.id) delete body.id;
+    try {
+      const saved = await api(cfg.api, { method: 'POST', body });
+      notice('saved ' + saved.id + ' at revision ' + saved.revision + ' (' + saved.status + ')');
+      fill(null);
+      await load();
+      await loadMails();
+    } catch (error) { notice(String(error.message || error), true); }
+  }
+
+  async function publish(action) {
+    const ident = editorValue(id('id'));
+    if (!ident) { notice('open a ' + cfg.noun + ' from the table first', true); return; }
+    try {
+      const done = await api(cfg.api + '/' + encodeURIComponent(ident) + '/' + action,
+        { method: 'POST', body: {} });
+      notice(action + ' ' + ident + ': ' + (done.outcome || done.state || 'accepted') +
+        (done.platform ? ' on ' + done.platform : ''));
+      await load();
+    } catch (error) { notice(String(error.message || error), true); }
+  }
+
+  async function review(decision) {
+    const ident = editorValue(id('id'));
+    if (!ident) { notice('open a ' + cfg.noun + ' from the table first', true); return; }
+    try {
+      const done = await api(cfg.api + '/' + encodeURIComponent(ident) + '/review',
+        { method: 'POST', body: { decision } });
+      notice(decision + ' ' + ident + ' recorded');
+      await load();
+      return done;
+    } catch (error) { notice(String(error.message || error), true); return null; }
+  }
+
+  async function compose() {
+    const ident = editorValue(id('id'));
+    if (!ident) { notice('open a ' + cfg.noun + ' before composing a message', true); return; }
+    const form = node('mail-form');
+    if (!form) return;
+    const data = new FormData(form);
+    try {
+      const created = await api(cfg.api + '/' + encodeURIComponent(ident) + '/emails', {
+        method: 'POST', body: {
+          subject: String(data.get('subject') || ''),
+          body: String(data.get('body') || ''),
+          recipients: String(data.get('recipients') || '').split(',').map((entry) => entry.trim()).filter(Boolean),
+          hold: data.get('hold') === 'on',
+        },
+      });
+      form.reset();
+      notice('composed ' + created.id + ' · ' + (created.held ? 'held' : 'queued') +
+        ' · sending is its own decision');
+      await loadMails();
+    } catch (error) { notice(String(error.message || error), true); }
+  }
+
+  return { cfg, model, fill, load, loadMails, render, renderMails, renderPage,
+    open: openRequest, save, remove: removeRequest, restore: restoreRequest, publish, review, compose };
 }
+
+function bindRequestPanel(panel) {
+  const { cfg } = panel;
+  const id = (name) => cfg.prefix + '-' + name;
+  const on = (name, event, handler) => { const node = $(id(name)); if (node) node.addEventListener(event, handler); };
+  on('search', 'submit', (event) => { event.preventDefault(); act(panel.load, 'search applied'); });
+  on('form', 'submit', (event) => { event.preventDefault(); panel.save(); });
+  on('delete', 'click', () => panel.remove());
+  on('publish', 'click', () => panel.publish('publish'));
+  on('unpublish', 'click', () => panel.publish('unpublish'));
+  on('review-approve', 'click', () => panel.review('approve'));
+  on('review-reject', 'click', () => {
+    if (confirm('Reject this ' + cfg.noun + '?')) panel.review('reject');
+  });
+  on('prev', 'click', async () => {
+    panel.model.page.offset = Math.max(0, panel.model.page.offset - panel.model.page.limit);
+    await panel.load();
+  });
+  on('next', 'click', async () => {
+    if (!panel.model.page.hasMore) return;
+    panel.model.page.offset += panel.model.page.limit;
+    await panel.load();
+  });
+  on('page-size', 'change', async () => {
+    panel.model.page.limit = Math.max(1, Math.min(Number(editorValue(id('page-size'))) || 20, 100));
+    panel.model.page.offset = 0;
+    await panel.load();
+  });
+  on('mail-form', 'submit', (event) => { event.preventDefault(); panel.compose(); });
+  // The type switch: one place to administer requests, two lists that never mix.
+  const switch_ = $(id('show'));
+  if (switch_) {
+    switch_.addEventListener('click', () => {
+      state.activeRequestPanel = cfg.type;
+      renderRequestSwitch();
+      panel.load();
+    });
+  }
+  const other = $(id('show-other'));
+  if (other) {
+    other.addEventListener('click', () => {
+      state.activeRequestPanel = cfg.type === 'rfq' ? 'supplier_request' : 'rfq';
+      renderRequestSwitch();
+      const target = requestPanels[state.activeRequestPanel];
+      if (target) target.load();
+    });
+  }
+}
+
+function renderRequestSwitch() {
+  for (const panel of Object.values(requestPanels)) {
+    const section = $(panel.cfg.prefix + '-panel');
+    if (section) section.classList.toggle('hidden', state.activeRequestPanel !== panel.cfg.type);
+    const active = $(panel.cfg.prefix + '-show');
+    if (active) active.className = state.activeRequestPanel === panel.cfg.type ? 'primary' : 'ghost';
+    const other = $(panel.cfg.prefix + '-show-other');
+    if (other) other.className = 'ghost';
+  }
+  const counts = $('request-switch-counts');
+  if (counts) {
+    const rfq = requestPanels.rfq ? requestPanels.rfq.model.page.total : 0;
+    const sr = requestPanels.supplier_request ? requestPanels.supplier_request.model.page.total : 0;
+    counts.textContent = rfq + ' RFQ(s) · ' + sr + ' supplier request(s)';
+  }
+}
+
 /* The one control that closes the measured gap: a refusal that names an approval is answered
    here, in the owner's own session, and then the exact call is retried once. */
 function approvalNeeded(error) {
@@ -844,135 +1278,19 @@ function approvalPanel(host, error, retry, label) {
     (approval.approve_via || 'POST /v1/owner/approvals') + '.' }),
   el('div', { class: 'row' }, button));
 }
-async function loadRfq() {
-  const note = $('rfq-note');
-  const params = new URLSearchParams();
-  for (const [key, value] of new FormData($('rfq-search')).entries()) {
-    if (String(value).trim()) params.set(key, String(value).trim());
-  }
-  params.set('limit', String(state.rfqPage.limit));
-  params.set('offset', String(state.rfqPage.offset));
-  try {
-    const data = await api('/v1/owner/rfq?' + params.toString());
-    state.rfq = Array.isArray(data.items) ? data.items : [];
-    state.rfqCapabilities = data.capabilities || {};
-    state.rfqPage.total = Number(data.total) || state.rfq.length;
-    state.rfqPage.page = Number(data.page) || 1;
-    state.rfqPage.hasMore = Boolean(data.has_more);
-    renderRfq();
-    note.className = 'muted';
-    const from = state.rfqPage.total ? state.rfqPage.offset + 1 : 0;
-    note.textContent = from + '–' + (state.rfqPage.offset + state.rfq.length) + ' of ' +
-      state.rfqPage.total + ' request(s) · page ' + state.rfqPage.page + ' · narrowed by the ' +
-      (data.filtered_by || 'bridge') + ' over ' + (data.bridge_route || 'the bridge route') + '.';
-  } catch (error) {
-    state.rfq = [];
-    state.rfqCapabilities = {};
-    renderRfq();
-    note.className = 'bad';
-    note.textContent = 'RFQ administration refused by the bridge: ' + String(error.message || error);
-  }
-  const deleteButton = $('rfq-delete');
-  deleteButton.disabled = !editorValue('rfq-id');
-  deleteButton.title = deleteButton.disabled
-    ? 'Open a request from the table first.'
-    : 'Soft delete at the bridge: the request is archived and stays restorable.';
-  renderRfqPage();
+// The two panels, from one implementation. Both lists load at boot so the switch reports real
+// counts; the switch itself only decides which panel is on screen.
+for (const cfg of REQUEST_PANELS) {
+  requestPanels[cfg.key] = requestPanel(cfg);
+  bindRequestPanel(requestPanels[cfg.key]);
 }
-function renderRfqPage() {
-  const label = $('rfq-page');
-  if (label) {
-    label.textContent = 'page ' + state.rfqPage.page + ' · ' + state.rfqPage.total + ' matching request(s)';
-  }
-  if ($('rfq-prev')) $('rfq-prev').disabled = state.rfqPage.offset <= 0;
-  if ($('rfq-next')) $('rfq-next').disabled = !state.rfqPage.hasMore;
-}
-function renderRfq() {
-  const body = $('rfq-rows');
-  body.textContent = '';
-  for (const row of state.rfq) {
-    const open = el('button', { class: 'ghost', text: 'open' });
-    open.addEventListener('click', () => act(() => openRfq(row.id), 'request loaded'));
-    const edit = el('button', { class: 'ghost', text: 'edit' });
-    edit.addEventListener('click', () => { fillRfq(row); notice('editing ' + row.id + ' at revision ' + row.revision); });
-    const remove = el('button', { class: 'ghost bad', text: 'delete' });
-    remove.addEventListener('click', () => { fillRfq(row); notice('press delete again in the editor to remove ' + row.id); });
-    const restore = el('button', { class: 'ghost', text: 'restore' });
-    restore.addEventListener('click', async () => {
-      try {
-        const done = await restoreRfq(row.id);
-        if (done) { notice(row.id + ' restored · ' + done.collection); await loadRfq(); }
-      } catch (error) { notice(String(error.message || error), true); }
-    });
-    const actions = [open, edit];
-    if (row.collection === 'archived') actions.push(restore); else actions.push(remove);
-    body.append(el('tr', {},
-      el('td', {}, el('code', { text: row.id }), el('div', { class: 'muted', text: row.reference || '' })),
-      el('td', { text: row.title.en || row.title.ar }),
-      el('td', { class: 'muted', text: row.company.en || row.company.ar }),
-      el('td', { class: 'muted', text: row.sector.en || row.sector.ar }),
-      el('td', { text: row.platform || '—' }),
-      el('td', { text: row.status + ' · r' + row.revision + (row.collection === 'archived' ? ' · archived' : '') }),
-      el('td', { class: 'muted', text: row.expiry || '—' }),
-      el('td', { class: 'muted', text: row.updated_at || '—' }),
-      el('td', {}, el('div', { class: 'row' }, actions))));
-  }
-  if (!state.rfq.length) {
-    body.append(el('tr', {}, el('td', { class: 'muted', colspan: '9', text: 'No request to show.' })));
-  }
-}
-async function openRfq(id) {
-  const row = await api('/v1/owner/rfq/' + encodeURIComponent(id));
-  fillRfq(row);
-  notice('opened ' + row.id + ' at revision ' + row.revision + ' (' + row.collection + ')');
-  return row;
-}
-async function deleteRfq() {
-  const id = editorValue('rfq-id');
-  if (!id) { notice('open a request from the table first', true); return; }
-  const host = $('rfq-approval');
-  const run = async () => {
-    try {
-      const done = await api('/v1/owner/rfq/' + encodeURIComponent(id), { method: 'DELETE' });
-      notice('deleted ' + done.id + ' · archived, still restorable');
-      fillRfq(null);
-      await loadRfq();
-    } catch (error) {
-      if (approvalNeeded(error)) { approvalPanel(host, error, run, 'delete ' + id); return; }
-      notice(String(error.message || error), true);
-    }
-  };
-  await run();
-}
-async function restoreRfq(id) {
-  try {
-    const done = await api('/v1/owner/rfq/' + encodeURIComponent(id) + '/restore', { method: 'POST', body: {} });
-    notice('restored ' + done.id + ' · ' + done.collection);
-    return done;
-  } catch (error) {
-    if (approvalNeeded(error)) {
-      approvalPanel($('rfq-approval'), error, () => restoreRfq(id), 'restore ' + id);
-      return null;
-    }
-    throw error;
-  }
-}
-async function saveRfq() {
-  const body = {
-    id: editorValue('rfq-id'), revision: Number(editorValue('rfq-revision') || 0),
-    target: editorValue('rfq-target'), kind: editorValue('rfq-kind'), expiry: editorValue('rfq-expiry'),
-  };
-  for (const field of ['title', 'company', 'sector', 'location']) {
-    body[field] = { ar: editorValue('rfq-' + field + '-ar'), en: editorValue('rfq-' + field + '-en') };
-  }
-  body.description = { ar: richHtml('rfq-desc-ar'), en: richHtml('rfq-desc-en') };
-  if (!body.id) delete body.id;
-  try {
-    const saved = await api('/v1/owner/rfq', { method: 'POST', body });
-    notice('saved ' + saved.id + ' at revision ' + saved.revision + ' (' + saved.status + ')');
-    fillRfq(null);
-    await loadRfq();
-  } catch (error) { notice(String(error.message || error), true); }
+state.activeRequestPanel = 'rfq';
+// Before the first list call, so the panel that is not active is never painted: the switch owns
+// which list is on screen, from the first frame.
+renderRequestSwitch();
+async function loadRequests() {
+  await Promise.allSettled([requestPanels.rfq.load(), requestPanels.supplier_request.load()]);
+  renderRequestSwitch();
 }
 
 $('login-form').addEventListener('submit', async (event) => {
@@ -1071,23 +1389,6 @@ async function submitBackup(body) {
 $('server-test').addEventListener('click', () => act(testConnectivity, 'connectivity checked'));
 $('server-readiness').addEventListener('click', () => act(readiness, 'readiness compared'));
 $('killswitch-arm').addEventListener('click', toggleKillSwitch);
-$('rfq-search').addEventListener('submit', (event) => { event.preventDefault(); act(loadRfq, 'search applied'); });
-$('rfq-form').addEventListener('submit', (event) => { event.preventDefault(); saveRfq(); });
-$('rfq-delete').addEventListener('click', () => deleteRfq());
-$('rfq-prev').addEventListener('click', async () => {
-  state.rfqPage.offset = Math.max(0, state.rfqPage.offset - state.rfqPage.limit);
-  await loadRfq();
-});
-$('rfq-next').addEventListener('click', async () => {
-  if (!state.rfqPage.hasMore) return;
-  state.rfqPage.offset += state.rfqPage.limit;
-  await loadRfq();
-});
-$('rfq-page-size').addEventListener('change', async () => {
-  state.rfqPage.limit = Math.max(1, Math.min(Number($('rfq-page-size').value) || 20, 100));
-  state.rfqPage.offset = 0;
-  await loadRfq();
-});
 // Rich-text toolbar: no inline handler, no library, only a formatting command on the field it names.
 for (const toolbar of document.querySelectorAll('.toolbar')) {
   toolbar.addEventListener('click', (event) => {
@@ -1211,6 +1512,104 @@ function asList(value) {
   return [];
 }
 
+/**
+ * One request panel, rendered from the shared definition.
+ *
+ * `prefix` is the only thing that differs between the RFQ panel and the supplier-request panel,
+ * which is the point: the structure, the controls and the ids are the same, so a test that runs
+ * against one runs against the other, and a fix to one is a fix to both.
+ */
+function requestPanelHtml(cfg) {
+  const p = cfg.prefix;
+  const id = (name) => '"' + p + '-' + name + '"';
+  return '<section id="' + p + '-panel"><h2>' + cfg.title + '</h2>'
+    + '<p class="muted">' + cfg.intro + '</p>'
+    + '<form id="' + p + '-search" class="row">'
+    + '<input name="q" placeholder="search id, title, company, sector, description" size="30" aria-label="Search ' + cfg.noun + 's">'
+    + '<select name="status" aria-label="Filter by status"><option value="">any status</option>'
+    + '<option value="pending_review">pending review</option><option value="approved">approved</option>'
+    + '<option value="rejected">rejected</option><option value="published">published</option>'
+    + '<option value="archived">archived</option></select>'
+    + platformSelect(p, true)
+    + '<input name="sector" placeholder="sector" size="10" aria-label="Filter by sector">'
+    + '<select name="collection" aria-label="Filter by collection"><option value="active" selected>active</option>'
+    + '<option value="archived">archived</option><option value="deleted">deleted</option>'
+    + '<option value="any">any collection</option></select>'
+    + '<input type="date" name="from" aria-label="Updated from"><input type="date" name="to" aria-label="Updated to">'
+    + '<button class="ghost" type="submit">search</button></form>'
+    + '<p id="' + p + '-note" class="muted" role="status">loading…</p>'
+    + '<div class="row"><button id="' + p + '-prev" class="ghost" type="button" disabled>‹ previous</button>'
+    + '<span id="' + p + '-page" class="muted">page 1</span>'
+    + '<button id="' + p + '-next" class="ghost" type="button" disabled>next ›</button>'
+    + '<select id="' + p + '-page-size" aria-label="Rows per page"><option>10</option>'
+    + '<option selected>20</option><option>50</option><option>100</option></select></div>'
+    + '<div id="' + p + '-approval" class="secret hidden" role="region" aria-live="polite"></div>'
+    + '<table><thead><tr><th>id</th><th>title</th><th>company</th><th>sector</th><th>platform</th>'
+    + '<th>state</th><th>deadline</th><th>updated</th><th></th></tr></thead><tbody id="' + p + '-rows"></tbody></table>'
+    + '<h2 class="spaced">Editor</h2>'
+    + '<p id="' + p + '-editor-title" class="muted">New ' + cfg.noun + '</p>'
+    + '<form id="' + p + '-form" class="stack">'
+    + '<input type="hidden" id="' + p + '-id" name="id">'
+    + '<input type="hidden" id="' + p + '-revision" name="revision" value="0">'
+    + '<input type="hidden" id="' + p + '-reference" name="reference">'
+    + '<div class="row"><label class="muted" for="' + p + '-target">publish to</label>'
+    + '<select id="' + p + '-target" name="target" aria-label="Publishing platform"></select>'
+    + '<label class="muted" for="' + p + '-kind">kind</label><select id="' + p + '-kind" name="kind" aria-label="Request kind">'
+    + '<option>supply</option><option>build</option><option>industry</option></select>'
+    + '<label class="muted" for="' + p + '-expiry">deadline</label>'
+    + '<input type="date" id="' + p + '-expiry" name="expiry" aria-label="Deadline"></div>'
+    + '<div class="row"><input id="' + p + '-title-ar" dir="rtl" placeholder="العنوان (عربي)" size="34" aria-label="Title Arabic">'
+    + '<input id="' + p + '-title-en" placeholder="title (english)" size="34" aria-label="Title English"></div>'
+    + '<div class="row"><input id="' + p + '-company-ar" dir="rtl" placeholder="الشركة (عربي)" size="34" aria-label="Company Arabic">'
+    + '<input id="' + p + '-company-en" placeholder="company (english)" size="34" aria-label="Company English"></div>'
+    + '<div class="row"><input id="' + p + '-sector-ar" dir="rtl" placeholder="القطاع (عربي)" size="34" aria-label="Sector Arabic">'
+    + '<input id="' + p + '-sector-en" placeholder="sector (english)" size="34" aria-label="Sector English"></div>'
+    + '<div class="row"><input id="' + p + '-location-ar" dir="rtl" placeholder="الموقع (عربي)" size="34" aria-label="Location Arabic">'
+    + '<input id="' + p + '-location-en" placeholder="location (english)" size="34" aria-label="Location English"></div>'
+    + '<label class="muted" for="' + p + '-desc-en">description (english) — rich text</label>'
+    + '<div class="row toolbar" data-for="' + p + '-desc-en"><button type="button" data-cmd="bold">B</button>'
+    + '<button type="button" data-cmd="italic">I</button>'
+    + '<button type="button" data-cmd="unorderedlist">• list</button>'
+    + '<button type="button" data-cmd="removeFormat">clear</button></div>'
+    + '<div id="' + p + '-desc-en" class="rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Description English"></div>'
+    + '<label class="muted" for="' + p + '-desc-ar">الوصف (عربي) — rich text</label>'
+    + '<div class="row toolbar" data-for="' + p + '-desc-ar"><button type="button" data-cmd="bold">B</button>'
+    + '<button type="button" data-cmd="italic">I</button>'
+    + '<button type="button" data-cmd="insertUnorderedList">• قائمة</button>'
+    + '<button type="button" data-cmd="removeFormat">مسح</button></div>'
+    + '<div id="' + p + '-desc-ar" class="rich" dir="rtl" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Description Arabic"></div>'
+    + '<div class="row spaced"><button class="primary" type="submit">save ' + cfg.noun + '</button>'
+    + '<button id="' + p + '-delete" class="ghost bad" type="button" disabled>delete</button>'
+    + (cfg.confirmDestructive
+      ? '<input id="' + p + '-confirm" placeholder="type DELETE &lt;id&gt;" size="24" autocomplete="off" aria-label="Deletion confirmation phrase">'
+      : '')
+    + '<button id="' + p + '-publish" class="ghost" type="button">publish</button>'
+    + '<button id="' + p + '-unpublish" class="ghost" type="button">unpublish</button>'
+    + '<button id="' + p + '-review-approve" class="ghost" type="button" disabled title="no owner-service route at the bridge">approve</button>'
+    + '<button id="' + p + '-review-reject" class="ghost bad" type="button" disabled title="no owner-service route at the bridge">reject</button>'
+    + '</div>'
+    + '<p class="muted">Delete is a real soft delete at the bridge: the ' + cfg.noun + ' is archived, '
+    + 'stays restorable, and needs a single-use owner approval that this page files in your own '
+    + 'session' + (cfg.confirmDestructive ? ', and a typed phrase before the call is made' : '')
+    + '. Search, platform, status, sector, date and paging filters are applied by the bridge; the '
+    + 'request type is applied by the Worker and reported on every answer. Publishing goes through '
+    + 'the bridge\'s own route and its own refusal is shown verbatim. Rich text is sanitised in this '
+    + 'page and refused again by the Worker and the bridge.</p></form>'
+    + '<h2 class="spaced">Email pipeline</h2>'
+    + '<p id="' + p + '-mail-note" class="muted">open a ' + cfg.noun + ' to see its messages</p>'
+    + '<table class="tight"><thead><tr><th>message</th><th>state</th><th>subject</th>'
+    + '<th>recipients</th><th></th></tr></thead><tbody id="' + p + '-mails"></tbody></table>'
+    + '<form id="' + p + '-mail-form" class="row spaced">'
+    + '<input name="subject" placeholder="subject" size="26" aria-label="Subject">'
+    + '<input name="recipients" placeholder="supplier@example.com" size="26" aria-label="Recipients">'
+    + '<input name="body" placeholder="message body" size="34" aria-label="Message body">'
+    + '<label class="muted"><input type="checkbox" name="hold" checked> hold before sending</label>'
+    + '<button class="ghost" type="submit">compose</button></form>'
+    + '<p class="muted">Composing never sends: the message is created and held, and sending it is a '
+    + 'separate call with its own confirmation. Both are the bridge\'s own email routes.</p>'
+    + '</section>';
+}
+
 export function consoleHtml(nonce) {
   const shell = [
     '<!doctype html><html lang="en"><head><meta charset="utf-8">',
@@ -1269,76 +1668,16 @@ export function consoleHtml(nonce) {
     '<button id="recovery-create" class="ghost">issue recovery code</button>',
     '<form id="recover-form" class="row"><input name="code" placeholder="recovery code" size="34">' +
       '<button class="ghost" type="submit">redeem</button></form></div></section>',
-    '<section id="rfq-panel"><h2>RFQ administration</h2>',
-    '<p class="muted">Every request row lives at the engineer bridge. This panel relays one call per ' +
-      'action and stores nothing; if the bridge refuses a call, its own error text is shown below.</p>',
-    '<form id="rfq-search" class="row">',
-    '<input name="q" placeholder="search id, title, company, sector, description" size="30" ' +
-      'aria-label="Search requests">',
-    '<select name="status" aria-label="Filter by status"><option value="">any status</option>' +
-      '<option value="pending_review">pending review</option><option value="approved">approved</option>' +
-      '<option value="rejected">rejected</option><option value="published">published</option>' +
-      '<option value="archived">archived</option></select>',
-    '<select name="target" id="rfq-filter-target" aria-label="Filter by platform">' +
-      '<option value="">any target</option></select>',
-    '<input name="sector" placeholder="sector" size="10" aria-label="Filter by sector">',
-    '<select name="collection" aria-label="Filter by collection"><option value="active" selected>active</option>' +
-      '<option value="archived">archived</option><option value="deleted">deleted</option>' +
-      '<option value="any">any collection</option></select>',
-    '<input type="date" name="from" aria-label="Updated from"><input type="date" name="to" aria-label="Updated to">',
-    '<button class="ghost" type="submit">search</button></form>',
-    '<p id="rfq-note" class="muted" role="status">loading…</p>',
-    '<div class="row"><button id="rfq-prev" class="ghost" type="button" disabled>‹ previous</button>' +
-      '<span id="rfq-page" class="muted">page 1</span>' +
-      '<button id="rfq-next" class="ghost" type="button" disabled>next ›</button>' +
-      '<select id="rfq-page-size" aria-label="Rows per page"><option>10</option>' +
-      '<option selected>20</option><option>50</option><option>100</option></select></div>',
-    '<div id="rfq-approval" class="secret hidden" role="region" aria-live="polite"></div>',
-    '<table><thead><tr><th>id</th><th>title</th><th>company</th><th>sector</th><th>platform</th>' +
-      '<th>state</th><th>deadline</th><th>updated</th><th></th></tr></thead><tbody id="rfq-rows"></tbody></table>',
-    '<h2 class="spaced">Editor</h2>',
-    '<p id="rfq-editor-title" class="muted">New request</p>',
-    '<form id="rfq-form" class="stack">',
-    '<input type="hidden" id="rfq-id" name="id"><input type="hidden" id="rfq-revision" name="revision" value="0">',
-    '<div class="row"><label class="muted" for="rfq-target">publish to</label>' +
-      '<select id="rfq-target" name="target" aria-label="Publishing platform"></select>',
-    '<label class="muted" for="rfq-kind">kind</label><select id="rfq-kind" name="kind" aria-label="RFQ kind">' +
-      '<option>supply</option><option>build</option><option>industry</option></select>',
-    '<label class="muted" for="rfq-expiry">deadline</label>' +
-      '<input type="date" id="rfq-expiry" name="expiry" aria-label="Deadline"></div>',
-    '<div class="row"><input id="rfq-title-ar" dir="rtl" placeholder="العنوان (عربي)" size="34" ' +
-      'aria-label="Title Arabic"><input id="rfq-title-en" placeholder="title (english)" size="34" ' +
-      'aria-label="Title English"></div>',
-    '<div class="row"><input id="rfq-company-ar" dir="rtl" placeholder="الشركة (عربي)" size="34" ' +
-      'aria-label="Company Arabic"><input id="rfq-company-en" placeholder="company (english)" size="34" ' +
-      'aria-label="Company English"></div>',
-    '<div class="row"><input id="rfq-sector-ar" dir="rtl" placeholder="القطاع (عربي)" size="34" ' +
-      'aria-label="Sector Arabic"><input id="rfq-sector-en" placeholder="sector (english)" size="34" ' +
-      'aria-label="Sector English"></div>',
-    '<div class="row"><input id="rfq-location-ar" dir="rtl" placeholder="الموقع (عربي)" size="34" ' +
-      'aria-label="Location Arabic"><input id="rfq-location-en" placeholder="location (english)" size="34" ' +
-      'aria-label="Location English"></div>',
-    '<label class="muted" for="rfq-desc-en">description (english) — rich text</label>',
-    '<div class="row toolbar" data-for="rfq-desc-en"><button type="button" data-cmd="bold">B</button>' +
-      '<button type="button" data-cmd="italic">I</button>' +
-      '<button type="button" data-cmd="insertUnorderedList">• list</button>' +
-      '<button type="button" data-cmd="removeFormat">clear</button></div>',
-    '<div id="rfq-desc-en" class="rich" contenteditable="true" role="textbox" aria-multiline="true" ' +
-      'aria-label="Description English"></div>',
-    '<label class="muted" for="rfq-desc-ar">الوصف (عربي) — rich text</label>',
-    '<div class="row toolbar" data-for="rfq-desc-ar"><button type="button" data-cmd="bold">B</button>' +
-      '<button type="button" data-cmd="italic">I</button>' +
-      '<button type="button" data-cmd="insertUnorderedList">• قائمة</button>' +
-      '<button type="button" data-cmd="removeFormat">مسح</button></div>',
-    '<div id="rfq-desc-ar" class="rich" dir="rtl" contenteditable="true" role="textbox" ' +
-      'aria-multiline="true" aria-label="Description Arabic"></div>',
-    '<div class="row spaced"><button class="primary" type="submit">save request</button>' +
-      '<button id="rfq-delete" class="ghost bad" type="button" disabled>delete</button></div>',
-    '<p class="muted">Delete is a real soft delete at the bridge: the request is archived, stays ' +
-      'restorable, and needs a single-use owner approval that this page files in your own session. ' +
-      'The search, platform, status, sector, date and paging filters are applied by the bridge, ' +
-      'before it slices the page. Rich text is sanitised in this page and refused again by the ' +
-      'Worker and the bridge.</p></form></section>',
+    '<section id="request-administration"><h2>Requests</h2>',
+    '<p class="muted">One place to administer both kinds of stored request. The switch decides ' +
+      'which list is on screen; the type is applied to every row this page shows and to every ' +
+      'total it reports, so a supplier request never appears in the RFQ list or the reverse.</p>',
+    '<div class="row"><button id="rfq-show" class="primary" type="button">RFQs</button>' +
+      '<button id="sr-show" class="ghost" type="button">supplier requests</button>' +
+      '<span id="request-switch-counts" class="muted" role="status"></span></div>',
+    requestPanelHtml(REQUEST_PANELS[0]),
+    requestPanelHtml(REQUEST_PANELS[1]),
+    '</section>',
     '<section id="backup-panel"><h2>Backup &amp; recovery center</h2>',
     '<p id="backup-note" class="muted">loading the platform registry…</p>',
     '<div class="row"><button id="backup-refresh" class="ghost">reload backups</button></div>',

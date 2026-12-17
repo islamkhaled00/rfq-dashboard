@@ -518,3 +518,138 @@ asserts `/api/ai/central/publish` answers `404`, which has been `405` since RC.2
 (`python -m unittest ai_bridge.test_service_admin_routes`) and is left untouched here, because
 the file was not in this unit's scope. `docs/rc2/REMOTE_ADMIN_MATRIX.md` §5.3 already recorded
 that it needs updating.
+
+---
+
+## 7. Post-fix measurement — RC.2.1, supplier requests
+
+RC.2.1 asked for a **Supplier Requests** panel with the same controls the console already has for
+RFQs, and the brief described the bridge side as: *supplier requests are RFQ records with
+`request_type: 'supplier_request'` and `SR-…` references, served by routes that mirror the RFQ
+ones under `/api/ai/supplier-requests…`*. Two thirds of that are measurable, and both were
+measured before anything was written. The third — the mirrored route family — does not exist in
+this tree.
+
+### 7.1 What the brief assumed, and what this bridge answers
+
+Measured with `owner-gateway/test_remote_admin_bridge.mjs` and the RC.2.1 end-to-end case in
+`owner-gateway/test_console_modules.mjs`, both against `python -m ai_bridge` on loopback:
+
+| Assumption in the brief | Measured | Evidence |
+|---|---|---|
+| `GET /api/ai/supplier-requests` mirrors `GET /api/ai/central/requests` | **`404`**, `text/plain: Not Found` — the path is not in `ai_bridge/server.py`'s explicit route list (`:2905-2934`) | `# measured GET /api/ai/supplier-requests → 404 text/plain "Not Found"` |
+| `POST /api/ai/supplier-requests…` mirrors the RFQ draft route | **`404`** for both authorities | measured row `supplier-request creation (mirrored family) 404 / 404` |
+| a record carries `request_type: 'supplier_request'` | **`422 {"error":"Invalid or active draft snapshot"}`** — `ai_bridge/central.py:validate_record` whitelists record fields and `request_type` is not among them | `# measured POST /api/ai/central/draft with request_type → 422` |
+| the type can be filtered at the bridge (`?request_type=`) | **`200`, the parameter is ignored** — every stored row comes back and nothing echoes the type | measured row `listing ?request_type= (service) 200 … 2 row(s), no request_type echoed` |
+| a supplier request exists as a stored record | **`201`** — an ordinary record whose `reporting.reference` starts with `SR-` is stored by the current bridge | `# measured POST /v1/owner/supplier-requests → 201 SR-YUZWJ9Z0` |
+
+So there is **no bridge route to invent around**, and no field to send. The console therefore
+does not guess: it probes the mirrored family, uses it when it answers, and otherwise types a row
+from the `SR-…` reference the bridge *does* store — reporting which of the two happened on every
+answer (`bridge_family`, `probe`, `type_source`, `type_filtered_by`).
+
+### 7.2 The adaptation, in one paragraph each
+
+**Routes.** `GET /api/ai/supplier-requests?limit=1` is probed once per origin (30 s cache, so a
+panel does not turn into a load generator). `200` → every supplier-request operation uses the
+mirrored family and the record is written with `request_type: 'supplier_request'`. `404` → the
+operations use `/api/ai/central/…`, the family the bridge publishes, and the record is written
+without the field the bridge would reject. The probe result travels to the page verbatim, so
+`404 Not Found` is visible as such instead of being smoothed into a generic error.
+
+**Type.** `requestTypeOf(row)` prefers `record.request_type` when the bridge reports it, falls
+back to a `^SR-` reference, and returns `other` for a declared type this console does not
+administer — so a future third kind of request appears in *neither* list rather than leaking into
+the RFQ one by default. Each list applies the predicate to every row the bridge returned
+(`type_filtered_by: console`) and reports both counts (`totals.rfq`,
+`totals.supplier_request`), so "12 RFQs, 3 supplier requests" is two measurements, not one.
+
+**Paging.** A typed list cannot be built from one untargeted bridge page, so when the type must
+be applied by the console the store is read in bridge pages of 200 (`SCAN_PAGE`), capped at 4000
+rows and 20 calls, and the window is sliced from the typed set. `total`, `page` and `has_more`
+describe the typed set; `census_complete` says whether the scan finished. `limit` in the answer
+is the page size the owner asked for, and `type_filtered_by` says who applied the type — the
+bridge could not.
+
+### 7.3 The measured table (this bridge, loopback, throw-away data directory)
+
+```
+operation                                                     status   note
+GET  /api/ai/supplier-requests?limit=1            (service)     404    text/plain "Not Found"
+POST /api/ai/supplier-requests                    (owner/svc)   404    no such route in this revision
+POST /api/ai/central/draft with request_type      (owner/svc)   422    "Invalid or active draft snapshot"
+GET  /api/ai/central/requests?request_type=…      (service)     200    parameter ignored, no type echoed
+console GET  /v1/owner/supplier-requests                        200    family "shared", probe 404, totals per type
+console POST /v1/owner/supplier-requests                        201    SR-… typed by reference_prefix
+console POST /v1/owner/supplier-requests (edit, revision>0)     200    revision bumped
+console DELETE /v1/owner/supplier-requests/{id} (no phrase)     422    confirmation_required
+console DELETE /v1/owner/supplier-requests/{id} (phrase)        428    approval_required: delete_rfq
+console DELETE /v1/owner/supplier-requests/{id} (approved)      200    collection: archived
+console DELETE …/{id} (approval already spent)                  428    one approval, one deletion
+console POST /v1/owner/supplier-requests/{id}/restore           428 → 200    approval_required: restore_rfq → active
+console POST /v1/owner/supplier-requests/{id}/publish           428    approval_required: publish_rfq
+console POST /v1/owner/approvals {tool: publish_rfq}            422    not_approvable_from_console
+console POST /v1/owner/supplier-requests/{id}/review            404    no owner service route for /api/ai/central/review
+console POST /v1/owner/supplier-requests/{id}/emails            201    compose → submit → hold ("held")
+console POST …/emails/{mail}/release                            200    "queued"
+console POST …/emails/{mail}/send                               428    approval_required: send_email
+console POST …/emails/{mail-from-another-request}/hold          409    mail_not_in_request
+console GET  /v1/owner/supplier-requests  (no session)          401    owner_authentication_required
+console POST /v1/owner/supplier-requests  (session, no x-csrf)  403    csrf_required
+```
+
+### 7.4 New rows for the matrix (§1)
+
+| # | Operation | Endpoint | Method | Scope | Console status | Evidence |
+|---|---|---|---|---|---|---|
+| 23 | Supplier-request listing | mirrored `GET /api/ai/supplier-requests` **absent**; falls back to `GET /api/ai/central/requests` | GET | `rfq.read` | **IMPLEMENTED** — `GET /v1/owner/supplier-requests` (`console-api.js:listRequestPage`) | probe `404`; console `200`, `bridge_family: shared`, typed totals |
+| 24 | Supplier-request creation | `POST /api/ai/central/draft` `revision: 0`; mirrored `POST /api/ai/supplier-requests` when it exists | POST | `rfq.create` | **IMPLEMENTED** | `201`, `SR-…`, `type_source: reference_prefix` (no `request_type` sent: it would be `422`) |
+| 25 | Supplier-request editing | same route, `revision > 0` | POST | `rfq.update` | **IMPLEMENTED** | `200`, revision bumped |
+| 26 | Supplier-request deletion | `DELETE /api/ai/central/{id}` + typed phrase + `delete_rfq` approval | DELETE | `rfq.delete` | **IMPLEMENTED** | `422` without the phrase, `428` without the approval, `200` archived, `428` on replay |
+| 27 | Supplier-request restore | `POST /api/ai/central/{id}/restore` + `restore_rfq` approval | POST | `rfq.restore` | **IMPLEMENTED** | `428 → 200`, `collection: active` |
+| 28 | Supplier-request publish / unpublish | `POST /api/ai/rfqs/{id}/publish`, `…/unpublish` (one route for both types) | POST | `rfq.publish` / `rfq.unpublish` | **WIRED, REFUSED BY THE BRIDGE** | `428 approval_required: publish_rfq`; the console may not file that approval (`422 not_approvable_from_console`) |
+| 29 | Supplier-request approve / reject | `POST /api/ai/central/review` is owner-session only | POST | — | **BLOCKED AT THE BRIDGE** — control present and disabled, `capabilities.review: false` | `404 not_found: no owner service route for /api/ai/central/review` |
+| 30 | Supplier-request email: hold + independent send | `GET|POST /api/ai/emails`, `POST …/{id}/{submit,hold,release,send}` | GET/POST | `mail.read` / `mail.hold` / `mail.send` | **IMPLEMENTED (hold), SEND REFUSED BY THE BRIDGE** | compose `201` (draft→pending_approval→held), release `200 queued`, send `428 approval_required: send_email` |
+| 31 | Request-type separation and totals | console-side predicate over the record (`request_type`, else `SR-…`), reported per answer | — | — | **IMPLEMENTED** | `totals.rfq` / `totals.supplier_request` in both lists; `type_filtered_by: console`; a declared foreign type is `other` and appears in neither |
+| 32 | Type switch | one page-level switch, one implementation built twice | — | owner session | **IMPLEMENTED** | browser pass: `"the type switch moves between the two lists and reports both totals"` |
+
+### 7.5 What is still not available, stated plainly
+
+* **A record-level approve/reject.** `POST /api/ai/central/review` exists for the owner session
+  and has no owner-service route; a service call is `404`. The panels' `approve` / `reject`
+  buttons exist, are `disabled`, and carry that measured reason. The approve/reject the console
+  *does* offer is the owner-approval gate on destructive calls (§1 row 12), and it works for
+  supplier requests exactly as it does for RFQs — the same `delete_rfq` / `restore_rfq` tools.
+* **A completed publish.** The bridge demands a `publish_rfq` approval, and its
+  `APPROVABLE_TOOLS` (`backup_create`, `delete_rfq`, `restore_rfq`) does not let the console file
+  one: measured `422 not_approvable_from_console`. The panel therefore shows the bridge's `428`
+  and cannot finish. Widening that list is a bridge decision, not a console one.
+* **A completed send.** `send_email` is refused `428` for the same reason. Composing and holding
+  are real (`201` / `held`); sending past the hold is a bridge approval the console may not file.
+
+### 7.6 Verification this unit ran
+
+```bash
+node --test owner-gateway/test_console_modules.mjs        # 43/43  (was 35/35)
+node owner-gateway/supplier-requests-browser-check.mjs    # 12 steps, real Chromium, real bridge
+node owner-gateway/console-modules-browser-check.mjs      # 18 steps, still green
+node owner-gateway/test_remote_admin_bridge.mjs           # 31 measured operations
+```
+
+The end-to-end case in `test_console_modules.mjs` starts `python -m ai_bridge`, measures the
+mirrored family (`404`) and the discarded field (`422`), then creates, edits, deletes (with the
+typed phrase and the single-use approval), restores, publishes (`428`), reviews (`404`) and holds
+a message through the **real** bridge — 15 `# measured` lines, every assertion on a real status
+code. The Chromium pass signs in through the page's own form, proves both panels render, moves the
+type switch, creates → edits → deletes a supplier request, and checks that an unauthenticated
+caller gets `401`, a session without its CSRF token gets `403`, the DOM carries no secret and no
+storage, and there is not one page exception or script error.
+
+### 7.7 A stale harness, repaired
+
+§6.4 recorded `test_remote_admin_bridge.mjs` as stale and out of that unit's scope. It is in this
+unit's scope, so the six assertions that had drifted past RC.2-E were corrected and the RC.2.1
+measurements added: `/api/ai/central/publish` was asserted `404` and is `405`; Excel export `404`,
+now `403` for an owner session; the console's RFQ list and create were asserted `404` and are
+`200` / `201`; the console delete was asserted `501 bridge_endpoint_missing` and is
+`428 approval_required`. The script now runs to the end and prints 31 measured operations.

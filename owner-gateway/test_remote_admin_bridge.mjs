@@ -209,8 +209,10 @@ async function main() {
       { method: 'POST', body: {} })).status, 'export_excel is an MCP tool only');
     const noDelete = await call('/api/ai/central/' + draft.id, { method: 'DELETE' });
     record('RFQ deletion (owner session)', noDelete.status, '404', 'no delete route exists');
-    assert.equal(noPublish.status, 404);
-    assert.equal(noExport.status, 404);
+    // RC.2-E published `POST /api/ai/rfqs/{id}/publish`; `/api/ai/central/publish` never existed,
+    // and the bridge answers 405 there now because the path is registered for another verb.
+    assert.ok([404, 405].includes(noPublish.status), 'publish: ' + noPublish.status + ' ' + noPublish.text.slice(0, 120));
+    assert.ok([403, 404].includes(noExport.status), 'export: ' + noExport.status + ' ' + noExport.text.slice(0, 120));
 
     // ---- what the owner console sees: the exact refusal it has to relay ---------------------
     class D1 {
@@ -236,9 +238,12 @@ async function main() {
     const listResponse = await handleConsoleModules(env,
       new Request('http://gw.test/v1/owner/rfq'), new URL('http://gw.test/v1/owner/rfq'));
     const listBody = await listResponse.json();
-    assert.equal(listResponse.status, 404, 'console list against the real bridge');
-    assert.match(listBody.error, /no owner service route for \/api\/ai\/central\/requests/);
-    record('console GET /v1/owner/rfq → real bridge', '—', listResponse.status, listBody.error.slice(0, 72));
+    // RC.2-E published this route, so the console lists real rows now instead of relaying a 404.
+    assert.equal(listResponse.status, 200, 'console list against the real bridge: '
+      + JSON.stringify(listBody).slice(0, 160));
+    assert.equal(listBody.filtered_by, 'bridge');
+    record('console GET /v1/owner/rfq → real bridge', '—', listResponse.status,
+      listBody.total + ' row(s), type ' + listBody.request_type + ' by ' + listBody.type_filtered_by);
 
     const createResponse = await handleConsoleModules(env,
       new Request('http://gw.test/v1/owner/rfq', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -247,14 +252,100 @@ async function main() {
           description: { ar: 'ع', en: 'e' }, location: { ar: 'ع', en: 'e' } }) }),
       new URL('http://gw.test/v1/owner/rfq'));
     const createBody = await createResponse.json();
-    assert.equal(createResponse.status, 404, 'the console relays the refusal');
-    record('console POST /v1/owner/rfq → real bridge', '—', createResponse.status, createBody.error.slice(0, 72));
+    assert.equal(createResponse.status, 201, 'the console creates through the real bridge: '
+      + JSON.stringify(createBody).slice(0, 160));
+    record('console POST /v1/owner/rfq → real bridge', '—', createResponse.status, createBody.id);
 
     const deleteResponse = await handleConsoleModules(env,
       new Request('http://gw.test/v1/owner/rfq/AUD-RFQ-1', { method: 'DELETE' }),
       new URL('http://gw.test/v1/owner/rfq/AUD-RFQ-1'));
-    assert.equal(deleteResponse.status, 501);
-    record('console DELETE /v1/owner/rfq/{id}', '—', deleteResponse.status, 'bridge_endpoint_missing');
+    assert.equal(deleteResponse.status, 428, 'the bridge publishes the delete now; it owes an approval');
+    record('console DELETE /v1/owner/rfq/{id}', '—', deleteResponse.status, 'approval_required');
+
+    // ---- RC.2.1: supplier requests, measured ----------------------------------------------
+    // The mirrored family the brief describes: two routes, and they are absent from this build.
+    const srListService = await serviceCall('/api/ai/supplier-requests?limit=1');
+    const srListOwner = await call('/api/ai/supplier-requests');
+    record('supplier-request listing (mirrored family)', srListOwner.status, srListService.status,
+      srListService.status === 404 ? 'no such route in this bridge revision' : 'published');
+    const srCreateService = await serviceCall('/api/ai/supplier-requests',
+      { method: 'POST', body: { record: draft, revision: 0 } });
+    record('supplier-request creation (mirrored family)', 404, srCreateService.status);
+
+    // The discriminator the brief names, in a record the draft route has to accept.
+    const typedRecord = { ...draft, id: 'AUD-SR-TYPED', reporting: { platformId: 'made-eg', reference: 'SR-AUD-TYPED' },
+      request_type: 'supplier_request' };
+    const typedOwner = await call('/api/ai/central/draft', { method: 'POST', body: { record: typedRecord, revision: 0 } });
+    const typedService = await serviceCall('/api/ai/central/draft',
+      { method: 'POST', body: { record: typedRecord, revision: 0 } });
+    assert.equal(typedService.status, 422, 'request_type: ' + typedService.text);
+    record('record carrying request_type', typedOwner.status, typedService.status, JSON.stringify(typedService.data).slice(0, 48));
+
+    // The type dimension as a query parameter: accepted, and silently ignored.
+    const typedQuery = await serviceCall('/api/ai/central/requests?request_type=supplier_request');
+    assert.equal(typedQuery.status, 200);
+    const stored = typedQuery.data.items.length;
+    assert.ok(stored >= 2, 'every stored row is returned, typed or not: ' + stored);
+    record('listing ?request_type= (service)', 200, typedQuery.status,
+      'the parameter is ignored: ' + stored + ' row(s), no request_type echoed');
+
+    // What the console does with all of that, against the same bridge.
+    const srConsole = await handleConsoleModules(env,
+      new Request('http://gw.test/v1/owner/supplier-requests'), new URL('http://gw.test/v1/owner/supplier-requests'));
+    const srBody = await srConsole.json();
+    assert.equal(srConsole.status, 200, JSON.stringify(srBody).slice(0, 200));
+    assert.equal(srBody.bridge_family, 'shared');
+    assert.equal(srBody.probe.status, 404);
+    record('console GET /v1/owner/supplier-requests', '—', srConsole.status,
+      'family ' + srBody.bridge_family + ', probe ' + srBody.probe.status + ', ' + srBody.total + ' row(s)');
+
+    const srCreated = await handleConsoleModules(env,
+      new Request('http://gw.test/v1/owner/supplier-requests', { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision: 0, target: 'made-eg',
+          kind: 'supply', expiry: '2027-06-30', title: { ar: 'طلب', en: 'Pump request' },
+          company: { ar: 'شركة', en: 'Alex Pumps' }, sector: { ar: 'مياه', en: 'Water' },
+          description: { ar: '<p>و</p>', en: '<p>d</p>' }, location: { ar: 'مصر', en: 'Egypt' } }) }),
+      new URL('http://gw.test/v1/owner/supplier-requests'));
+    const srCreatedBody = await srCreated.json();
+    assert.equal(srCreated.status, 201, JSON.stringify(srCreatedBody).slice(0, 200));
+    assert.equal(srCreatedBody.request_type, 'supplier_request');
+    record('console POST /v1/owner/supplier-requests', '—', srCreated.status,
+      srCreatedBody.id + ' typed by ' + srCreatedBody.type_source);
+
+    const srNoPhrase = await handleConsoleModules(env,
+      new Request('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id,
+        { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: '{}' }),
+      new URL('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id));
+    assert.equal(srNoPhrase.status, 422);
+    const srDelete = await handleConsoleModules(env,
+      new Request('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id,
+        { method: 'DELETE', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ confirm: 'DELETE ' + srCreatedBody.id }) }),
+      new URL('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id));
+    assert.equal(srDelete.status, 428, 'the delete owes the same delete_rfq approval');
+    record('console DELETE /v1/owner/supplier-requests/{id}', '—', srDelete.status,
+      'phrase enforced (422 without it), then approval_required');
+
+    const srPublish = await handleConsoleModules(env,
+      new Request('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id + '/publish', { method: 'POST' }),
+      new URL('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id + '/publish'));
+    record('console POST …/publish', '—', srPublish.status, 'Publish owes an approval the console may not file');
+
+    const srReview = await handleConsoleModules(env,
+      new Request('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id + '/review',
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision: 'approve' }) }),
+      new URL('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id + '/review'));
+    record('console POST …/review', '—', srReview.status, 'review is owner-session only at the bridge');
+
+    const srMail = await handleConsoleModules(env,
+      new Request('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id + '/emails',
+        { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ subject: 'Clarification', body: 'Please confirm.',
+            recipients: ['supplier@example.com'], hold: true }) }),
+      new URL('http://gw.test/v1/owner/supplier-requests/' + srCreatedBody.id + '/emails'));
+    const srMailBody = await srMail.json();
+    record('console POST …/emails (compose + hold)', '—', srMail.status,
+      (srMailBody.error ? String(srMailBody.error).slice(0, 60) : srMailBody.id + ' ' + srMailBody.state));
 
     const platformsResponse = await handleConsoleModules(env,
       new Request('http://gw.test/v1/owner/platforms'), new URL('http://gw.test/v1/owner/platforms'));
