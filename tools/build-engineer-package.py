@@ -481,7 +481,9 @@ def frontend_dist_skip(relative):
     new archive is written to. Its name is the one thing this builder itself creates, so it
     is excluded by pattern; any other archive still trips the deny-list.
     """
-    return relative.startswith(f'{PACKAGE_NAME}-') and relative.endswith('.zip')
+    # Any release archive is never frontend payload: RC.2 packages live beside the build output,
+    # and a sibling package must never be swept into this one.
+    return relative.upper().startswith('RFQ-') and relative.lower().endswith('.zip')
 
 
 def _reject(path: str):
