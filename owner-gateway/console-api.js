@@ -340,11 +340,18 @@ async function fingerprint(secret) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Bridge transport. The service credential is attached here and only here.
+// Bridge transport. Two credentials, two surfaces: the service key never travels on the
+// owner-approval route (the bridge refuses it there) and an owner assertion never travels
+// anywhere else.
 // ---------------------------------------------------------------------------------------------
 
 class ModuleError extends Error {
-  constructor(status, error, detail = '') { super(error); this.status = status; this.error = error; this.detail = detail; }
+  constructor(status, error, detail = '', payload = null) {
+    super(error); this.status = status; this.error = error; this.detail = detail;
+    // The bridge's own body survives the trip, so a 428 can carry the structured approval the
+    // page needs instead of a sentence it would have to parse.
+    this.payload = payload;
+  }
 }
 
 function serviceCredential(env) {
@@ -354,6 +361,74 @@ function serviceCredential(env) {
     throw new ModuleError(503, 'owner_service_credential_must_be_distinct');
   }
   return key;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Owner-session approvals: the one thing the console must not be able to do for itself.
+//
+// A full database copy (and a deletion, and a restore) needs an approval bound to the exact
+// operation. The service credential can *request* such an operation but can never grant it, so
+// the decision is taken here, in a request the Worker has already authenticated as the owner,
+// and signed with a secret that is neither the service key nor the Owner Master token. The
+// bridge verifies the signature, the freshness, the single use and the digest before it files
+// anything, and refuses a request that carries the service key outright.
+// ---------------------------------------------------------------------------------------------
+
+/** The approval signing secret. Distinct from every other credential in this Worker. */
+function approvalCredential(env) {
+  const key = String(env.OWNER_APPROVAL_KEY || '');
+  if (key.length < 24) {
+    throw new ModuleError(503, 'owner_approval_key_missing',
+      'set OWNER_APPROVAL_KEY (>= 24 characters) on both the Worker and the bridge');
+  }
+  if (key === env.OWNER_SERVICE_KEY || key === env.OWNER_TOKEN || key === env.VERIFY_SECRET) {
+    throw new ModuleError(503, 'owner_approval_key_must_be_distinct');
+  }
+  return key;
+}
+
+function base64url(bytes) {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function signText(key, text) {
+  const imported = await crypto.subtle.importKey('raw', new TextEncoder().encode(key),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', imported, new TextEncoder().encode(text));
+  return base64url(new Uint8Array(signature));
+}
+
+/**
+ * Who is approving, in a form the bridge can record.
+ *
+ * `adminAuth` admits exactly two owner authorities: the Owner Master bearer, or a session cookie
+ * it verified against D1. A request with no bearer therefore arrived with a session, and the
+ * id is a keyed digest of that session's own token - enough to name the session in the approval
+ * and audit rows, useless as a credential.
+ */
+async function approvalActor(env, request) {
+  if (request.headers.get('authorization')) return { via: 'owner-master', actor: 'owner-master' };
+  const cookie = String(request.headers.get('cookie') || '');
+  const match = /(?:^|;\s*)rfq_owner_admin=([^;]+)/.exec(cookie);
+  if (!match) {
+    // adminAuth cannot have succeeded without one of the two; refuse rather than invent an id.
+    throw new ModuleError(503, 'owner_session_unattributed',
+      'the request carries no owner session this Worker can name');
+  }
+  const digest = await signText(String(env.SIGNING_KEY || ''), 'approval-actor:' + match[1]);
+  return { via: 'owner-session', actor: 'session-' + digest.slice(0, 16) };
+}
+
+/** One signed decision: the whole request travels inside the signature. */
+async function mintApproval(env, claims) {
+  const key = approvalCredential(env);
+  const nonce = [...crypto.getRandomValues(new Uint8Array(8))]
+    .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  const body = { issued_at: Math.floor(Date.now() / 1000), nonce, ...claims };
+  const encoded = base64url(new TextEncoder().encode(JSON.stringify(body)));
+  return encoded + '.' + await signText(key, encoded);
 }
 
 async function readJson(response, limit = 262144) {
@@ -368,23 +443,30 @@ async function readJson(response, limit = 262144) {
  * redirect:'manual' is not decoration: a 30x from the bridge would otherwise let it forward the
  * owner service credential to whatever host it named.
  */
-export async function bridgeCall(env, path, { method = 'GET', body, timeoutMs = 8000, origin } = {}) {
+export async function bridgeCall(env, path, { method = 'GET', body, timeoutMs = 8000, origin, credential } = {}) {
   const base = origin || await resolveBridgeOrigin(env);
   if (!base) throw new ModuleError(503, 'bridge_not_configured');
   if (!path.startsWith('/api/ai/')) throw new ModuleError(500, 'bridge_path_not_allowed');
-  const key = serviceCredential(env);
+  // Two credentials, two routes. The approval assertion is signed by the owner session and is
+  // only ever sent to the owner-approval path; the service credential is refused there.
+  const assertion = credential === 'owner-approval';
+  if (assertion && !path.startsWith('/api/ai/owner/approvals')) {
+    throw new ModuleError(500, 'approval_path_not_allowed');
+  }
+  const key = assertion ? '' : serviceCredential(env);
+  if (assertion) approvalCredential(env);   // fails closed when the secret is absent or reused
   await assertCredentialUsable(env, base);
+  const headers = { accept: 'application/json' };
+  if (assertion) headers['x-owner-approval'] = String(body && body.assertion ? body.assertion : '');
+  else headers['x-owner-service-key'] = key;
+  if (body !== undefined) headers['content-type'] = 'application/json';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(Number(timeoutMs) || 8000, 15000)));
   let response;
   try {
     response = await fetch(base + path, {
       method,
-      headers: {
-        accept: 'application/json',
-        'x-owner-service-key': key,
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'manual',
       signal: controller.signal,
@@ -397,7 +479,8 @@ export async function bridgeCall(env, path, { method = 'GET', body, timeoutMs = 
   const data = await readJson(response);
   if (!response.ok) {
     throw new ModuleError(response.status === 401 || response.status === 403 ? 502 : response.status,
-      String((data && (data.error || data.detail)) || 'bridge_refused').slice(0, 120));
+      String((data && (data.error || data.detail)) || 'bridge_refused').slice(0, 120),
+      String((data && (data.detail || '')) || '').slice(0, 120), data);
   }
   return data;
 }
@@ -485,17 +568,27 @@ export async function handleConsoleModules(env, request, url) {
 
     // ---- RFQ administration -------------------------------------------------------------
     // Relay only: `GET /api/ai/central/requests` and `POST /api/ai/central/draft` are the bridge's
-    // own routes (ai_bridge/server.py:1909-1919). A refusal is the bridge's own status and text.
+    // own routes. A refusal is the bridge's own status and text.
     if (path === '/v1/owner/rfq' && method === 'GET') {
-      const data = await bridgeCall(env, '/api/ai/central/requests');
+      // The bridge narrows, pages and counts; this Worker only shapes the rows for the page and
+      // says so (`filtered_by: bridge`). `total` is the bridge's count of matches *before* the
+      // window, so a page size can never be presented as a total.
+      const query = rfqQuery(url.searchParams);
+      const data = await bridgeCall(env, '/api/ai/central/requests' + (query ? '?' + query : ''));
       const rows = (Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : [])).map(safeRfq);
-      const filtered = filterRfqs(rows, Object.fromEntries(url.searchParams.entries()));
       return reply({
-        items: filtered.items, total: filtered.total, scanned: filtered.scanned,
-        filtered_by: 'worker', bridge_route: 'GET /api/ai/central/requests',
+        items: rows, total: Number(data.total) || rows.length, count: rows.length,
+        scanned: Number(data.scanned) || rows.length,
+        limit: Number(data.limit) || rows.length, offset: Number(data.offset) || 0,
+        page: Number(data.page) || 1, has_more: Boolean(data.has_more),
+        filtered_by: data.filtered_by || 'bridge',
+        filters: { q: data.q || '', platform: data.platform || '', status: data.status || '',
+          sector: data.sector || '', from: data.from || '', to: data.to || '' },
+        bridge_route: 'GET /api/ai/central/requests',
         statuses: RFQ_FILTER_STATUS, kinds: RFQ_KINDS,
-        capabilities: { list: true, search: true, create: true, edit: true, delete: false,
-          attachments: false, publish: false, email: false, export: false },
+        capabilities: { list: true, search: true, create: true, edit: true, delete: true,
+          restore: true, approvals: true, attachments: false, publish: false, email: false,
+          export: false },
       });
     }
 
@@ -530,18 +623,32 @@ export async function handleConsoleModules(env, request, url) {
       return reply({ ...view, bridge_route: 'POST /api/ai/central/draft' }, revision === 0 ? 201 : 200);
     }
 
-    const rfqMatch = path.match(/^\/v1\/owner\/rfq\/([^/]+)$/);
-    if (rfqMatch && method === 'DELETE') {
+    const rfqMatch = path.match(/^\/v1\/owner\/rfq\/([^/]+)(?:\/(restore))?$/);
+    if (rfqMatch && !rfqMatch[2] && method === 'GET') {
+      // The detail view opens one stored row, exactly as the bridge keeps it.
       const id = rfqMatch[1];
       if (!RFQ_ID.test(id)) return reply({ error: 'invalid_rfq_id', detail: id.slice(0, 64) }, 422);
-      // The bridge publishes no delete route at all (measured: 404 for the owner service
-      // credential and for an owner session). Answering 501 with the exact contract is the honest
-      // reply; a console button that silently "deleted" a row would be a lie.
-      await auditEvent(env, 'rfq.delete', false, `${id} bridge_endpoint_missing`);
-      return reply({ error: 'bridge_endpoint_missing', operation: 'rfq.delete', id,
-        detail: 'the bridge publishes no delete route, so nothing was deleted',
-        required: { tool: 'delete_rfq', scope: 'rfq.delete', method: 'POST',
-          path: '/api/ai/central/{id}/delete', approval: 'delete_rfq', owner_session_today: true } }, 501);
+      const data = await bridgeCall(env, '/api/ai/central/requests/' + encodeURIComponent(id));
+      return reply({ ...safeRfq(data), bridge_route: 'GET /api/ai/central/requests/{id}' });
+    }
+    if (rfqMatch && !rfqMatch[2] && method === 'DELETE') {
+      const id = rfqMatch[1];
+      if (!RFQ_ID.test(id)) return reply({ error: 'invalid_rfq_id', detail: id.slice(0, 64) }, 422);
+      // A real soft delete at the bridge. It owes the owner's single-use `delete_rfq` approval,
+      // so a 428 comes back with the exact requirement the page can approve and retry.
+      const data = await bridgeCall(env, '/api/ai/central/' + encodeURIComponent(id), { method: 'DELETE' });
+      await auditEvent(env, 'rfq.delete', true, `${id} -> ${data.collection || 'archived'}`);
+      return reply({ ...safeRfq(data), deleted: true, restorable: true,
+        bridge_route: 'DELETE /api/ai/central/{id}' });
+    }
+    if (rfqMatch && rfqMatch[2] === 'restore' && method === 'POST') {
+      const id = rfqMatch[1];
+      if (!RFQ_ID.test(id)) return reply({ error: 'invalid_rfq_id', detail: id.slice(0, 64) }, 422);
+      const data = await bridgeCall(env, '/api/ai/central/' + encodeURIComponent(id) + '/restore',
+        { method: 'POST', body: {} });
+      await auditEvent(env, 'rfq.restore', true, `${id} -> ${data.collection || 'active'}`);
+      return reply({ ...safeRfq(data), restored: true,
+        bridge_route: 'POST /api/ai/central/{id}/restore' });
     }
 
     if (path === '/v1/owner/backups' && method === 'GET') {
@@ -609,6 +716,91 @@ export async function handleConsoleModules(env, request, url) {
         const queued = data.state === 'queued' || data.status === 'queued';
         return reply({ ...data, id: data.id || id }, queued ? 202 : 200);
       }
+    }
+
+    // ---- sectors: a real resource at the bridge ------------------------------------------
+    // `GET /api/ai/sectors` is a stored table seeded from the requests that already carry a
+    // label; POST/PATCH/DELETE are real writes at the bridge under `sectors.write`. Nothing is
+    // kept here: a sector the bridge does not have does not exist for this console either.
+    if (path === '/v1/owner/sectors' && method === 'GET') {
+      const data = await bridgeCall(env, '/api/ai/sectors');
+      const rows = (data && Array.isArray(data.items) ? data.items : []).map(safeSector);
+      return reply({ items: rows, total: rows.length, bridge_route: 'GET /api/ai/sectors' });
+    }
+    if (path === '/v1/owner/sectors' && method === 'POST') {
+      const body = await requestBody(request);
+      const ar = plain(body.ar, 200).trim();
+      const en = plain(body.en, 200).trim();
+      if (!ar || !en) return reply({ error: 'field_required', detail: 'both labels are required' }, 422);
+      const created = await bridgeCall(env, '/api/ai/sectors', { method: 'POST', body: { ar, en } });
+      await auditEvent(env, 'sector.create', true, `${created.id} ${en}`);
+      return reply(safeSector(created), 201);
+    }
+    const sectorMatch = path.match(/^\/v1\/owner\/sectors\/([^/]+)$/);
+    if (sectorMatch) {
+      const id = sectorMatch[1];
+      if (!SECTOR_ID.test(id)) return reply({ error: 'invalid_sector_id' }, 422);
+      if (method === 'PATCH') {
+        const body = await requestBody(request);
+        const patch = {};
+        for (const field of ['ar', 'en']) {
+          if (body[field] !== undefined) {
+            const value = plain(body[field], 200).trim();
+            if (!value) return reply({ error: 'field_required', detail: field }, 422);
+            patch[field] = value;
+          }
+        }
+        if (!Object.keys(patch).length) return reply({ error: 'field_required', detail: 'ar or en' }, 422);
+        const renamed = await bridgeCall(env, '/api/ai/sectors/' + id, { method: 'PATCH', body: patch });
+        await auditEvent(env, 'sector.update', true, `${id} ${renamed.en}`);
+        return reply(safeSector(renamed));
+      }
+      if (method === 'DELETE') {
+        const body = await requestBody(request);
+        // `reassign_to` is the explicit alternative to the bridge's refusal: the requests that
+        // still use the sector are rewritten to the target before the row goes away.
+        const payload = body && typeof body.reassign_to === 'string' && body.reassign_to
+          ? { reassign_to: body.reassign_to } : {};
+        if (payload.reassign_to && !SECTOR_ID.test(payload.reassign_to)) {
+          return reply({ error: 'invalid_sector_id', detail: 'reassign_to' }, 422);
+        }
+        const removed = await bridgeCall(env, '/api/ai/sectors/' + id, { method: 'DELETE', body: payload });
+        await auditEvent(env, 'sector.delete', true, `${id} reassigned=${removed.reassigned || 0}`);
+        return reply({ ...removed, bridge_route: 'DELETE /api/ai/sectors/{id}' });
+      }
+    }
+
+    // ---- owner-session approvals ---------------------------------------------------------
+    // The dashboard's "requires approval" control. `adminAuth` has already proved the caller is
+    // the owner; this route signs that decision for the bridge, which files the single-use,
+    // digest-bound approval for the console's own service identity.
+    if (path === '/v1/owner/approvals' && method === 'POST') {
+      const body = await requestBody(request);
+      const tool = plain(body.tool, 64);
+      if (!APPROVABLE.includes(tool)) {
+        return reply({ error: 'not_approvable_from_console', detail: tool.slice(0, 64),
+          allowed: APPROVABLE }, 422);
+      }
+      const target = plain(body.target, 128);
+      if (!target) return reply({ error: 'target_required' }, 422);
+      const decision = body.decision === 'reject' ? 'reject' : 'approve';
+      const params = body.params && typeof body.params === 'object' && !Array.isArray(body.params)
+        ? body.params : {};
+      const authority = await approvalActor(env, request);
+      const assertion = await mintApproval(env, {
+        client_id: 'owner-service', tool, target, params, decision,
+        params_digest: plain(body.params_digest, 64),
+        via: authority.via, actor: authority.actor,
+      });
+      const filed = await bridgeCall(env, '/api/ai/owner/approvals',
+        { method: 'POST', body: { assertion }, credential: 'owner-approval' });
+      await auditEvent(env, 'approval.file', true,
+        `${tool} ${target} ${decision} digest=${String(filed.params_digest || '').slice(0, 12)}`);
+      return reply({ id: filed.id, tool: filed.tool, target: filed.target,
+        params_digest: filed.params_digest, approved: Boolean(filed.approved),
+        approved_by: filed.approved_by || authority.via, expires_in: filed.expires_in,
+        single_use: true, authority: filed.authority || 'bridge',
+        bridge_route: 'POST /api/ai/owner/approvals' }, 201);
     }
 
     if (path === '/v1/owner/servers' && method === 'GET') {
@@ -820,7 +1012,13 @@ export async function handleConsoleModules(env, request, url) {
   } catch (error) {
     if (error instanceof ModuleError) {
       await auditEvent(env, 'console.module', false, error.error);
-      return reply({ error: error.error, detail: error.detail || '' }, error.status);
+      // A refusal that names the approval it needs travels whole: the page can offer the exact
+      // control instead of parsing a sentence, and nothing about it is guessed here.
+      const requirement = error.payload && error.payload.approval_required ? error.payload : null;
+      return reply({
+        error: error.error, detail: error.detail || '',
+        ...(requirement ? { approval_required: true, approval: requirement } : {}),
+      }, error.status);
     }
     return reply({ error: 'console_module_error', detail: String(error && error.message || error).slice(0, 160) }, 500);
   }
@@ -840,8 +1038,29 @@ export async function handleConsoleModules(env, request, url) {
 // ---------------------------------------------------------------------------------------------
 
 const RFQ_ID = /^[A-Za-z0-9-]{1,64}$/;
+const SECTOR_ID = /^sec-[a-f0-9]{8,32}$/;
 const RFQ_KINDS = ['supply', 'build', 'industry'];
 const RFQ_FILTER_STATUS = ['draft', 'pending_review', 'pending', 'approved', 'rejected', 'published', 'closed', 'archived'];
+/** What an owner session may approve from the console: the operations the bridge names. */
+const APPROVABLE = ['backup_create', 'delete_rfq', 'restore_rfq'];
+/** The query parameters the bridge's own listing understands. `target` stays as an alias. */
+const RFQ_QUERY_KEYS = ['q', 'status', 'platform', 'sector', 'from', 'to', 'collection', 'limit', 'offset'];
+const RFQ_COLLECTIONS = ['active', 'archived', 'deleted', 'any'];
+
+/** The bridge's own query string, built from the console's. Nothing is filtered here. */
+function rfqQuery(params) {
+  const out = new URLSearchParams();
+  for (const key of RFQ_QUERY_KEYS) {
+    let value = plain(params.get(key), key === 'q' ? 120 : 64).trim();
+    if (key === 'platform' && !value) value = plain(params.get('target'), 64).trim();
+    if (!value) continue;
+    if ((key === 'limit' || key === 'offset') && !/^\d{1,4}$/.test(value)) continue;
+    if ((key === 'from' || key === 'to') && !DATE.test(value)) continue;
+    if (key === 'collection' && !RFQ_COLLECTIONS.includes(value)) continue;
+    out.set(key, value);
+  }
+  return out.toString();
+}
 
 /** No active content reaches the bridge from this console; the bridge re-checks on its own. */
 const ACTIVE_HTML = /<\s*(script|iframe|object|embed|svg|math|form|input|button|style|link|meta|base)\b|on[a-z]+\s*=|javascript:|vbscript:/i;
@@ -876,6 +1095,8 @@ export function safeRfq(row) {
     collection: ['active', 'archived', 'deleted'].includes(record.collection) ? record.collection : 'active',
     expiry: plain(record.expiry, 32),
     target: plain(reporting.platformId, 64),
+    // The dashboard's own field name for the same value: one row carries one platform.
+    platform: plain(reporting.platformId, 64),
     reference: plain(reporting.reference, 256),
     targets: Array.isArray(source.targets) ? source.targets.filter((t) => typeof t === 'string').slice(0, 40) : [],
     approved: Boolean(source.approved_hash),
@@ -891,36 +1112,15 @@ export function safeRfq(row) {
   };
 }
 
-/**
- * Search and filtering.
- *
- * `GET /api/ai/central/requests` takes no query parameters (ai_bridge/central.py:list), so the
- * bridge answers with every draft and the narrowing happens here. The answer says so
- * (`filtered_by: 'worker'`), because a filter that silently did nothing would look like an empty
- * result set instead of an unimplemented one.
- */
-export function filterRfqs(items, query = {}) {
-  const q = plain(query.q, 120).trim().toLowerCase();
-  const status = plain(query.status, 32);
-  const target = plain(query.target, 64);
-  const sector = plain(query.sector, 200).trim().toLowerCase();
-  const from = plain(query.from, 10);
-  const to = plain(query.to, 10);
-  const limit = Math.max(1, Math.min(Number(query.limit) || 200, 200));
-  const matches = (row) => {
-    if (status && row.status !== status) return false;
-    if (target && row.target !== target) return false;
-    if (sector && row.sector.ar.toLowerCase() !== sector && row.sector.en.toLowerCase() !== sector) return false;
-    if (from && row.updated_at && row.updated_at.slice(0, 10) < from) return false;
-    if (to && row.updated_at && row.updated_at.slice(0, 10) > to) return false;
-    if (!q) return true;
-    const haystack = [row.id, row.reference, row.title.ar, row.title.en, row.company.ar, row.company.en,
-      row.sector.ar, row.sector.en, row.description.ar, row.description.en].join('\n').toLowerCase();
-    return haystack.includes(q);
-  };
-  const filtered = items.filter(matches);
-  return { items: filtered.slice(0, limit), total: filtered.length, scanned: items.length, limit };
-}
+// ---------------------------------------------------------------------------------------------
+// Search and filtering happen at the bridge now.
+//
+// RC.2-D measured that `GET /api/ai/central/requests?q=Cement` returned every row, so this
+// module filtered in the Worker and said `filtered_by: 'worker'`. RC.2-E made the bridge apply
+// the filter, and RC.2-F added the page window (`offset`, an honest `total`, `has_more`), so
+// there is nothing left to filter here - and no second implementation that could disagree with
+// the bridge's. `GET /v1/owner/rfq` forwards the query string and reports `filtered_by: bridge`.
+// ---------------------------------------------------------------------------------------------
 
 /** The record the bridge accepts, built only from the fields this console offers. */
 function rfqRecordFrom(body) {
@@ -988,6 +1188,21 @@ function progressView(progress) {
     percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0,
     phase: typeof value.phase === 'string' ? value.phase.slice(0, 60) : '',
     message: typeof value.message === 'string' ? value.message.slice(0, 160) : '',
+  };
+}
+
+/** One sector as the console manages it. Nothing the bridge does not report is invented. */
+export function safeSector(row) {
+  const source = row && typeof row === 'object' ? row : {};
+  return {
+    id: plain(source.id, 32),
+    ar: plain(source.ar, 200),
+    en: plain(source.en, 200),
+    label: plain(source.label, 200),
+    requests: Number.isFinite(Number(source.requests)) ? Number(source.requests) : 0,
+    source: source.source === 'owner' ? 'owner' : 'seed',
+    created_at: plain(source.created_at, 40),
+    updated_at: plain(source.updated_at, 40),
   };
 }
 

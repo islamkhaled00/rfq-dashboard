@@ -1,5 +1,5 @@
 """Owner-reviewed versioned drafts. No network connector or platform writes."""
-import json, hashlib, re
+import json, hashlib, re, time
 from html.parser import HTMLParser
 from .store import BridgeError, encode, now
 PLATFORMS=[f'{kind}-{country}' for kind in ('made','tenders') for country in ('eg','sa','ae','qa','bh','kw','om')]
@@ -146,3 +146,192 @@ class Central:
    item['delivery']=[dict(platformId=p,status='not_connected',published=False,error='Engineer connector and platform permission not configured') for p in item['targets']]
    db.execute('UPDATE central_drafts SET payload=? WHERE id=?',(encode(item),id));self._event(db,id,'distribution_blocked_unconnected',revision,'owner')
    return item
+
+
+class Sectors:
+    """A real sector resource, seeded from the requests that already carry a label.
+
+    Before this, ``list_sectors`` was an aggregate over the stored requests: a sector existed
+    only as long as some request mentioned it, and the console could not create, rename or
+    delete one. The table below is the resource. Three rules make the change safe:
+
+    * **Nothing disappears.** The first listing (and every one after it) seeds a row for each
+      label already visible on a stored request, so the aggregate the previous build reported
+      is still there - as rows that can now be managed.
+    * **The count stays honest.** ``requests`` is recomputed from the stored requests on every
+      listing, so a row can never claim usage that the store does not show.
+    * **A deletion cannot orphan live data.** Deleting a sector that a non-archived request
+      references is refused (409 ``sector_in_use``, naming the requests). The explicit
+      alternative is ``reassign_to``: every referencing request is rewritten to the target
+      sector through :meth:`Central.save` - a real, revision-bumping edit - and only then is
+      the row deleted. Archived requests keep their historical label, because history is not
+      a live reference.
+    """
+
+    #: A label bound, matching the record's own ``sector`` field (20000 UTF-16 units each side).
+    LABEL_LIMIT = 200
+
+    def __init__(self, store, central=None):
+        self.store = store
+        self.central = central
+        with store.tx() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS sectors (id TEXT PRIMARY KEY, ar TEXT NOT NULL, '
+                       "en TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL "
+                       "DEFAULT 'seed', created REAL NOT NULL, updated REAL NOT NULL, "
+                       'deleted INTEGER NOT NULL DEFAULT 0)')
+            db.execute('CREATE INDEX IF NOT EXISTS sectors_label ON sectors (ar, en)')
+            db.execute('CREATE INDEX IF NOT EXISTS sectors_live ON sectors (deleted)')
+
+    # -- helpers ---------------------------------------------------------------------------
+    @staticmethod
+    def ident(ar, en):
+        """A stable id for a label pair, so seeding twice can never create a second row."""
+        digest = hashlib.sha256(('sector\x00' + ar + '\x00' + en).encode('utf-8')).hexdigest()
+        return 'sec-' + digest[:16]
+
+    @staticmethod
+    def label(value, name='sector'):
+        if not isinstance(value, str):
+            raise BridgeError(422, f'invalid_{name}: a sector needs an Arabic and an English label')
+        text = value.strip()
+        if not text:
+            raise BridgeError(422, f'invalid_{name}: the label is empty')
+        if text_length(text) > Sectors.LABEL_LIMIT:
+            raise BridgeError(422, f'invalid_{name}: the label is longer than '
+                                   f'{Sectors.LABEL_LIMIT} characters')
+        return text
+
+    @staticmethod
+    def _used(items):
+        """(ar, en) -> [request id] for every non-archived request carrying that label."""
+        used = {}
+        for item in items or []:
+            record = (item or {}).get('record') or {}
+            if record.get('collection', 'active') != 'active':
+                continue
+            label = record.get('sector') or {}
+            ar, en = str(label.get('ar') or ''), str(label.get('en') or '')
+            if ar or en:
+                used.setdefault((ar, en), []).append(str((item or {}).get('id') or ''))
+        return used
+
+    def seed(self, items):
+        """Create a row for every label the stored requests already carry. Idempotent."""
+        used = self._used(items)
+        now = time.time()
+        with self.store.tx() as db:
+            for (ar, en) in sorted(used):
+                db.execute('INSERT OR IGNORE INTO sectors (id, ar, en, requests, source, created, '
+                           'updated, deleted) VALUES (?,?,?,?,?,?,?,0)',
+                           (self.ident(ar, en), ar, en, len(used[(ar, en)]), 'seed', now, now))
+            # A label that comes back into use resurrects a seeded row that was removed; the
+            # owner's own rows are never resurrected by data, only by an explicit create.
+            for (ar, en) in sorted(used):
+                db.execute("UPDATE sectors SET deleted=0 WHERE id=? AND source='seed' AND deleted=1",
+                           (self.ident(ar, en),))
+        return len(used)
+
+    def list(self, items=None):
+        """Every live sector, with the request count recomputed from the stored requests."""
+        if items is not None:
+            self.seed(items)
+        used = self._used(items) if items is not None else None
+        with self.store.tx() as db:
+            rows = db.execute('SELECT id, ar, en, requests, source, created, updated FROM sectors '
+                              'WHERE deleted=0 ORDER BY en, ar').fetchall()
+        items_out = []
+        for row in rows:
+            ident, ar, en, stored, source, created, updated = row
+            count = len(used.get((ar, en), [])) if used is not None else int(stored or 0)
+            items_out.append({'id': ident, 'ar': ar, 'en': en, 'label': en or ar,
+                              'requests': count, 'source': source,
+                              'created_at': _iso_epoch(created), 'updated_at': _iso_epoch(updated)})
+        return {'items': items_out, 'total': len(items_out), 'resource': 'sectors'}
+
+    def get(self, ident):
+        with self.store.tx() as db:
+            row = db.execute('SELECT id, ar, en, requests, source, created, updated FROM sectors '
+                             'WHERE id=? AND deleted=0', (str(ident or ''),)).fetchone()
+        if not row:
+            raise BridgeError(404, f'unknown_sector: {str(ident)[:64]!r} is not a sector on this '
+                                   f'bridge')
+        return {'id': row[0], 'ar': row[1], 'en': row[2], 'label': row[2] or row[1],
+                'requests': int(row[3] or 0), 'source': row[4],
+                'created_at': _iso_epoch(row[5]), 'updated_at': _iso_epoch(row[6])}
+
+    def create(self, ar, en):
+        ar, en = self.label(ar, 'sector_ar'), self.label(en, 'sector_en')
+        ident = self.ident(ar, en)
+        now = time.time()
+        with self.store.tx() as db:
+            row = db.execute('SELECT id, deleted FROM sectors WHERE id=?', (ident,)).fetchone()
+            if row and not row[1]:
+                raise BridgeError(409, f'sector_exists: {en!r} already exists as {ident}')
+            if row:
+                # The same label is being restored after an explicit delete: reuse the id so a
+                # request that still names it keeps pointing at one row.
+                db.execute("UPDATE sectors SET deleted=0, source='owner', updated=? WHERE id=?",
+                           (now, ident))
+            else:
+                db.execute('INSERT INTO sectors (id, ar, en, requests, source, created, updated, '
+                           'deleted) VALUES (?,?,?,0,?,?,?,0)',
+                           (ident, ar, en, 'owner', now, now))
+        return self.get(ident)
+
+    def rename(self, ident, ar=None, en=None):
+        current = self.get(ident)
+        new_ar = self.label(ar, 'sector_ar') if ar is not None else current['ar']
+        new_en = self.label(en, 'sector_en') if en is not None else current['en']
+        if (new_ar, new_en) == (current['ar'], current['en']):
+            return current
+        clash = self.ident(new_ar, new_en)
+        now = time.time()
+        with self.store.tx() as db:
+            other = db.execute('SELECT id, deleted FROM sectors WHERE id=?', (clash,)).fetchone()
+            if other and other[0] != current['id'] and not other[1]:
+                raise BridgeError(409, f'sector_exists: another sector already uses {new_en!r}')
+            db.execute('UPDATE sectors SET ar=?, en=?, source=?, updated=? WHERE id=?',
+                       (new_ar, new_en, 'owner', now, current['id']))
+        return self.get(current['id'])
+
+    def delete(self, ident, items=None, reassign_to=None):
+        """Remove one sector. Refused while a live request references it, unless reassigned."""
+        current = self.get(ident)
+        used = self._used(items or [])
+        referenced = used.get((current['ar'], current['en']), [])
+        target = None
+        if reassign_to:
+            if str(reassign_to) == current['id']:
+                raise BridgeError(422, 'invalid_reassign: a sector cannot be reassigned to itself')
+            target = self.get(reassign_to)
+            if (target['ar'], target['en']) == (current['ar'], current['en']):
+                raise BridgeError(422, 'invalid_reassign: the target sector has the same label')
+            if referenced and self.central is None:
+                raise BridgeError(503, 'sector_reassign_unavailable: this bridge cannot rewrite '
+                                       'requests, so the sector cannot be reassigned here')
+            for request_id in referenced:
+                stored = self.central.get(request_id)
+                record = dict(stored.get('record') or {})
+                record['sector'] = {'ar': target['ar'], 'en': target['en']}
+                self.central.save(record, stored.get('revision'), 'owner')
+        elif referenced:
+            raise BridgeError(409, f'sector_in_use: {len(referenced)} active request(s) still use '
+                                   f'{current["en"]!r} ({", ".join(sorted(referenced)[:10])}); '
+                                   f'archive them first, or pass reassign_to=<sector id>')
+        now = time.time()
+        with self.store.tx() as db:
+            db.execute('UPDATE sectors SET deleted=1, requests=0, updated=? WHERE id=?',
+                       (now, current['id']))
+        return {'id': current['id'], 'deleted': True, 'label': current['en'],
+                'reassigned': len(referenced) if target else 0,
+                'reassigned_to': target['id'] if target else None,
+                'requests': referenced if not target else []}
+
+
+def _iso_epoch(value):
+    """One stored epoch as the instant the console compares with `Date.parse`."""
+    try:
+        import time as _time
+        return _time.strftime('%Y-%m-%dT%H:%M:%SZ', _time.gmtime(float(value)))
+    except (TypeError, ValueError, OSError):
+        return ''

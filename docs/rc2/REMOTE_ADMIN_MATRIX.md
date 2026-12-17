@@ -197,6 +197,10 @@ python -m unittest ai_bridge.test_service_admin_routes            # 56 tests
 node --test owner-gateway/test_console_modules.mjs               # 32/32, unchanged
 ```
 
+> RC.2-F re-measured these rows after closing the three exceptions in §6: the same file now
+> runs **62 tests**, and the sector row (9) and the RFQ listing row (5) below are superseded
+> by §6.3 and §6.4. The RC.2-E numbers are kept here as the record of that unit.
+
 ### 5.1 The rows that changed
 
 | # | Operation | Was | Now | Route | Scope | Measured owner / service |
@@ -317,3 +321,200 @@ In order, for every route (§5.1), before the operation runs:
 * **A supplier update path.** `PATCH /api/ai/suppliers/{id}` does not exist: the directory
   stores a supplier's fields at creation, and reclassification is the owner's
   `POST /{id}/visibility`.
+
+---
+
+## 6. Post-fix measurement — RC.2-F, the three acceptance exceptions
+
+Three exceptions were measured on the shipped build. Each one is closed below with a
+failing-before / passing-after pair, and every status in the tables is a real HTTP call made by
+`ai_bridge/test_service_admin_routes.py` (real `create_app` under uvicorn on 127.0.0.1, a real
+owner session, the real service credential, synthetic data) or by
+`owner-gateway/test_console_modules.mjs` (the real `worker.fetch` with a real SQLite D1 shim,
+plus one end-to-end case that spawns the real `ai_bridge`).
+
+```bash
+python -m unittest ai_bridge.test_service_admin_routes   # 62 tests
+node --test owner-gateway/test_console_modules.mjs       # 35/35
+node owner-gateway/console-modules-browser-check.mjs     # 18 steps, real Chromium over CDP
+```
+
+### 6.1 F3 — a full backup could not be approved from the dashboard
+
+Measured before (loopback, real bridge, a platform registered, no owner session involved beyond
+the console's own):
+
+```
+console POST /v1/owner/backups {kind:full}        428  approval_required: backup_create on database
+                                                       needs an owner approval (request one for params 2aaef98dd5a3)
+console GET  /v1/owner/approvals                  200  {"csrf":"","items":[]}
+console POST /v1/owner/approvals                  404  {"error":"not_found"}
+```
+
+The console could ask for a full copy but had no route to grant it, and the queue it read was the
+Worker's own D1 table — which the bridge's 428 never wrote to. That is F3: a refusal with no
+control behind it.
+
+The chain that closes it has three deliberate properties:
+
+1. **The approver is an owner session, and the bridge says so.** `POST /api/ai/owner/approvals`
+   is *not* in `backup_api._ROUTES`, so it is not part of the service-credential surface. It
+   refuses `x-owner-service-key` outright (`403 owner_approval_service_refused`) and requires an
+   assertion signed with `OWNER_APPROVAL_KEY` — a secret that is neither the service key nor the
+   Owner Master token, and must be distinct from both.
+2. **The assertion is a decision, not a claim.** It carries `tool`, `target`, `params`,
+   `decision`, `via`, `actor`, `issued_at` and a nonce, and the bridge verifies the signature,
+   the authority (`via` must name an owner session or the owner master credential), freshness
+   (±120 s), single use (the nonce is spent once) and the digest the console claims against the
+   digest *the bridge computes from its own normaliser*.
+3. **The approval is spent by the operation, once.** `backup_create` still calls
+   `approvals.consume(..., exempt_owner=False)`, so the row is single-use and bound to
+   `(owner-service, backup_create, database, params_hash)` — the console cannot reuse it, and a
+   second full copy needs a second approval.
+
+The 428 the console receives is now structured, so the page renders a control instead of
+parsing a sentence:
+
+```json
+{"error": "approval_required: backup_create on database needs an owner approval (request one for params 2aaef98dd5a3)",
+ "approval_required": true, "tool": "backup_create", "target": "database", "scope": "backup.create",
+ "params_digest": "2aaef98dd5a3fb1a…", "params": {"kind": "full", "platforms": [], "attachments": true, …},
+ "single_use": true, "approvable_from_console": true, "approve_via": "POST /v1/owner/approvals"}
+```
+
+Measured after, end to end (`test_console_modules.mjs`, "end to end: the owner approves a full
+backup in the console and the archive verifies" — real `ai_bridge`, real Worker code):
+
+```
+console POST /v1/owner/backups {kind:full}                 428  approval block + digest 2aaef98dd5a3
+console GET  /v1/owner/approvals                           200  items=[] (nothing filed until the owner decides)
+console POST /v1/owner/approvals {tool:backup_create,…}    201  approved=true approved_by=owner-master:owner-master
+                                                                params_digest=2aaef98dd5a3…  single_use=true
+console POST /v1/owner/backups {kind:full}                 202  id=bj-… kind=full state=queued
+console POST /v1/owner/backups {kind:full} (again)         428  one approval, one job
+console GET  /v1/owner/backups/{id}                        200  state=completed size=… sha256=…
+console POST /v1/owner/backups/{id}/download               200  url=http://127.0.0.1:PORT/backup/download?t=…
+GET          /backup/download?t=…                          200  bytes=… sha256 matches the job, x-rfq-sha256 echoes it
+GET          /backup/download?t=… (replay)                 409/410  the signed link works once
+```
+
+The bridge-side refusals are asserted one by one in `test_34b` / `test_34c`:
+
+| Attempt | Answer |
+|---|---|
+| `POST /api/ai/owner/approvals` with `x-owner-service-key` | `403 owner_approval_service_refused` |
+| no assertion | `403 invalid_owner_approval` |
+| assertion signed with another secret | `403 … signature does not match` |
+| assertion minted 1000 s ago | `410 owner_approval_stale` |
+| `via: "owner-service"` (the service naming itself) | `403 owner_approval_not_an_owner_session` |
+| `actor` empty | `403 owner_approval_unattributed` |
+| tool the console may not pre-approve (`send_email`) | `422 not_approvable_from_console` |
+| claimed digest ≠ the bridge's digest | `409 approval_digest_mismatch` |
+| the same assertion a second time | `410 owner_approval_already_used` |
+| a valid approval, spent twice | `200`, then `428` |
+
+**Deliberate limitation.** In authoritative mode (`OWNER_GATEWAY_URL` set, production) the
+approval queue already belongs to the Worker, and the bridge answers
+`409 approval_authority_is_gateway` with the route the owner should use rather than filing a
+second, competing row. This unit's route therefore covers the bridge that owns its own approvals
+— the packaged loopback deployment — and says so instead of double-filing. The console relays
+that refusal verbatim.
+
+### 6.2 Sectors are a stored resource now
+
+Measured before: `POST|PATCH|DELETE /api/ai/sectors` answered
+`501 sector_store_unavailable`, because `list_sectors` was an aggregate over the stored requests
+and there was no row to write. Measured after:
+
+```
+service GET    /api/ai/sectors                      200  {"items":[{"id":"sec-383ecb7e…","ar":"إنشاءات","en":"Construction",
+                                                          "requests":13,"source":"seed"}],"total":2,"resource":"sectors"}
+service POST   /api/ai/sectors {ar,en}              201  {"id":"sec-5252f3f4…","source":"owner","requests":0}
+service POST   /api/ai/sectors (same label)         409  sector_exists
+service POST   /api/ai/sectors {"en":"  "}          422  invalid_sector_en: the label is empty
+service PATCH  /api/ai/sectors/{id} {en}            200  renamed; an omitted label is kept, not blanked
+service DELETE /api/ai/sectors/{id} (unused)        200  {"deleted":true,"reassigned":0}
+service DELETE /api/ai/sectors/{id} (in use)        409  sector_in_use: 1 active request(s) still use 'Dedicated'
+                                                          (SEC-RE-1); archive them first, or pass reassign_to=<sector id>
+service DELETE /api/ai/sectors/{id} {reassign_to}   200  {"deleted":true,"reassigned":1,"reassigned_to":"sec-…"}
+```
+
+The rules, in order:
+
+1. **Nothing disappeared.** `sectors` is created idempotently
+   (`CREATE TABLE IF NOT EXISTS` in `ai_bridge/central.py`) and every listing seeds a row for
+   each label a stored request already carries (`INSERT OR IGNORE`, id = a digest of the label
+   pair, `source: "seed"`). The aggregate the previous build reported is preserved as the
+   `requests` count on a real row.
+2. **The count stays honest.** `requests` is recomputed from the stored requests on every
+   listing, so a row cannot claim usage the store does not show.
+3. **A deletion cannot orphan live data — the chosen rule.** Deleting a sector that a
+   non-archived request references is **refused** with `409 sector_in_use`, naming the request
+   ids. The explicit alternative is `reassign_to=<sector id>`: every referencing request is
+   rewritten to the target label through `Central.save` — a real, revision-bumping edit — and
+   only then is the row removed. Archived requests keep their historical label, because history
+   is not a live reference. So the invariant is enforced rather than documented away: a live
+   request can never point at a sector that no longer exists.
+4. **Writes are scoped and audited.** `sectors.read` for the list, `sectors.write` for
+   POST/PATCH/DELETE (a credential narrowed to `sectors.read` gets `403 Missing scope
+   sectors.write`), and one audit row per write (`sector.create`, `sector.update`,
+   `sector.delete`) under `owner-service`.
+5. **The console owns it.** Owner sessions have no route on this path (measured `403` for the
+   list, `404` for a write), exactly like the backup surface: the resource belongs to the
+   console's credential.
+
+### 6.3 The dashboard lists real requests, page by page
+
+Measured before: `GET /v1/owner/rfq` relayed the bridge's rows but narrowed them **in the
+Worker** (`filtered_by: worker`), ignored `platform` (the page sent `target`), had no `offset`,
+no `status` filter on the stored item, and no honest total — and
+`GET /v1/owner/rfq/{id}` (the detail view) was `404`. Measured after:
+
+```
+service GET /api/ai/central/requests?q=Paged&limit=20&offset=0   200  total=25 count=20 page=1 has_more=true
+service GET /api/ai/central/requests?q=Paged&limit=20&offset=20  200  total=25 count=5  page=2 has_more=false
+service GET /api/ai/central/requests?q=Paged&platform=tenders-sa 200  total=0  items=[]
+service GET /api/ai/central/requests?status=approved             200  total=0
+service GET /api/ai/central/requests?offset=-1                   422  invalid_offset
+service GET /api/ai/central/requests/SRV-EG-1                    200  one stored draft
+console GET /v1/owner/rfq?limit=20&offset=0                      200  items=… total=… page=… filtered_by="bridge"
+console GET /v1/owner/rfq/{id}                                   200  the row, by id
+```
+
+The order is always **narrow, then slice**: `total` is the number of matches before the window,
+`page`/`has_more` describe the window, and an offset past the end is an empty page with the same
+total. Both authorities (owner session and console credential) call the same
+`backup_api.filter_drafts`, so the two cannot disagree.
+
+The console's list route forwards `q`, `platform` (with `target` kept as an alias), `status`,
+`sector`, `from`, `to`, `limit`, `offset` and reports the bridge's own `filtered_by`. The page
+renders `1–20 of 25 · page 1`, opens a row by id, edits it (revision-checked → `200`, revision
+bumps), deletes it (`428` → approve → `200`, `collection: archived`), confirms it left the list
+(the next page does not contain it) and restores it (`428` → approve → `200`,
+`collection: active`). Both the delete and the restore use the same owner-approval control as
+the full backup, because `delete_rfq` and `restore_rfq` are sensitive operations in
+`ai_bridge/approvals.py`.
+
+### 6.4 Verification this unit ran
+
+```bash
+python -m unittest ai_bridge.test_service_admin_routes    # 62 tests, OK  (was 56)
+node --test owner-gateway/test_console_modules.mjs        # 35/35          (was 32/32)
+node --test owner-gateway/worker.test.mjs                 # 4/4
+node --test owner-gateway/test-normalisation.mjs          # 1/1
+node owner-gateway/console-modules-browser-check.mjs      # 18 steps, real Chromium
+```
+
+The browser pass signs in through the page's own form, arms and disarms the kill switch, issues
+and revokes a credential, then — for this unit — loads the sector table from the bridge, submits
+a **full** backup, sees the 428, clicks *approve and retry* in the panel, and waits for the
+queue: `"a full backup is refused 428 and the page offers the exact approval"`,
+`"approving in the page files the approval and the identical request is queued"`.
+
+**Known stale harness (not this unit's file).** `owner-gateway/test_remote_admin_bridge.mjs`
+was last written at `7f184a5` (RC.2-D) and still encodes that unit's expectations — e.g. it
+asserts `/api/ai/central/publish` answers `404`, which has been `405` since RC.2-E added the
+`DELETE /api/ai/central/{id}` route. It is superseded by the measured tables above
+(`python -m unittest ai_bridge.test_service_admin_routes`) and is left untouched here, because
+the file was not in this unit's scope. `docs/rc2/REMOTE_ADMIN_MATRIX.md` §5.3 already recorded
+that it needs updating.

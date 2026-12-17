@@ -72,7 +72,7 @@ DEFAULT_SCOPES = ('mcp.access', 'platforms.read', 'backup.create', 'backup.read'
                   'backup.verify', 'backup.download', 'restore.preview', 'restore.execute',
                   # RC.2-E — remote administration
                   'rfq.read', 'rfq.create', 'rfq.update', 'rfq.delete',
-                  'rfq.publish', 'rfq.unpublish',
+                  'rfq.publish', 'rfq.unpublish', 'rfq.restore',
                   'attachments.read', 'suppliers.read', 'suppliers.write',
                   'quotations.read', 'sectors.read', 'sectors.write',
                   'mail.read', 'mail.hold', 'mail.approve', 'mail.send',
@@ -112,10 +112,16 @@ _ROUTES = (
     # tool body (`rfq_list_drafts`, `delete_rfq`, `publish_rfq`, `hold_email`, ...) so the
     # refusal a service call gets is the refusal an MCP client would get.
     ('GET', re.compile(r'^/api/ai/central/requests$'), 'rfq_list'),
+    # One stored draft, by id: the console's detail view. It is listed before the delete
+    # pattern below so a GET can never be answered by a route that only exists for DELETE.
+    ('GET', re.compile(r'^/api/ai/central/requests/(?P<id>[^/]+)$'), 'rfq_get'),
     ('POST', re.compile(r'^/api/ai/central/draft$'), 'rfq_draft'),
     # Soft delete: the REST verb the console uses, and the POST form the gateway documents.
     ('DELETE', re.compile(r'^/api/ai/central/(?P<id>[^/]+)$'), 'rfq_delete'),
     ('POST', re.compile(r'^/api/ai/central/(?P<id>[^/]+)/delete$'), 'rfq_delete'),
+    # The counterpart of the soft delete: an archived request is restorable, and the tool that
+    # does it (`restore_rfq`) asks for its own single-use owner approval.
+    ('POST', re.compile(r'^/api/ai/central/(?P<id>[^/]+)/restore$'), 'rfq_restore'),
     ('POST', re.compile(r'^/api/ai/rfqs/(?P<id>[^/]+)/publish$'), 'rfq_publish'),
     ('POST', re.compile(r'^/api/ai/rfqs/(?P<id>[^/]+)/unpublish$'), 'rfq_unpublish'),
     ('POST', re.compile(r'^/api/ai/export/excel$'), 'export_excel'),
@@ -134,7 +140,7 @@ _ROUTES = (
     ('GET', re.compile(r'^/api/ai/sectors$'), 'sector_list'),
     ('POST', re.compile(r'^/api/ai/sectors$'), 'sector_write'),
     ('PATCH', re.compile(r'^/api/ai/sectors/(?P<id>[^/]+)$'), 'sector_write'),
-    ('DELETE', re.compile(r'^/api/ai/sectors/(?P<id>[^/]+)$'), 'sector_write'),
+    ('DELETE', re.compile(r'^/api/ai/sectors/(?P<id>[^/]+)$'), 'sector_delete'),
     ('GET', re.compile(r'^/api/ai/attachments/(?P<rfq>[^/]+)$'), 'attachment_manifest'),
     ('POST', re.compile(r'^/api/ai/attachments/(?P<rfq>[^/]+)/links$'), 'attachment_link'),
 )
@@ -204,6 +210,129 @@ def service_client(request):
         mode, granted = ('selected' if targets else 'none'), list(targets)
     return {'id': SERVICE_ID, 'kind': 'owner', 'platform_mode': mode, 'platforms': granted,
             'scopes': list(configured_scopes()), 'name': 'owner service (Owner Gateway)'}
+
+
+# ------------------------------------------------------------------- owner-session approvals
+#: The header the Owner Gateway signs an owner's decision with. It is *not* the service
+#: credential: the two secrets are separate, so a service call can never mint one.
+APPROVAL_HEADER = 'x-owner-approval'
+
+#: How long an assertion stays valid, and the shortest secret that may sign one.
+APPROVAL_TTL = 120
+APPROVAL_KEY_MIN = 24
+
+#: The authorities that may approve. `owner-service` is deliberately absent: the console's
+#: backend credential acts for the owner but is not the owner, and an operation it needs
+#: approved is exactly the case this route exists for.
+APPROVAL_AUTHORITIES = ('owner-session', 'owner-master')
+
+#: The operations an owner session may pre-approve from the console. Kept explicit: a new
+#: sensitive tool is not approvable from the console until it is named here.
+APPROVABLE_TOOLS = ('backup_create', 'delete_rfq', 'restore_rfq')
+
+
+def configured_approval_key() -> str:
+    return str(os.environ.get('OWNER_APPROVAL_KEY') or '').strip()
+
+
+class OwnerApprovals:
+    """The owner session's own signature on a decision, verified by the bridge.
+
+    The split is the point: the Owner Gateway is the only party that can authenticate an owner
+    session, and the bridge is the only party that may file an approval for its own service
+    identity. Neither half can do the other's job, so the console signs the decision with a
+    secret that is neither the service credential nor the Owner Master token, and the bridge
+    verifies, in this order:
+
+    1. **the signature** - HMAC-SHA256 over the canonical payload, compared with
+       ``hmac.compare_digest``, so a forged or edited assertion is refused;
+    2. **the authority** - ``via`` must name an owner session or the owner master credential,
+       and a request that presents ``x-owner-service-key`` never reaches this check at all;
+    3. **freshness** - an assertion older than ``ttl`` seconds is refused, and one dated in the
+       future beyond that window is refused too, so a captured decision has a shelf life;
+    4. **a single use** - the nonce can be spent once, so replaying the header cannot file a
+       second approval;
+    5. **the binding** - the digest the console claims is recomputed here from the params the
+       bridge itself normalises; a mismatch is a refusal, not a second approval.
+
+    Nothing about the operation is taken on trust: the payload the approval is filed with is
+    built on this side from the same normaliser the tool uses.
+    """
+
+    def __init__(self, secret, ttl=APPROVAL_TTL, clock=None):
+        self.secret = str(secret or '')
+        self.ttl = max(1, int(ttl))
+        self.clock = clock or time.time
+        self._spent = {}
+
+    def _sign(self, payload):
+        return hmac.new(self.secret.encode('utf-8'), payload, hashlib.sha256).digest()
+
+    @staticmethod
+    def _encode(body):
+        return base64.urlsafe_b64encode(
+            json.dumps(body, sort_keys=True, separators=(',', ':'),
+                       ensure_ascii=False).encode('utf-8')).decode('ascii').rstrip('=')
+
+    def issue(self, claims):
+        """Mint one assertion. Used by the tests and by a Worker that shares the secret."""
+        if len(self.secret) < APPROVAL_KEY_MIN:
+            raise BridgeError(503, 'owner_approval_unconfigured: this bridge has no '
+                                   'OWNER_APPROVAL_KEY (>= 24 characters) configured')
+        body = {'issued_at': int(self.clock())}
+        body.update(dict(claims))
+        body.setdefault('nonce', secrets.token_hex(8))
+        payload = self._encode(body)
+        return payload + '.' + base64.urlsafe_b64encode(
+            self._sign(payload.encode('ascii'))).decode('ascii').rstrip('=')
+
+    def verify(self, token):
+        """The claims of one assertion, or the refusal. Spends it, so a replay finds nothing."""
+        if len(self.secret) < APPROVAL_KEY_MIN:
+            raise BridgeError(503, 'owner_approval_unconfigured: this bridge has no '
+                                   'OWNER_APPROVAL_KEY (>= 24 characters) configured, so the '
+                                   'owner console cannot file an approval here')
+        text = str(token or '').strip()
+        if not text or len(text) > 8192 or text.count('.') != 1:
+            raise BridgeError(403, 'invalid_owner_approval: the console presented no assertion '
+                                   'this bridge can verify')
+        encoded, signature = text.split('.')
+        try:
+            body = json.loads(base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)))
+            presented = base64.urlsafe_b64decode(signature + '=' * (-len(signature) % 4))
+        except (ValueError, TypeError, binascii.Error, UnicodeError):
+            raise BridgeError(403, 'invalid_owner_approval: the assertion is not one this bridge '
+                                   'issued') from None
+        if not isinstance(body, dict) or not hmac.compare_digest(
+                presented, self._sign(encoded.encode('ascii'))):
+            raise BridgeError(403, 'invalid_owner_approval: the assertion signature does not '
+                                   'match')
+        via = str(body.get('via') or '')
+        if via not in APPROVAL_AUTHORITIES:
+            raise BridgeError(403, f'owner_approval_not_an_owner_session: via={via!r}; only an '
+                                   f'owner session ({", ".join(APPROVAL_AUTHORITIES)}) may '
+                                   f'approve, and the service credential never can')
+        actor = str(body.get('actor') or '').strip()
+        if not actor:
+            raise BridgeError(403, 'owner_approval_unattributed: the assertion names no approver')
+        now = int(self.clock())
+        try:
+            issued = int(body.get('issued_at') or 0)
+        except (TypeError, ValueError):
+            issued = 0
+        if not issued or issued > now + self.ttl or (now - issued) > self.ttl:
+            raise BridgeError(410, f'owner_approval_stale: the assertion must be used within '
+                                   f'{self.ttl}s of being signed')
+        nonce = str(body.get('nonce') or '')
+        if not nonce:
+            raise BridgeError(403, 'owner_approval_unattributed: the assertion carries no nonce')
+        if nonce in self._spent:
+            raise BridgeError(410, 'owner_approval_already_used: an assertion works once')
+        self._spent[nonce] = now + self.ttl + 60
+        self._spent = {key: value for key, value in self._spent.items() if value > now}
+        body['actor'] = actor
+        body['via'] = via
+        return body
 
 
 # ----------------------------------------------------------------------------------- routing
@@ -410,13 +539,21 @@ def _field(record, path):
     return value if isinstance(value, str) else ''
 
 
-def filter_drafts(items, query=None, platform=None, limit=None):
+def filter_drafts(items, query=None, platform=None, limit=None, offset=None, status=None,
+                  sector=None, from_date=None, to_date=None, collection=None):
     """The one listing filter both authorities use: the owner session and the console.
 
     RC.2-D measured that ``GET /api/ai/central/requests?q=Cement`` returned every row: the
     route accepted query parameters and ignored them, so the console had to filter in the
     Worker and report ``filtered_by: worker``. The filter lives here instead, so the answer is
     the same whichever credential asks and it says so: ``filtered_by: bridge``.
+
+    RC.2-F added the two things a paged dashboard needs and cannot fabricate: ``offset`` and an
+    honest ``total``. The order is always narrow first, then slice - ``total`` is the number of
+    rows that matched *before* the window, so page 2 of 25 rows reports ``total: 25`` and not
+    the size of the page. ``status`` narrows on the stored item's own status (the state the
+    bridge assigns: ``pending_review``/``approved``/``rejected``), never on a request field the
+    caller could contradict.
 
     ``platform`` is resolved with the same :func:`canonical_target` every grant uses, so an
     unresolvable value is a 422 rather than an empty page; whether the caller *may* see that
@@ -439,20 +576,62 @@ def filter_drafts(items, query=None, platform=None, limit=None):
         if bounded < 1:
             raise BridgeError(422, 'invalid_limit: limit must be at least 1')
         bounded = min(bounded, 200)
+    if offset in (None, ''):
+        start = 0
+    else:
+        try:
+            start = int(offset)
+        except (TypeError, ValueError):
+            raise BridgeError(422, 'invalid_offset: offset must be a number') from None
+        if start < 0:
+            raise BridgeError(422, 'invalid_offset: offset cannot be negative')
+    wanted = str(status or '').strip()
+    archived = str(collection or '').strip()
+    if archived and archived not in ('active', 'archived', 'deleted', 'any'):
+        raise BridgeError(422, f'invalid_collection: {archived[:32]!r} is not active, archived, '
+                               f'deleted or any')
+    label = str(sector or '').strip().casefold()
+    since = str(from_date or '').strip()[:10]
+    until = str(to_date or '').strip()[:10]
+    for name, value in (('from', since), ('to', until)):
+        if value and not _DATE.match(value):
+            raise BridgeError(422, f'invalid_{name}: {name} must be YYYY-MM-DD')
     needle = str(query or '').strip().casefold()
     rows = []
     for item in items:
         record = (item or {}).get('record') or {}
+        if wanted and str((item or {}).get('status') or '') != wanted:
+            continue
+        if archived and archived != 'any' and str(record.get('collection', 'active')) != archived:
+            # A soft-deleted request leaves the default list and stays findable under
+            # `?collection=archived`, which is what "restorable" means for the dashboard.
+            continue
         if target and record_target(record) != target:
             continue
+        if label and label not in (_field(record, ('sector', 'ar')).casefold(),
+                                   _field(record, ('sector', 'en')).casefold()):
+            continue
+        if since or until:
+            # The console narrows on the instant it displays, which is the stored `updated_at`.
+            stamp = str((item or {}).get('updated_at') or '')[:10]
+            if not stamp:
+                continue
+            if since and stamp < since:
+                continue
+            if until and stamp > until:
+                continue
         if needle:
             haystack = [_field(record, path).casefold() for path in _SEARCH_FIELDS]
             if not any(needle in value for value in haystack if value):
                 continue
         rows.append(item)
-    return {'items': rows[:bounded], 'total': len(rows), 'scanned': len(items),
-            'limit': bounded, 'q': str(query or ''), 'platform': target,
-            'filtered_by': 'bridge'}
+    window = rows[start:start + bounded]
+    return {'items': window, 'total': len(rows), 'count': len(window), 'scanned': len(items),
+            'limit': bounded, 'offset': start, 'page': (start // bounded) + 1 if bounded else 1,
+            'has_more': (start + len(window)) < len(rows),
+            'q': str(query or ''), 'platform': target, 'status': wanted,
+            'sector': str(sector or ''), 'from': since, 'to': until,
+            'collection': archived, 'filtered_by': 'bridge'}
 
 
 # ------------------------------------------------------------------------------- links

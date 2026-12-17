@@ -43,7 +43,7 @@ import uvicorn
 
 from ai_bridge.approvals import params_digest
 from ai_bridge.authz import canonical_target
-from ai_bridge.backup_api import SERVICE_ID, Links, filter_drafts, DEFAULT_SCOPES
+from ai_bridge.backup_api import SERVICE_ID, Links, filter_drafts, DEFAULT_SCOPES, OwnerApprovals
 from ai_bridge.connectors import publication_payload
 from ai_bridge.mailer import approval_payload
 from ai_bridge.server import TOOLS, TOOL_SCOPES, create_app
@@ -53,18 +53,23 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = ROOT.parent / 'rfq-ai-test-scratch'
 ORIGIN = 'http://127.0.0.1:8788'
 SERVICE_KEY = 'svc_' + os.urandom(18).hex()
+#: The secret the Owner Gateway signs an owner's decision with. Distinct from the service key
+#: on purpose: the bridge refuses the service credential on the approval route.
+APPROVAL_KEY = 'apr_' + os.urandom(18).hex()
 
 #: The service credential's own env, saved and restored so a run never leaks into another suite.
 ENV_KEYS = ('OWNER_SERVICE_KEY', 'OWNER_SERVICE_SCOPES', 'OWNER_SERVICE_PLATFORMS',
             'OWNER_GATEWAY_URL', 'OWNER_GATEWAY_VERIFY_SECRET', 'OWNER_GATEWAY_REQUIRED',
-            'RFQ_REQUIRE_WORKER', 'APP_ENV', 'OWNER_TOKEN')
+            'RFQ_REQUIRE_WORKER', 'APP_ENV', 'OWNER_TOKEN', 'OWNER_APPROVAL_KEY')
 
 #: Every route this unit publishes, with a body each accepts. Used by the credential test.
 ROUTE_TABLE = (
     ('GET', '/api/ai/central/requests', None),
+    ('GET', '/api/ai/central/requests/CRED-1', None),
     ('POST', '/api/ai/central/draft', {'record': {'id': 'CRED-1'}, 'revision': 0}),
     ('DELETE', '/api/ai/central/CRED-1', None),
     ('POST', '/api/ai/central/CRED-1/delete', {}),
+    ('POST', '/api/ai/central/CRED-1/restore', {}),
     ('POST', '/api/ai/rfqs/CRED-1/publish', {}),
     ('POST', '/api/ai/rfqs/CRED-1/unpublish', {}),
     ('POST', '/api/ai/export/excel', {'language': 'ar'}),
@@ -126,6 +131,7 @@ class ServiceAdminRoutes(unittest.TestCase):
                     'OWNER_TOKEN'):
             os.environ.pop(key, None)
         os.environ['OWNER_SERVICE_KEY'] = SERVICE_KEY
+        os.environ['OWNER_APPROVAL_KEY'] = APPROVAL_KEY
         os.environ['APP_ENV'] = 'development'
 
         SCRATCH.mkdir(exist_ok=True)
@@ -202,6 +208,17 @@ class ServiceAdminRoutes(unittest.TestCase):
         except Exception:
             pass
 
+    def setUp(self):
+        """Start each test with a fresh rate-limit minute for the console's service identity.
+
+        This suite makes far more service calls than a real console does in a minute, and the
+        limiter itself is exercised in `ai_bridge/test_rate_limits.py`; leaving the window in
+        place here would only make the result depend on test order. The window is rolled - the
+        limit itself is untouched, and a call over it is still a 429.
+        """
+        with self.app.sectors.store.tx() as db:
+            db.execute("DELETE FROM controls WHERE key LIKE 'rate:owner-service%'")
+
     # ------------------------------------------------------------------ helpers
     def grant(self, scopes=None, platforms=None, key=SERVICE_KEY):
         """Set the service credential's allow-list and platform grant for one test.
@@ -264,6 +281,29 @@ class ServiceAdminRoutes(unittest.TestCase):
         asked = self.app.approvals.request(SERVICE_ID, tool, target, params)
         self.app.approvals.decide(asked['id'], True)
         return asked['id']
+
+    def file_approval(self, tool, target, params, decision='approve', via='owner-session',
+                      actor='test-session-1', digest=None, stale=False, key=None,
+                      assertion=None):
+        """POST /api/ai/owner/approvals with a signed assertion, exactly like the console.
+
+        `stale` mints the assertion with a clock a thousand seconds in the past, which the
+        bridge must refuse; `assertion` lets a test send a token it built itself.
+        """
+        claims = {'tool': tool, 'target': target, 'params': params, 'decision': decision,
+                  'via': via, 'actor': actor}
+        if digest is not None:
+            claims['params_digest'] = digest
+        if assertion is None:
+            clock = (lambda: time.time() - 1000) if stale else None
+            minted = OwnerApprovals(key or APPROVAL_KEY, clock=clock, ttl=3600 if stale else 120)
+            assertion = minted.issue(claims)
+        response = self.anon.post('/api/ai/owner/approvals',
+                                 headers={'x-owner-approval': assertion})
+        try:
+            return response.status_code, response.json()
+        except ValueError:
+            return response.status_code, {'_text': response.text[:200]}
 
     def stored(self, ident):
         status, data = self.owner_call('/api/ai/central/requests?limit=200')
@@ -382,6 +422,52 @@ class ServiceAdminRoutes(unittest.TestCase):
         self.assertEqual(self.call('/api/ai/central/requests?limit=abc')[0], 422)
         self.assertEqual(self.call('/api/ai/central/requests?limit=0')[0], 422)
         self.assertEqual(self.call('/api/ai/central/requests?limit=9999')[1]['limit'], 200)
+
+    def test_17_a_25_row_store_pages_without_overlap_and_reports_the_real_total(self):
+        """The dashboard's own acceptance case: 25 rows, two pages of 20 and 5."""
+        for index in range(1, 26):
+            record = draft(f'PAGE-{index:02d}', f'Paged request {index}', 'صفحة', 'made-eg')
+            record['sector'] = {'ar': 'صفحات', 'en': 'Paging'}
+            # Seeded through the owner session: this test is about reading pages through the
+            # console's credential, and 25 creations would spend its whole per-minute allowance.
+            made = self.owner_call('/api/ai/central/draft', 'POST',
+                                   {'record': record, 'revision': 0})
+            self.assertEqual(made[0], 200, made[1])
+
+        first = self.call('/api/ai/central/requests?q=Paged&limit=20&offset=0')[1]
+        self.assertEqual(first['total'], 25, 'the total is the count before the window')
+        self.assertEqual(first['count'], 20)
+        self.assertEqual(first['page'], 1)
+        self.assertTrue(first['has_more'])
+        second = self.call('/api/ai/central/requests?q=Paged&limit=20&offset=20')[1]
+        self.assertEqual(second['total'], 25)
+        self.assertEqual(second['count'], 5)
+        self.assertEqual(second['page'], 2)
+        self.assertFalse(second['has_more'])
+        first_ids = [item['id'] for item in first['items']]
+        second_ids = [item['id'] for item in second['items']]
+        self.assertEqual(len(set(first_ids)), 20)
+        self.assertEqual(set(first_ids) & set(second_ids), set(), 'pages must not overlap')
+        self.assertEqual(len(set(first_ids) | set(second_ids)), 25)
+        # An offset past the end is an empty page with the same total, never a silent first page.
+        beyond = self.call('/api/ai/central/requests?q=Paged&limit=20&offset=40')[1]
+        self.assertEqual(beyond['items'], [])
+        self.assertEqual(beyond['total'], 25)
+        # The filters narrow before the page is cut, and narrow the total with them.
+        narrow = self.call('/api/ai/central/requests?q=Paged&platform=made-eg&limit=3&offset=0')[1]
+        self.assertEqual(narrow['total'], 25)
+        self.assertEqual(narrow['count'], 3)
+        none = self.call('/api/ai/central/requests?q=Paged&platform=tenders-sa')[1]
+        self.assertEqual(none['total'], 0)
+        self.assertEqual(none['items'], [])
+        by_status = self.call('/api/ai/central/requests?q=Paged&status=approved')[1]
+        self.assertEqual(by_status['total'], 0)
+        self.assertEqual(self.call('/api/ai/central/requests?offset=-1')[0], 422)
+        self.assertEqual(self.call('/api/ai/central/requests?offset=abc')[0], 422)
+        # The owner session sees the same page: one filter, both authorities.
+        owner = self.owner_call('/api/ai/central/requests?q=Paged&limit=20&offset=20')[1]
+        self.assertEqual(owner['total'], 25)
+        self.assertEqual(owner['count'], 5)
 
     # ------------------------------------------------------------------ 2. RFQ drafting
     def test_20_create_returns_the_stored_item(self):
@@ -506,6 +592,154 @@ class ServiceAdminRoutes(unittest.TestCase):
         status, data = self.call('/api/ai/central/SRV-SA-1', 'DELETE', headers=headers)
         self.assertEqual(status, 403, data)
         self.assertIn('platform_denied', data['error'])
+
+    # ------------------------------------------------- 3b. the owner-approval route
+    def test_34b_the_service_credential_can_never_approve_its_own_operation(self):
+        """F3: the identity that needs an approval must not be able to grant it.
+
+        Measured on the route itself: a service call is refused with its own code, a missing or
+        forged assertion is refused, and the route is not in the service table at all.
+        """
+        recorded = self.anon.post('/api/ai/owner/approvals', headers={'x-owner-service-key': SERVICE_KEY})
+        self.assertEqual(recorded.status_code, 403, recorded.text)
+        self.assertIn('owner_approval_service_refused', recorded.json()['error'])
+        self.assertIn('never grant it', recorded.json()['error'])
+
+        bare = self.anon.post('/api/ai/owner/approvals')
+        self.assertEqual(bare.status_code, 403, bare.text)
+        self.assertIn('invalid_owner_approval', bare.json()['error'])
+
+        forged = self.anon.post('/api/ai/owner/approvals',
+                                headers={'x-owner-approval': 'eyJhIjoxfQ.AAAA'})
+        self.assertEqual(forged.status_code, 403, forged.text)
+        self.assertIn('invalid_owner_approval', forged.json()['error'])
+
+        # A signature made with a different secret is not a decision this bridge accepts.
+        status, data = self.file_approval('delete_rfq', 'SRV-CRED-1', {'id': 'SRV-CRED-1'},
+                                          key='x' * 32)
+        self.assertEqual(status, 403, data)
+        self.assertIn('signature does not match', data['error'])
+
+        # A GET is not a way to file one either.
+        self.assertEqual(self.anon.get('/api/ai/owner/approvals').status_code, 405)
+
+    def test_34c_an_assertion_is_bound_to_one_operation_and_spent_once(self):
+        # Stale: signed a thousand seconds ago.
+        status, data = self.file_approval('delete_rfq', 'SRV-SA-1', {'id': 'SRV-SA-1'}, stale=True)
+        self.assertEqual(status, 410, data)
+        self.assertIn('owner_approval_stale', data['error'])
+
+        # Not an owner authority: the service identity may not name itself as the approver.
+        status, data = self.file_approval('delete_rfq', 'SRV-SA-1', {'id': 'SRV-SA-1'},
+                                          via='owner-service', actor='owner-service')
+        self.assertEqual(status, 403, data)
+        self.assertIn('owner_approval_not_an_owner_session', data['error'])
+
+        # Unattributed: an owner session with no named approver is not a decision either.
+        status, data = self.file_approval('delete_rfq', 'SRV-SA-1', {'id': 'SRV-SA-1'}, actor='')
+        self.assertEqual(status, 403, data)
+        self.assertIn('owner_approval_unattributed', data['error'])
+
+        # An operation the console may not pre-approve.
+        status, data = self.file_approval('send_email', 'SRV-SA-1', {'id': 'SRV-SA-1'})
+        self.assertEqual(status, 422, data)
+        self.assertIn('not_approvable_from_console', data['error'])
+
+        # The digest the console claims is checked against the one this bridge computes.
+        status, data = self.file_approval('delete_rfq', 'SRV-SA-1', {'id': 'SRV-SA-1'},
+                                          digest='0' * 64)
+        self.assertEqual(status, 409, data)
+        self.assertIn('approval_digest_mismatch', data['error'])
+
+        # A well-formed assertion is filed, attributed to the session that signed it, and the
+        # same assertion cannot be replayed.
+        claims = {'tool': 'delete_rfq', 'target': 'SRV-SA-1', 'params': {'id': 'SRV-SA-1'},
+                  'decision': 'approve', 'via': 'owner-session', 'actor': 'abc123'}
+        token = OwnerApprovals(APPROVAL_KEY).issue(claims)
+        first = self.anon.post('/api/ai/owner/approvals', headers={'x-owner-approval': token})
+        self.assertEqual(first.status_code, 201, first.text)
+        filed = first.json()
+        self.assertTrue(filed['approved'])
+        self.assertEqual(filed['approved_by'], 'owner-session:abc123')
+        self.assertEqual(filed['params_digest'],
+                         params_digest('delete_rfq', 'SRV-SA-1', {'id': 'SRV-SA-1'}))
+        self.assertTrue(filed['single_use'])
+        replay = self.anon.post('/api/ai/owner/approvals', headers={'x-owner-approval': token})
+        self.assertEqual(replay.status_code, 410, replay.text)
+        self.assertIn('owner_approval_already_used', replay.json()['error'])
+
+        # And the approval it filed is genuinely spendable - exactly once.
+        deleted = self.call('/api/ai/central/SRV-SA-1', 'DELETE')
+        self.assertEqual(deleted[0], 200, deleted[1])
+        self.assertTrue(deleted[1]['deleted'])
+        # The soft delete takes it out of the active list, and leaves it restorable.
+        active = self.call('/api/ai/central/requests?q=SRV-SA-1&collection=active')[1]
+        self.assertEqual(active['total'], 0, 'a deleted request leaves the active list')
+        archived = self.call('/api/ai/central/requests?q=SRV-SA-1&collection=archived')[1]
+        self.assertEqual([item['id'] for item in archived['items']], ['SRV-SA-1'],
+                         'and it is still there, archived')
+        self.assertEqual(archived['items'][0]['record']['collection'], 'archived')
+        self.assertEqual(self.call('/api/ai/central/requests?collection=nonsense')[0], 422)
+        self.assertEqual(self.call('/api/ai/central/SRV-SA-1', 'DELETE')[0], 428,
+                         'the approval was spent by the first deletion')
+        restored = self.call('/api/ai/central/SRV-SA-1/restore', 'POST', {})
+        self.assertEqual(restored[0], 428, 'a restore owes its own approval')
+        self.file_approval('restore_rfq', 'SRV-SA-1', {'id': 'SRV-SA-1'})
+        restored = self.call('/api/ai/central/SRV-SA-1/restore', 'POST', {})
+        self.assertEqual(restored[0], 200, restored[1])
+        self.assertTrue(restored[1]['restored'])
+        self.assertEqual(restored[1]['collection'], 'active')
+        self.assertTrue(self.audit_rows('owner_approval'))
+        self.assertTrue(self.audit_rows('rfq.restore'))
+
+    def test_34d_a_full_backup_is_approvable_from_the_console_and_then_runs(self):
+        """The measured F3 exception, closed at the bridge: 428 -> owner approval -> 202."""
+        status, refused = self.call('/api/ai/backups', 'POST',
+                                    {'kind': 'full', 'platforms': [],
+                                     'range': {'preset': 'today'}})
+        self.assertEqual(status, 428, refused)
+        self.assertTrue(refused.get('approval_required'))
+        requirement = refused
+        self.assertEqual(requirement['tool'], 'backup_create')
+        self.assertEqual(requirement['target'], 'database')
+        self.assertEqual(requirement['scope'], 'backup.create')
+        self.assertEqual(requirement['params']['kind'], 'full')
+        self.assertEqual(requirement['approve_via'], 'POST /v1/owner/approvals')
+        self.assertTrue(requirement['approvable_from_console'])
+        digest = requirement['params_digest']
+        self.assertEqual(digest, params_digest('backup_create', 'database',
+                                               requirement['params']))
+
+        # The requirement is exactly the approval: filing it with this digest makes the retry
+        # succeed, and a job of the approved shape is what gets queued.
+        status, filed = self.file_approval('backup_create', 'database', requirement['params'],
+                                           digest=digest)
+        self.assertEqual(status, 201, filed)
+        self.assertEqual(filed['params_digest'], digest)
+        queued = self.call('/api/ai/backups', 'POST',
+                           {'kind': 'full', 'platforms': [], 'range': {'preset': 'today'}})
+        self.assertEqual(queued[0], 202, queued[1])
+        self.assertEqual(queued[1]['kind'], 'full')
+        self.assertTrue(queued[1]['id'])
+        # One approval, one job.
+        again = self.call('/api/ai/backups', 'POST',
+                          {'kind': 'full', 'platforms': [], 'range': {'preset': 'today'}})
+        self.assertEqual(again[0], 428, again[1])
+
+        # A selective job inside the credential's grant needs no approval at all: the approval
+        # gate is on a copy of the whole database, not on a scoped one.
+        selective = self.call('/api/ai/backups', 'POST',
+                              {'kind': 'selective', 'platforms': ['made-eg'],
+                               'range': {'preset': '7d'}})
+        self.assertEqual(selective[0], 202, selective[1])
+
+        # The digest covers the exact request: an approval filed for the same full copy but
+        # without the attachments is not spendable on one that includes them.
+        self.file_approval('backup_create', 'database', {'platforms': [], 'attachments': False})
+        other = self.call('/api/ai/backups', 'POST',
+                          {'kind': 'full', 'platforms': [], 'attachments': True,
+                           'range': {'preset': 'today'}})
+        self.assertEqual(other[0], 428, 'an approval for different params must not be spendable')
 
     # ------------------------------------------------------------------ 4. publish / unpublish
     def test_40_publish_without_an_approval_is_428(self):
@@ -772,26 +1006,104 @@ class ServiceAdminRoutes(unittest.TestCase):
         self.assertIn('rfq.update', data['error'])
 
     # ------------------------------------------------------------------ 10. sectors
-    def test_a0_sectors_list_is_an_aggregate_of_stored_requests(self):
+    def test_a0_sectors_list_is_a_stored_resource_seeded_from_requests(self):
         status, data = self.call('/api/ai/sectors')
         self.assertEqual(status, 200, data)
+        self.assertEqual(data['resource'], 'sectors')
         self.assertGreaterEqual(data['total'], 1)
-        self.assertIn({'ar': 'إنشاءات', 'en': 'Construction'},
-                      [{'ar': row['ar'], 'en': row['en']} for row in data['items']])
+        row = [item for item in data['items'] if item['en'] == 'Construction'][0]
+        self.assertEqual(row['ar'], 'إنشاءات')
+        self.assertEqual(row['source'], 'seed')
+        # The aggregate the previous build reported is preserved, as a count on a real row.
+        self.assertGreaterEqual(row['requests'], 1)
+        self.assertTrue(row['id'].startswith('sec-'))
 
-    def test_a1_sector_write_is_501_after_the_scope_check(self):
-        status, data = self.call('/api/ai/sectors', 'POST', {'ar': 'قطاع', 'en': 'Sector'})
-        self.assertEqual(status, 501, data)
-        self.assertIn('sector_store_unavailable', data['error'])
-        self.assertEqual(self.call('/api/ai/sectors/CRED-SEC', 'PATCH',
-                                   {'en': 'Sector'})[0], 501)
-        self.assertEqual(self.call('/api/ai/sectors/CRED-SEC', 'DELETE')[0], 501)
+    def test_a1_sector_crud_is_real_and_audited(self):
+        listed = self.call('/api/ai/sectors')[1]
+        before = {item['id'] for item in listed['items']}
+        status, created = self.call('/api/ai/sectors', 'POST',
+                                   {'ar': 'لوجستيات', 'en': 'Logistics'})
+        self.assertEqual(status, 201, created)
+        self.assertEqual(created['source'], 'owner')
+        self.assertNotIn(created['id'], before, 'a new sector gets its own id')
+        # Creating the same label twice is a 409, not a second row.
+        status, clash = self.call('/api/ai/sectors', 'POST', {'ar': 'لوجستيات', 'en': 'Logistics'})
+        self.assertEqual(status, 409, clash)
+        self.assertIn('sector_exists', clash['error'])
+        # A blank label is refused before the store is touched.
+        self.assertEqual(self.call('/api/ai/sectors', 'POST', {'ar': '', 'en': ''})[0], 422)
+
+        status, renamed = self.call('/api/ai/sectors/' + created['id'], 'PATCH',
+                                    {'en': 'Logistics and freight'})
+        self.assertEqual(status, 200, renamed)
+        self.assertEqual(renamed['en'], 'Logistics and freight')
+        self.assertEqual(renamed['ar'], 'لوجستيات', 'an omitted label is kept, not blanked')
+        # It is really stored: a later listing shows the new label.
+        self.assertIn('Logistics and freight',
+                      [item['en'] for item in self.call('/api/ai/sectors')[1]['items']])
+
+        # A PATCH that names no label is a 422, not a silent no-op.
+        self.assertEqual(self.call('/api/ai/sectors/' + created['id'], 'PATCH', {})[0], 422)
+        self.assertEqual(self.call('/api/ai/sectors/sec-doesnotexist', 'PATCH',
+                                   {'en': 'x'})[0], 404)
+
+        status, removed = self.call('/api/ai/sectors/' + created['id'], 'DELETE')
+        self.assertEqual(status, 200, removed)
+        self.assertTrue(removed['deleted'])
+        self.assertNotIn(created['id'],
+                         [item['id'] for item in self.call('/api/ai/sectors')[1]['items']])
+        self.assertTrue(self.audit_rows('sector.create'))
+        self.assertTrue(self.audit_rows('sector.update'))
+        self.assertTrue(self.audit_rows('sector.delete'))
+
+    def test_a2_a_sector_a_live_request_uses_is_refused_then_reassigned(self):
+        """The documented rule: a delete that would orphan a live request is refused.
+
+        With `reassign_to` the referencing requests are rewritten through a real
+        revision-bumping edit and only then is the row removed, so a live request can never
+        point at a sector that no longer exists.
+        """
+        record = draft('SEC-RE-1', 'Dedicated sector request', 'طلب', 'made-eg')
+        record['sector'] = {'ar': 'مخصص', 'en': 'Dedicated'}
+        created = self.owner_call('/api/ai/central/draft', 'POST', {'record': record, 'revision': 0})
+        self.assertEqual(created[0], 200, created[1])
+
+        listed = self.call('/api/ai/sectors')[1]
+        in_use = [item for item in listed['items'] if item['en'] == 'Dedicated'][0]
+        self.assertEqual(in_use['requests'], 1)
+        status, refused = self.call('/api/ai/sectors/' + in_use['id'], 'DELETE')
+        self.assertEqual(status, 409, refused)
+        self.assertIn('sector_in_use', refused['error'])
+        self.assertIn('SEC-RE-1', refused['error'])
+        # Still there, still counted.
+        self.assertIn(in_use['id'],
+                      [item['id'] for item in self.call('/api/ai/sectors')[1]['items']])
+
+        target = self.call('/api/ai/sectors', 'POST', {'ar': 'مباني', 'en': 'Buildings'})[1]
+        before = self.stored('SEC-RE-1')
+        status, removed = self.call('/api/ai/sectors/' + in_use['id'], 'DELETE',
+                                    {'reassign_to': target['id']})
+        self.assertEqual(status, 200, removed)
+        self.assertGreaterEqual(removed['reassigned'], 1)
+        self.assertEqual(removed['reassigned_to'], target['id'])
+        after = self.stored('SEC-RE-1')
+        self.assertEqual(after['record']['sector']['en'], 'Buildings')
+        self.assertGreater(after['revision'], before['revision'], 'a reassignment is a real edit')
+        # And the deleted sector is gone from the listing while the target now carries the count.
+        labels = {item['id']: item for item in self.call('/api/ai/sectors')[1]['items']}
+        self.assertNotIn(in_use['id'], labels)
+        self.assertGreaterEqual(labels[target['id']]['requests'], 1)
+
+    def test_a3_sector_write_needs_the_write_scope(self):
         headers = self.grant(scopes=['sectors.read'])
         status, data = self.call('/api/ai/sectors', 'POST', {'ar': 'قطاع', 'en': 'Sector'},
                                  headers=headers)
         self.assertEqual(status, 403, data)
         self.assertIn('sectors.write', data['error'])
-        self.assertEqual(self.call('/api/ai/sectors/CRED-SEC', 'DELETE', headers=headers)[0], 403)
+        self.assertEqual(self.call('/api/ai/sectors/sec-anything', 'DELETE',
+                                   headers=headers)[0], 403)
+        self.assertEqual(self.call('/api/ai/sectors/sec-anything', 'PATCH', {'en': 'x'},
+                                   headers=headers)[0], 403)
 
     # ------------------------------------------------------------------ 11. attachments
     def test_b0_attachment_manifest_links_and_bytes(self):
@@ -933,6 +1245,26 @@ class ServiceAdminRoutes(unittest.TestCase):
         measure('sector listing (GET /api/ai/sectors)',
                 owner_get('/api/ai/sectors'), service_get('/api/ai/sectors'),
                 'owner session: this path is service-only')
+        # RC.2-F: the sector resource is writable, and only through the console's credential.
+        measure('sector create (POST /api/ai/sectors)',
+                lambda: self.owner_call('/api/ai/sectors', 'POST',
+                                        {'ar': 'قطاع مصفوفة', 'en': 'Matrix sector'})[0],
+                lambda: self.call('/api/ai/sectors', 'POST',
+                                  {'ar': 'قطاع مصفوفة', 'en': 'Matrix sector'})[0],
+                'the console owns the sector resource; an owner session has no route for it')
+        measure('sector rename (PATCH /api/ai/sectors/{id})',
+                lambda: self.owner_call('/api/ai/sectors/sec-doesnotexist', 'PATCH',
+                                        {'en': 'x'})[0],
+                lambda: self.call('/api/ai/sectors/sec-doesnotexist', 'PATCH', {'en': 'x'})[0])
+        # RC.2-F: the dashboard's detail route, and the owner-approval route by authority.
+        measure('RFQ detail (GET /api/ai/central/requests/{id})',
+                owner_get('/api/ai/central/requests/SRV-EG-1'),
+                service_get('/api/ai/central/requests/SRV-EG-1'))
+        measure('owner approval (POST /api/ai/owner/approvals, no assertion)',
+                lambda: self.anon.post('/api/ai/owner/approvals').status_code,
+                lambda: self.anon.post('/api/ai/owner/approvals',
+                                       headers={'x-owner-service-key': SERVICE_KEY}).status_code,
+                'the approver is an owner session; the service credential is refused here')
 
         # Row 15: the email pipeline, including the hold that is a stored state change.
         def owner_hold():

@@ -28,7 +28,7 @@ from .backup_jobs import (BACKUP_SCOPES, BackupJobs, canonical_request,  # RC.2-
                           is_owner_credential)
 from . import backup_api  # RC.2 integration: the owner console's REST surface (additive)
 from . import backup_intake  # RC.2 integration: portable archive -> restore intake (additive)
-from .central import Central, PLATFORMS
+from .central import Central, PLATFORMS, Sectors
 from .gateway import Gateway, SCOPES, KINDS, PLATFORM_MODES, RATE_WINDOW
 from .authz import (PlatformScope, canonical_target, enforcement_environment, record_target,
                     worker_switch)
@@ -43,7 +43,7 @@ from .spreadsheet import MASTER_COLUMNS, build_master_workbook, html_to_text, NO
 from .pdf_report import build_pdf_report
 from .attachments import Attachments
 from .transfers import Transfers
-from .approvals import Approvals, SENSITIVE as SENSITIVE_OPERATIONS
+from .approvals import Approvals, SENSITIVE as SENSITIVE_OPERATIONS, params_digest
 import contextvars
 
 TOOLS = [
@@ -185,6 +185,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     oauth = OAuth(store, issuer=issuer, gateway=gateway, owner_gateway=owner_gateway)
     connectors = Connectors(platforms, store)
     mailer = Mailer(store)
+    # RC.2-F: the sector resource. It is built here, next to the store it lives in, and it is
+    # handed the draft store so a reassignment is a real revision-bumping edit.
+    sectors = Sectors(store, central=central)
     directory = Directory(store)
     attachments_store = Attachments(store)
 
@@ -560,7 +563,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
             service_target(platform, 'rfq_list_drafts')
         return 200, backup_api.filter_drafts(items, query=service_query(query, 'q'),
                                              platform=platform,
-                                             limit=service_query(query, 'limit') or None)
+                                             limit=service_query(query, 'limit') or None,
+                                             offset=service_query(query, 'offset') or None,
+                                             status=service_query(query, 'status') or None,
+                                             sector=service_query(query, 'sector') or None,
+                                             from_date=service_query(query, 'from') or None,
+                                             to_date=service_query(query, 'to') or None,
+                                             collection=service_query(query, 'collection') or None)
 
     def service_rfq_draft(params, body, query):
         """POST /api/ai/central/draft — rfq.create at revision 0, rfq.update afterwards."""
@@ -596,6 +605,14 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                       f"{record_target(item.get('record') or {}) or 'no platform'}")
         return status, item
 
+    def service_rfq_get(params, body, query):
+        """GET /api/ai/central/requests/{id} — rfq.read, one stored draft for the detail view."""
+        ident = str(params.get('id') or '')
+        if not ident:
+            raise BridgeError(422, 'invalid_rfq_id: the route names the record to read')
+        item = service_tool('rfq_get_draft', id=ident)
+        return 200, item
+
     def service_rfq_delete(params, body, query):
         """DELETE|POST /api/ai/central/{id}[/delete] — rfq.delete, with its own approval."""
         ident = str(params.get('id') or '')
@@ -605,6 +622,16 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         service_audit('rfq.delete', 'rfq.delete',
                       f"{ident} archived at revision {item.get('revision')}")
         return 200, {**item, 'deleted': True, 'collection': 'archived'}
+
+    def service_rfq_restore(params, body, query):
+        """POST /api/ai/central/{id}/restore — the counterpart of the soft delete."""
+        ident = str(params.get('id') or '')
+        if not ident:
+            raise BridgeError(422, 'invalid_rfq_id: the route names the record to restore')
+        item = service_tool('restore_rfq', id=ident)
+        service_audit('rfq.restore', 'rfq.restore',
+                      f"{ident} restored at revision {item.get('revision')}")
+        return 200, {**item, 'restored': True, 'collection': 'active'}
 
     # ---- publishing and unpublishing --------------------------------------------------
     def service_publication(params, tool, operation):
@@ -797,20 +824,71 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         service_audit('quotation.create', 'rfq.update', f"{ident} for {rfq_id}")
         return 201, record
 
-    # ---- sectors: a real read, and an honest refusal for the write the store cannot do --
+    # ---- sectors: a real resource, seeded from the requests that already carry a label -----
+    #: The approval each sensitive service tool binds, and the payload the bridge itself builds
+    #: for it. This table is the single source of truth for both halves of the owner-approval
+    #: path: the 428 a route answers carries the same digest this table computes, and the
+    #: `POST /api/ai/owner/approvals` route files the approval from the same builder. A console
+    #: therefore cannot approve a different request from the one that was refused.
+    def approval_params():
+        """tool -> builder(body, target) for the operations the console can approve."""
+        def backup(body, target):
+            platforms = body.get('platforms')
+            platforms = [] if platforms is None else [str(value).strip() for value in platforms
+                                                      if str(value).strip()]
+            attachments = body.get('attachments', True)
+            if type(attachments) is not bool:
+                raise BridgeError(422, 'invalid_request: attachments must be boolean')
+            # Exactly the call `backup_api._create` makes: the kind is derived from the platform
+            # list by `canonical_request`, so the digest describes the job that will be created
+            # and nothing the caller merely claims.
+            return 'database', _backup_request(platforms or None, attachments)
+
+        def by_id(body, target):
+            return str(target), {'id': str(target)}
+
+        return {'backup_create': backup, 'delete_rfq': by_id, 'restore_rfq': by_id}
+
+    #: route name -> (tool, target source) for the routes that answer a structured 428.
+    APPROVAL_ROUTES = {'create': ('backup_create', 'database'),
+                       'rfq_delete': ('delete_rfq', 'id'),
+                       'rfq_restore': ('restore_rfq', 'id')}
+
     def service_sector_list(params, body, query):
-        return 200, service_tool('list_sectors')
+        """GET /api/ai/sectors — sectors.read, from the resource, seeded from the requests."""
+        require('list_sectors')
+        payload = sectors.list(zscope().visible_drafts(central.list()))
+        payload['note'] = ('Sectors are stored rows now: the counts come from the requests that '
+                           'reference each label, and a label no request uses still exists until '
+                           'it is deleted.')
+        return 200, payload
 
     def service_sector_write(params, body, query):
-        """No sector resource exists here; sectors are counted from stored requests.
-
-        The scope is checked first, so the answer is a 501 about this store and never a hint
-        about what the caller is allowed to do.
-        """
+        """POST|PATCH /api/ai/sectors[/{id}] — sectors.write, with an audit row."""
         require('list_sectors', scope='sectors.write')
-        raise BridgeError(501, 'sector_store_unavailable: this bridge keeps no sector resource '
-                               '(sectors are counted from stored requests), so a sector cannot '
-                               'be created, renamed or deleted here')
+        ident = str(params.get('id') or '')
+        if not ident:
+            created = sectors.create(body.get('ar'), body.get('en'))
+            service_audit('sector.create', 'sectors.write',
+                          f"{created['id']} {created['en']!r}")
+            return 201, created
+        current = sectors.get(ident)
+        if not any(key in body for key in ('ar', 'en')):
+            raise BridgeError(422, 'invalid_request: a rename names ar and/or en')
+        renamed = sectors.rename(ident, body.get('ar'), body.get('en'))
+        service_audit('sector.update', 'sectors.write',
+                      f"{renamed['id']} {current['en']!r} -> {renamed['en']!r}")
+        return 200, renamed
+
+    def service_sector_delete(params, body, query):
+        """DELETE /api/ai/sectors/{id} — refused while a live request uses it, or reassigned."""
+        require('list_sectors', scope='sectors.write')
+        removed = sectors.delete(str(params.get('id') or ''),
+                                 zscope().visible_drafts(central.list()),
+                                 reassign_to=body.get('reassign_to'))
+        service_audit('sector.delete', 'sectors.write',
+                      f"{removed['id']} reassigned={removed['reassigned']}")
+        return 200, removed
 
     # ---- attachments: a manifest and single-use links, never bytes through the Worker ---
     def service_attachment_manifest(params, body, query):
@@ -857,7 +935,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     service_handlers = {
         'rfq_list': service_rfq_list, 'rfq_draft': service_rfq_draft,
-        'rfq_delete': service_rfq_delete, 'rfq_publish': service_rfq_publish,
+        'rfq_get': service_rfq_get,
+        'rfq_delete': service_rfq_delete, 'rfq_restore': service_rfq_restore,
+        'rfq_publish': service_rfq_publish,
         'rfq_unpublish': service_rfq_unpublish, 'export_excel': service_export_excel,
         'audit': service_audit_log, 'email_list': service_email_list,
         'email_create': service_email_create, 'email_get': service_email_get,
@@ -867,6 +947,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         'supplier_visibility': service_supplier_visibility,
         'quotation_list': service_quotation_list, 'quotation_create': service_quotation_create,
         'sector_list': service_sector_list, 'sector_write': service_sector_write,
+        'sector_delete': service_sector_delete,
         'attachment_manifest': service_attachment_manifest,
         'attachment_link': service_attachment_link,
     }
@@ -875,6 +956,88 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     download_links = backup_api.Links(store.setting('csrf_secret'))
     service_api = backup_api.BackupApi(backup_jobs, RAW_TOOLS, backup_origin,
                                        handlers=service_handlers, links=download_links)
+
+    # ======================= RC.2-F addition — owner-session approvals (begin) ==========
+    # The measured gap: the console's service identity can *create* a job, but a job that needs
+    # the owner's approval (a full database copy, a deletion, a restore) answered 428 and there
+    # was no way to grant it from the dashboard. The one operation the console must never be
+    # able to do for itself is approve itself, so this route is deliberately outside the
+    # service-credential table: `x-owner-service-key` is refused here outright, and the caller
+    # must present a decision the Owner Gateway signed *after* it authenticated an owner
+    # session. The bridge still builds the payload from its own normaliser, so what is approved
+    # is the operation as this bridge will execute it.
+    owner_assertions = backup_api.OwnerApprovals(backup_api.configured_approval_key())
+
+    def approval_requirement(route, params, body, failure):
+        """A refusal that names the exact approval it needs, or None.
+
+        Returning structured data instead of a sentence is what lets the dashboard offer an
+        'approve' control: the digest below is computed by the same builder the tool uses, so
+        the approval the console files and the operation it retries cannot disagree.
+        """
+        if failure.status != 428:
+            return None
+        entry = APPROVAL_ROUTES.get(route)
+        if entry is None:
+            return None
+        tool, source = entry
+        target = str(params.get(source) or '') if source in params else source
+        try:
+            target, payload = approval_params()[tool](body or {}, target)
+        except BridgeError:
+            return None
+        digest = params_digest(tool, target, payload)
+        return {'error': str(failure), 'approval_required': True, 'tool': tool,
+                'target': target, 'scope': TOOL_SCOPES.get(tool, ''),
+                'params_digest': digest, 'params': payload, 'single_use': True,
+                'approvable_from_console': tool in backup_api.APPROVABLE_TOOLS,
+                'approve_via': 'POST /v1/owner/approvals'}
+
+    def owner_approval(request):
+        """POST /api/ai/owner/approvals — an owner session files one single-use approval."""
+        if request.headers.get(backup_api.HEADER) is not None:
+            gateway.audit(backup_api.SERVICE_ID, 'owner_approval', 'approval.request', False,
+                          'the service credential may not approve its own operation')
+            raise BridgeError(403, 'owner_approval_service_refused: x-owner-service-key is not an '
+                                   'owner session, and the identity that needs an approval can '
+                                   'never grant it')
+        claims = owner_assertions.verify(request.headers.get(backup_api.APPROVAL_HEADER))
+        tool = str(claims.get('tool') or '')
+        if tool not in backup_api.APPROVABLE_TOOLS:
+            raise BridgeError(422, f'not_approvable_from_console: {tool[:64]!r}; this bridge '
+                                   f'accepts {", ".join(backup_api.APPROVABLE_TOOLS)}')
+        decision = str(claims.get('decision') or 'approve')
+        if decision not in ('approve', 'reject'):
+            raise BridgeError(422, 'invalid_decision: decision must be approve or reject')
+        params = claims.get('params')
+        if not isinstance(params, dict):
+            raise BridgeError(422, 'invalid_request: an approval carries the operation params')
+        target, payload = approval_params()[tool](params, str(claims.get('target') or ''))
+        digest = params_digest(tool, target, payload)
+        claimed = str(claims.get('params_digest') or '')
+        if claimed and not hmac.compare_digest(claimed, digest):
+            raise BridgeError(409, f'approval_digest_mismatch: the console approved '
+                                   f'{claimed[:12]} but this operation is {digest[:12]}; nothing '
+                                   f'was filed')
+        if approvals.remote is not None:
+            # Authoritative mode keeps the queue on the gateway. A second copy here would be a
+            # second authority, so the answer is the route the owner should use.
+            raise BridgeError(409, 'approval_authority_is_gateway: this bridge delegates '
+                                   'approvals to the Owner Gateway; decide it there with '
+                                   'POST /v1/owner/approvals/decide')
+        client_id = str(claims.get('client_id') or backup_api.SERVICE_ID)
+        asked = approvals.request(client_id, tool, target, payload)
+        actor = f"{claims['via']}:{claims['actor']}"
+        decided = approvals.decide(asked['id'], decision == 'approve', owner=actor)
+        gateway.audit(client_id, 'owner_approval', 'approval.request', True,
+                      f'{tool} on {target} {decision}d by {actor} (params {digest[:12]})')
+        return JSONResponse({'id': asked['id'], 'tool': tool, 'target': target,
+                             'params_digest': digest, 'params': payload,
+                             'approved': bool(decided.get('approved')),
+                             'approved_by': actor, 'expires_in': asked.get('expires_in'),
+                             'single_use': True, 'authority': 'bridge'},
+                            status_code=201, headers={'Cache-Control': 'no-store'})
+    # ======================= RC.2-F addition — owner-session approvals (end) ============
     # ============================= RC.2-E addition (end) =============================
 
     @tool()
@@ -2173,6 +2336,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 response.set_cookie(COOKIE, token, httponly=True, samesite='strict',
                                     secure=authn.cookie_secure, max_age=43200, path='/api/ai')
                 return response
+            # RC.2-F: an owner session's approval, filed for the console's service identity.
+            # It is checked before the service branch on purpose: the credential that needs an
+            # approval must never be able to present itself as the one granting it.
+            if path == '/api/ai/owner/approvals':
+                if request.method != 'POST':
+                    raise BridgeError(405, 'method_not_allowed: an approval is filed with POST')
+                return owner_approval(request)
             # RC.2 integration (additive): a request that presents the Owner Gateway's
             # service credential is a server-to-server console call. It is resolved *before*
             # the origin/review block below, because that block protects cookie-authenticated
@@ -2188,7 +2358,9 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 data = None
                 # RC.2-E: a POST may legitimately carry nothing (`.../hold` is the whole
                 # request), so an empty body is `{}` and a non-empty one must still be JSON.
-                if request.method in ('POST', 'PATCH'):
+                # RC.2-F: a DELETE may carry a body too (`reassign_to` on a sector deletion),
+                # so it is read exactly like a POST: empty is `{}`, anything else must be JSON.
+                if request.method in ('POST', 'PATCH', 'DELETE'):
                     raw = await request.body()
                     if raw:
                         if (request.headers.get('content-type', '').split(';')[0].strip().lower()
@@ -2203,8 +2375,18 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 current_marker = CURRENT.set(service)
                 service_marker = SERVICE.set(service)
                 try:
-                    status_code, payload = service_api.dispatch(name, params, data,
-                                                               request.query_params)
+                    try:
+                        status_code, payload = service_api.dispatch(name, params, data,
+                                                                   request.query_params)
+                    except BridgeError as failure:
+                        # RC.2-F: a 428 that the dashboard can actually act on. The body names
+                        # the tool, the target, the exact params and the digest this bridge
+                        # computed, so the console's "approve" files the same operation - not a
+                        # paraphrase of it. Every other refusal is re-raised untouched.
+                        requirement = approval_requirement(name, params, data, failure)
+                        if requirement is None:
+                            raise
+                        status_code, payload = 428, requirement
                 finally:
                     SERVICE.reset(service_marker)
                     CURRENT.reset(current_marker)
@@ -2343,7 +2525,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     return JSONResponse(backup_api.filter_drafts(central.list(),
                         query=request.query_params.get('q'),
                         platform=request.query_params.get('platform'),
-                        limit=request.query_params.get('limit')))
+                        limit=request.query_params.get('limit'),
+                        offset=request.query_params.get('offset'),
+                        status=request.query_params.get('status'),
+                        sector=request.query_params.get('sector'),
+                        from_date=request.query_params.get('from'),
+                        to_date=request.query_params.get('to'),
+                        collection=request.query_params.get('collection')))
                 if path.endswith('/events'):return JSONResponse({'items':central.events()})
                 if '/history/' in path:return JSONResponse({'items':central.history(request.path_params['id'])})
                 if path.endswith('/draft'):
@@ -2728,6 +2916,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/backups/{id}', api, methods=['GET']),
         Route('/api/ai/status', api, methods=['GET']),
         Route('/api/ai/central/requests',api,methods=['GET']),
+        # RC.2-F: the detail route a dashboard opens a row with, and the owner-approval route.
+        # Both are listed before the `{id}` delete pattern so a GET can never hit a DELETE route.
+        Route('/api/ai/central/requests/{id}', api, methods=['GET']),
+        Route('/api/ai/central/{id}/restore', api, methods=['POST']),
+        Route('/api/ai/owner/approvals', api, methods=['POST']),
         Route('/api/ai/central/events',api,methods=['GET']),
         Route('/api/ai/central/history/{id}',api,methods=['GET']),
         Route('/api/ai/central/draft',api,methods=['POST']),
@@ -2946,4 +3139,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     # single-use approval a publication or a cross-tenant export owes, without a second copy of
     # the binding logic. Reading it grants nothing: `consume` still decides.
     HostGuard.approvals = approvals
+    # RC.2-F: the sector resource, so an operator script can read it without a second copy of
+    # the seeding rule. Writing still goes through the route and its scope.
+    HostGuard.sectors = sectors
     return HostGuard()

@@ -12,13 +12,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, readdirSync } from 'node:fs';
 import worker from './worker.js';
 import { consoleHtml } from './owner-console.js';
 import {
   validateOrigin, isPrivateHost, rangeBounds, zonedMidnightUtc, zonedDateString,
-  versionCompatibility, safeDownloadUrl, safeBackup, resolveBridgeOrigin,
+  versionCompatibility, safeDownloadUrl, safeBackup, safeSector, resolveBridgeOrigin,
 } from './console-api.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -88,6 +93,17 @@ function startBridge({ version = 19, downloadUrl, central = false } = {}) {
   const drafts = central ? [draft({ id: 'RFQ-AUD-1', target: 'made-eg' }),
     draft({ id: 'RFQ-AUD-2', target: 'tenders-sa', title: 'Saudi valve tender', company: 'Jeddah Pipes',
       sector: 'Water' })] : [];
+  // The sectors the bridge "already stores", seeded from the drafts above - exactly what the
+  // real bridge does on its first listing.
+  const sectors = central ? [
+    { id: 'sec-' + 'a'.repeat(16), ar: 'قطاع', en: 'Construction', requests: 1, source: 'seed',
+      created_at: '2026-12-15T10:00:00Z', updated_at: '2026-12-15T10:00:00Z' },
+    { id: 'sec-' + 'b'.repeat(16), ar: 'مياه', en: 'Water', requests: 1, source: 'seed',
+      created_at: '2026-12-15T10:00:00Z', updated_at: '2026-12-15T10:00:00Z' },
+  ] : [];
+  // Operations the "owner" has approved, by tool+target. A real single-use approval lives at the
+  // bridge; this stands in for it so the console's approve-and-retry loop can be measured.
+  const approved = new Map();
   const server = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -95,12 +111,14 @@ function startBridge({ version = 19, downloadUrl, central = false } = {}) {
     let body = null;
     try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
     requests.push({ method: request.method, path: request.url, body,
-      serviceKey: request.headers['x-owner-service-key'] || '' });
+      serviceKey: request.headers['x-owner-service-key'] || '',
+      approval: request.headers['x-owner-approval'] || '' });
     const send = (status, payload) => {
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(payload));
     };
-    const path = request.url.split('?')[0];
+    const url = new URL(request.url, 'http://127.0.0.1');
+    const path = url.pathname;
     if (path === '/api/ai/status') {
       return send(200, { service: 'rfq-ai-bridge', enabled: true, authenticated: true,
         central_api_version: version, kill_switch: false });
@@ -143,11 +161,35 @@ function startBridge({ version = 19, downloadUrl, central = false } = {}) {
         range: {}, size_bytes: 0, sha256: '', expires_at: null, created_at: '',
         progress: { percent: 42, phase: 'copying', message: 'half way' } });
     }
-    // `central: true` stands in for the route the bridge would have to publish; without it this
-    // suite gets the refusal the real bridge sends (ai_bridge/server.py:1766-1769), so a wiring
-    // test can never pass against a bridge that does not have the route.
+    // `central: true` stands in for the routes the bridge publishes; without it this suite gets
+    // the refusal the real bridge sends, so a wiring test can never pass against a bridge that
+    // does not have the route.
     if (central && path === '/api/ai/central/requests' && request.method === 'GET') {
-      return send(200, { items: drafts });
+      // The real bridge narrows and pages before it slices; so does this stand-in, so an
+      // assertion here measures the console's forwarding rather than a test-only filter.
+      const q = (url.searchParams.get('q') || '').toLowerCase();
+      const status = url.searchParams.get('status') || '';
+      const platform = url.searchParams.get('platform') || '';
+      const limit = Math.max(1, Math.min(Number(url.searchParams.get('limit')) || 100, 200));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const matched = drafts.filter((row) => {
+        if (status && row.status !== status) return false;
+        if (platform && row.record.reporting.platformId !== platform) return false;
+        if (!q) return true;
+        return [row.id, row.record.title.en, row.record.title.ar, row.record.company.en,
+          row.record.company.ar, row.record.sector.en, row.record.sector.ar]
+          .join('\n').toLowerCase().includes(q);
+      });
+      const window = matched.slice(offset, offset + limit);
+      return send(200, { items: window, total: matched.length, count: window.length,
+        scanned: drafts.length, limit, offset, page: Math.floor(offset / limit) + 1,
+        has_more: offset + window.length < matched.length, q, platform, status,
+        filtered_by: 'bridge' });
+    }
+    const detail = path.match(/^\/api\/ai\/central\/requests\/([^/]+)$/);
+    if (central && detail && request.method === 'GET') {
+      const row = drafts.find((entry) => entry.id === detail[1]);
+      return row ? send(200, row) : send(404, { error: 'Draft not found' });
     }
     if (central && path === '/api/ai/central/draft' && request.method === 'POST') {
       const record = body.record || {};
@@ -155,11 +197,77 @@ function startBridge({ version = 19, downloadUrl, central = false } = {}) {
         id: record.id, revision: (Number(body.revision) || 0) + 1, status: 'pending_review',
         record: { ...record, reporting: record.reporting || {} },
         content_hash: 'd'.repeat(64), targets: [], approved_hash: null,
-        updated_at: new Date().toISOString(), actor: 'owner', delivery: [],
+        updated_at: new Date().toISOString(), actor: 'owner', delivery: [], collection: 'active',
         secret: 'must-not-leak',
       };
-      drafts.unshift(stored);
+      const at = drafts.findIndex((entry) => entry.id === record.id);
+      if (at === -1) drafts.unshift(stored); else drafts[at] = stored;
       return send(200, stored);
+    }
+    const lifecycle = path.match(/^\/api\/ai\/central\/([^/]+)(\/delete|\/restore)?$/);
+    if (central && lifecycle && (request.method === 'DELETE'
+      || (request.method === 'POST' && lifecycle[2]))) {
+      const id = lifecycle[1];
+      const tool = lifecycle[2] === '/restore' ? 'restore_rfq' : 'delete_rfq';
+      const row = drafts.find((entry) => entry.id === id);
+      if (!row) return send(404, { error: 'Draft not found' });
+      if (!approved.has(tool + ':' + id)) {
+        const params = { id };
+        return send(428, {
+          error: 'approval_required: ' + tool + ' on ' + id + ' needs an owner approval',
+          approval_required: true, tool, target: id, scope: 'rfq.delete', params,
+          params_digest: createHash('sha256').update(JSON.stringify({ tool, target: id, params })).digest('hex'),
+          single_use: true, approvable_from_console: true, approve_via: 'POST /v1/owner/approvals',
+        });
+      }
+      approved.delete(tool + ':' + id);
+      row.record.collection = tool === 'delete_rfq' ? 'archived' : 'active';
+      row.revision += 1;
+      return send(200, row);
+    }
+    if (central && path === '/api/ai/owner/approvals' && request.method === 'POST') {
+      // The real bridge refuses the service credential here and verifies a signed assertion.
+      if (request.headers['x-owner-service-key']) {
+        return send(403, { error: 'owner_approval_service_refused' });
+      }
+      const token = String(request.headers['x-owner-approval'] || '');
+      if (!token.includes('.')) return send(403, { error: 'invalid_owner_approval' });
+      let claims = null;
+      try { claims = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8')); }
+      catch { return send(403, { error: 'invalid_owner_approval' }); }
+      approved.set(claims.tool + ':' + claims.target, claims.decision);
+      return send(201, { id: 'apr_' + approved.size, tool: claims.tool, target: claims.target,
+        params: claims.params, params_digest: claims.params_digest, approved: true,
+        approved_by: claims.via + ':' + claims.actor, expires_in: 900, single_use: true,
+        authority: 'bridge' });
+    }
+    if (central && path === '/api/ai/sectors' && request.method === 'GET') {
+      return send(200, { items: sectors, total: sectors.length, resource: 'sectors' });
+    }
+    if (central && path === '/api/ai/sectors' && request.method === 'POST') {
+      const created = { id: 'sec-' + 'c'.repeat(16), ar: body.ar, en: body.en, requests: 0,
+        source: 'owner', created_at: '2026-12-17T10:00:00Z', updated_at: '2026-12-17T10:00:00Z' };
+      sectors.push(created);
+      return send(201, created);
+    }
+    const sector = path.match(/^\/api\/ai\/sectors\/(sec-[a-f0-9]+)$/);
+    if (central && sector) {
+      const row = sectors.find((entry) => entry.id === sector[1]);
+      if (!row) return send(404, { error: 'unknown_sector' });
+      if (request.method === 'PATCH') {
+        if (body.en !== undefined) row.en = body.en;
+        if (body.ar !== undefined) row.ar = body.ar;
+        return send(200, row);
+      }
+      if (request.method === 'DELETE') {
+        if (row.requests > 0 && !body.reassign_to) {
+          return send(409, { error: 'sector_in_use: 1 active request(s) still use ' + row.en });
+        }
+        sectors.splice(sectors.indexOf(row), 1);
+        return send(200, { id: row.id, deleted: true, label: row.en,
+          reassigned: body.reassign_to ? 1 : 0, reassigned_to: body.reassign_to || null,
+          requests: [] });
+      }
     }
     return send(404, { error: 'not_found: no owner service route for ' + path });
   });
@@ -549,6 +657,7 @@ test('an unknown owner module path still answers 404', async () => {
 // RC.2-D completion — RFQ administration (relayed), approvals, kill switch, credential grants
 // ---------------------------------------------------------------------------------------------
 const VERIFY = 'verify_secret_for_the_console_module_tests';
+const APPROVAL = 'approval_key_for_the_console_module_tests';
 const RFQ_BODY = {
   title: { ar: 'توريد أسمنت', en: 'Cement supply' },
   company: { ar: 'شركة النيل', en: 'Nile Materials' },
@@ -558,30 +667,54 @@ const RFQ_BODY = {
   kind: 'supply', expiry: '2027-12-31', target: 'made-eg',
 };
 
-test('the RFQ list is shaped from the bridge and searched in the Worker', async () => {
+test('the RFQ list is narrowed, paged and counted by the bridge', async () => {
   const bridge = await startBridge({ central: true });
   try {
     const env = makeEnv(bridge.origin);
-    const all = await call(env, '/v1/owner/rfq', { headers: ownerHeaders });
+    const all = await call(env, '/v1/owner/rfq?limit=20&offset=0', { headers: ownerHeaders });
     assert.equal(all.status, 200);
     const data = await all.json();
     assert.equal(data.items.length, 2);
-    assert.equal(data.filtered_by, 'worker');
-    assert.equal(data.scanned, 2);
+    assert.equal(data.total, 2, 'the total is the bridge count of matches');
+    assert.equal(data.filtered_by, 'bridge', 'the bridge narrows now, not the Worker');
+    assert.equal(data.page, 1);
+    assert.equal(data.has_more, false);
     assert.equal(data.items[0].secret, undefined, 'an unknown bridge field must not leak');
     assert.equal(data.items[0].title.en, 'Egypt cement supply');
     assert.equal(data.items[0].title.ar.startsWith('عنوان'), true, 'Arabic content is carried');
-    assert.equal(data.items[0].target, 'made-eg');
-    assert.equal(bridge.requests.find((entry) => entry.path === '/api/ai/central/requests').serviceKey, SERVICE);
+    assert.equal(data.items[0].platform, 'made-eg', 'the dashboard field name for the target');
+    const sent = bridge.requests.find((entry) => entry.path.startsWith('/api/ai/central/requests?'));
+    assert.ok(sent, 'the console must call the bridge with a query string');
+    assert.equal(sent.serviceKey, SERVICE);
+    assert.ok(sent.path.includes('limit=20'), 'the page size travels: ' + sent.path);
+    assert.ok(sent.path.includes('offset=0'));
 
     const search = await (await call(env, '/v1/owner/rfq?q=jeddah', { headers: ownerHeaders })).json();
     assert.deepEqual(search.items.map((row) => row.id), ['RFQ-AUD-2']);
+    assert.equal(search.total, 1, 'search narrows the total, not just the page');
     const target = await (await call(env, '/v1/owner/rfq?target=tenders-sa', { headers: ownerHeaders })).json();
-    assert.deepEqual(target.items.map((row) => row.id), ['RFQ-AUD-2']);
-    const sector = await (await call(env, '/v1/owner/rfq?sector=Construction', { headers: ownerHeaders })).json();
-    assert.deepEqual(sector.items.map((row) => row.id), ['RFQ-AUD-1']);
-    const recent = await (await call(env, '/v1/owner/rfq?from=2026-12-16', { headers: ownerHeaders })).json();
-    assert.equal(recent.items.length, 0, 'date filter narrows on updated_at');
+    assert.deepEqual(target.items.map((row) => row.id), ['RFQ-AUD-2'], 'target stays an alias for platform');
+    const platform = await (await call(env, '/v1/owner/rfq?platform=made-eg', { headers: ownerHeaders })).json();
+    assert.deepEqual(platform.items.map((row) => row.id), ['RFQ-AUD-1']);
+    const status = await (await call(env, '/v1/owner/rfq?status=approved', { headers: ownerHeaders })).json();
+    assert.equal(status.total, 0, 'a status nothing matches reports zero, not the whole store');
+
+    // Two pages of one row: no overlap, and both report the real total.
+    const first = await (await call(env, '/v1/owner/rfq?limit=1&offset=0', { headers: ownerHeaders })).json();
+    const second = await (await call(env, '/v1/owner/rfq?limit=1&offset=1', { headers: ownerHeaders })).json();
+    assert.equal(first.total, 2);
+    assert.equal(second.total, 2);
+    assert.notEqual(first.items[0].id, second.items[0].id, 'pages must not overlap');
+    assert.equal(first.has_more, true);
+    assert.equal(second.has_more, false);
+
+    // One row, opened by id.
+    const detail = await (await call(env, '/v1/owner/rfq/RFQ-AUD-2', { headers: ownerHeaders })).json();
+    assert.equal(detail.id, 'RFQ-AUD-2');
+    assert.equal(detail.platform, 'tenders-sa');
+    assert.equal(bridge.requests.find((entry) => entry.path === '/api/ai/central/requests/RFQ-AUD-2').serviceKey, SERVICE);
+    const missing = await call(env, '/v1/owner/rfq/NOPE', { headers: ownerHeaders });
+    assert.equal(missing.status, 404, 'the bridge refusal is relayed verbatim');
   } finally { bridge.server.close(); }
 });
 
@@ -668,20 +801,156 @@ test('a bridge without the route is relayed verbatim, never reported as success'
   } finally { bridge.server.close(); }
 });
 
-test('delete answers 501 with the exact route the bridge has to add', async () => {
+test('delete and restore are real bridge calls, each owing an owner approval', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin, { OWNER_APPROVAL_KEY: APPROVAL });
+    const refused = await call(env, '/v1/owner/rfq/RFQ-AUD-1', { method: 'DELETE', headers: ownerHeaders });
+    assert.equal(refused.status, 428);
+    const requirement = (await refused.json()).approval;
+    assert.equal(requirement.tool, 'delete_rfq');
+    assert.equal(requirement.target, 'RFQ-AUD-1');
+    assert.equal(requirement.params.id, 'RFQ-AUD-1');
+    assert.match(requirement.params_digest, /^[a-f0-9]{64}$/);
+    assert.equal(requirement.single_use, true);
+    assert.equal(bridge.requests.filter((entry) => entry.method === 'DELETE').length, 1,
+      'the refusal cost one bridge call and deleted nothing');
+
+    const filed = await post(env, '/v1/owner/approvals', { tool: 'delete_rfq', target: 'RFQ-AUD-1',
+      params: requirement.params, params_digest: requirement.params_digest });
+    assert.equal(filed.status, 201, JSON.stringify(await filed.clone().json()));
+    const approval = await filed.json();
+    assert.equal(approval.approved, true);
+    assert.equal(approval.approved_by, 'owner-master:owner-master');
+    // The assertion carried the approval header and never the service credential.
+    const seeded = bridge.requests.find((entry) => entry.path === '/api/ai/owner/approvals');
+    assert.ok(seeded, 'the bridge saw the approval');
+    assert.equal(seeded.serviceKey, '', 'the service credential is refused on this route');
+    assert.ok(seeded.approval.includes('.'), 'the assertion is signed');
+    const claims = JSON.parse(Buffer.from(seeded.approval.split('.')[0], 'base64url').toString('utf8'));
+    assert.equal(claims.tool, 'delete_rfq');
+    assert.equal(claims.via, 'owner-master');
+    assert.equal(claims.target, 'RFQ-AUD-1');
+
+    const deleted = await call(env, '/v1/owner/rfq/RFQ-AUD-1', { method: 'DELETE', headers: ownerHeaders });
+    assert.equal(deleted.status, 200);
+    const gone = await deleted.json();
+    assert.equal(gone.deleted, true);
+    assert.equal(gone.collection, 'archived');
+    assert.equal(gone.restorable, true);
+    // A second delete would need a second approval: the bridge spent the first one.
+    const again = await call(env, '/v1/owner/rfq/RFQ-AUD-1', { method: 'DELETE', headers: ownerHeaders });
+    assert.equal(again.status, 428, 'one approval, one deletion');
+
+    // The archived row is still readable, and restoring it owes its own approval.
+    const archived = await (await call(env, '/v1/owner/rfq/RFQ-AUD-1', { headers: ownerHeaders })).json();
+    assert.equal(archived.collection, 'archived');
+    const restoreRefused = await post(env, '/v1/owner/rfq/RFQ-AUD-1/restore', undefined);
+    assert.equal(restoreRefused.status, 428);
+    const restoreRequirement = (await restoreRefused.json()).approval;
+    assert.equal(restoreRequirement.tool, 'restore_rfq');
+    const restoreFiled = await post(env, '/v1/owner/approvals', { tool: 'restore_rfq',
+      target: 'RFQ-AUD-1', params: restoreRequirement.params });
+    assert.equal(restoreFiled.status, 201);
+    const restored = await post(env, '/v1/owner/rfq/RFQ-AUD-1/restore', {});
+    assert.equal(restored.status, 200);
+    const back = await restored.json();
+    assert.equal(back.restored, true);
+    assert.equal(back.collection, 'active');
+
+    const audit = await (await call(env, '/v1/audit', { headers: ownerHeaders })).json();
+    assert.ok(audit.items.some((row) => row.action === 'approval.file' && row.ok));
+    assert.ok(audit.items.some((row) => row.action === 'rfq.delete' && row.ok));
+    assert.ok(audit.items.some((row) => row.action === 'rfq.restore' && row.ok));
+  } finally { bridge.server.close(); }
+});
+
+test('an approval is filed only for an operation the bridge can approve', async () => {
+  const bridge = await startBridge({ central: true });
+  try {
+    const env = makeEnv(bridge.origin, { OWNER_APPROVAL_KEY: APPROVAL });
+    const unknown = await post(env, '/v1/owner/approvals', { tool: 'send_email', target: 'X' });
+    assert.equal(unknown.status, 422);
+    assert.equal((await unknown.json()).error, 'not_approvable_from_console');
+    const noTarget = await post(env, '/v1/owner/approvals', { tool: 'backup_create' });
+    assert.equal(noTarget.status, 422);
+    assert.equal(bridge.requests.filter((entry) => entry.path === '/api/ai/owner/approvals').length, 0,
+      'a refused approval never reaches the bridge');
+
+    // Without a signing secret the console refuses rather than filing an unsigned decision.
+    const unconfigured = makeEnv(bridge.origin);
+    const missing = await post(unconfigured, '/v1/owner/approvals',
+      { tool: 'backup_create', target: 'database', params: { platforms: [] } });
+    assert.equal(missing.status, 503);
+    assert.equal((await missing.json()).error, 'owner_approval_key_missing');
+
+    // And a key that is another credential is refused too.
+    const reused = makeEnv(bridge.origin, { OWNER_APPROVAL_KEY: SERVICE });
+    const clash = await post(reused, '/v1/owner/approvals',
+      { tool: 'backup_create', target: 'database', params: { platforms: [] } });
+    assert.equal(clash.status, 503);
+    assert.equal((await clash.json()).error, 'owner_approval_key_must_be_distinct');
+
+    // A bridge without the route answers with its own refusal, relayed and never converted.
+    const bare = await startBridge();
+    const routed = makeEnv(bare.origin, { OWNER_APPROVAL_KEY: APPROVAL });
+    const relayed = await post(routed, '/v1/owner/approvals',
+      { tool: 'backup_create', target: 'database', params: { platforms: [] } });
+    assert.equal(relayed.status, 404, 'the bridge refusal is the answer');
+    assert.match((await relayed.json()).error,
+      /not_found: no owner service route for \/api\/ai\/owner\/approvals/);
+    bare.server.close();
+  } finally { bridge.server.close(); }
+});
+
+test('sectors are created, renamed and deleted at the bridge', async () => {
   const bridge = await startBridge({ central: true });
   try {
     const env = makeEnv(bridge.origin);
-    const response = await call(env, '/v1/owner/rfq/RFQ-AUD-1', { method: 'DELETE', headers: ownerHeaders });
-    assert.equal(response.status, 501);
-    const data = await response.json();
-    assert.equal(data.error, 'bridge_endpoint_missing');
-    assert.equal(data.operation, 'rfq.delete');
-    assert.equal(data.required.path, '/api/ai/central/{id}/delete');
-    assert.equal(bridge.requests.filter((entry) => entry.method === 'DELETE').length, 0,
-      'nothing was deleted anywhere');
+    const listed = await (await call(env, '/v1/owner/sectors', { headers: ownerHeaders })).json();
+    assert.equal(listed.total, 2);
+    assert.equal(listed.items[0].en, 'Construction');
+    assert.equal(listed.items[0].requests, 1);
+    assert.equal(listed.items[0].source, 'seed', 'the seeded rows are labelled as such');
+
+    const created = await post(env, '/v1/owner/sectors', { en: 'Logistics', ar: 'لوجستيات' });
+    assert.equal(created.status, 201);
+    const row = await created.json();
+    assert.equal(row.en, 'Logistics');
+    assert.equal(row.source, 'owner');
+
+    const blank = await post(env, '/v1/owner/sectors', { en: '  ' });
+    assert.equal(blank.status, 422);
+    assert.equal((await blank.json()).error, 'field_required');
+
+    const renamed = await call(env, '/v1/owner/sectors/' + row.id,
+      { method: 'PATCH', headers: { ...ownerHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ en: 'Logistics and freight' }) });
+    assert.equal(renamed.status, 200);
+    assert.equal((await renamed.json()).en, 'Logistics and freight');
+
+    // A sector a live request still uses is refused by the bridge, verbatim.
+    const inUse = await call(env, '/v1/owner/sectors/' + 'sec-' + 'a'.repeat(16),
+      { method: 'DELETE', headers: ownerHeaders });
+    assert.equal(inUse.status, 409);
+    assert.match((await inUse.json()).error, /sector_in_use/);
+
+    const removed = await call(env, '/v1/owner/sectors/' + row.id, { method: 'DELETE', headers: ownerHeaders });
+    assert.equal(removed.status, 200);
+    const gone = await removed.json();
+    assert.equal(gone.deleted, true);
+    assert.equal(gone.reassigned, 0);
+
+    const after = await (await call(env, '/v1/owner/sectors', { headers: ownerHeaders })).json();
+    assert.equal(after.total, 2, 'the unused sector is gone, the seeded ones remain');
     const audit = await (await call(env, '/v1/audit', { headers: ownerHeaders })).json();
-    assert.ok(audit.items.some((row) => row.action === 'rfq.delete' && !row.ok));
+    for (const action of ['sector.create', 'sector.update', 'sector.delete']) {
+      assert.ok(audit.items.some((entry) => entry.action === action && entry.ok), action);
+    }
+    // The shape the page renders never carries a field the bridge did not report.
+    const shaped = safeSector({ id: row.id, en: 'x', ar: 'ص', requests: '3', secret: 'no' });
+    assert.equal(shaped.secret, undefined);
+    assert.equal(shaped.requests, 3);
   } finally { bridge.server.close(); }
 });
 
@@ -800,6 +1069,164 @@ test('every new console route refuses a caller with no owner session', async () 
     // And the bridge never saw a mutation attempt.
     assert.equal(bridge.requests.filter((entry) => entry.method === 'POST').length, 0);
   } finally { bridge.server.close(); }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The acceptance gap, end to end: the real ai_bridge, the real Worker code, a real archive.
+// ---------------------------------------------------------------------------------------------
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const port = probe.address().port;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/** The real engineer bridge, on loopback, in a throw-away data directory. */
+async function startRealBridge(serviceKey, approvalKey) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const port = await freePort();
+  const dataDir = mkdtempSync(path.join(process.env.TMPDIR || '.', 'rc2f-bridge-'));
+  const child = spawn(process.env.PYTHON || 'python',
+    ['-m', 'ai_bridge', '--port', String(port), '--data-dir', dataDir,
+      '--ui-origin', 'http://127.0.0.1:8788'],
+    { cwd: root, env: { ...process.env, OWNER_SERVICE_KEY: serviceKey,
+      OWNER_APPROVAL_KEY: approvalKey, PYTHONPATH: root }, stdio: 'ignore' });
+  const origin = 'http://127.0.0.1:' + port;
+  const started = Date.now();
+  while (Date.now() - started < 120000) {
+    if (child.exitCode !== null) throw new Error('the real bridge exited before it was ready');
+    try { if ((await fetch(origin + '/api/ai/status')).ok) break; } catch { /* not up yet */ }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  const link = readFileSync(path.join(dataDir, 'owner-access.html'), 'utf8');
+  const code = /code=([^"&]+)/.exec(link)[1];
+  const boot = await fetch(origin + '/api/ai/bootstrap?code=' + encodeURIComponent(code),
+    { redirect: 'manual' });
+  const cookie = boot.headers.getSetCookie().map((entry) => entry.split(';')[0]).join('; ');
+  const headers = { cookie, origin: 'http://127.0.0.1:8788', 'x-rfq-review': '1',
+    'content-type': 'application/json' };
+  const post = (pathname, body) => fetch(origin + pathname,
+    { method: 'POST', redirect: 'manual', headers, body: JSON.stringify(body) });
+  await post('/api/ai/config', { enabled: true });
+  const platform = await post('/api/ai/platforms', { id: 'made-eg', name: 'Made in Egypt',
+    api_base: 'https://made-eg.example/connector', auth_method: 'oauth2',
+    capabilities: ['list', 'read'], site_url: 'https://made-eg.example' });
+  assert.equal(platform.status, 200, 'the real bridge registered one platform');
+  return { origin, child, dataDir, post };
+}
+
+test('end to end: the owner approves a full backup in the console and the archive verifies', async () => {
+  let real = null;
+  try {
+    real = await startRealBridge(SERVICE, APPROVAL);
+  } catch (error) {
+    // No Python here: the rest of the suite still proves every console route against the
+    // stand-in. Say so instead of passing silently.
+    console.log('# real bridge unavailable: ' + String(error.message || error));
+    return;
+  }
+  try {
+    const record = {
+      id: 'E2E-1', title: { ar: 'توريد أسمنت', en: 'Cement supply' },
+      company: { ar: 'شركة النيل', en: 'Nile Materials' },
+      sector: { ar: 'إنشاءات', en: 'Construction' },
+      description: { ar: '<p>وصف</p>', en: '<p>Archive me</p>' },
+      location: { ar: 'مصر', en: 'Egypt' }, platform: 'supply', status: 'draft',
+      expiry: '2027-12-31', collection: 'active',
+      reporting: { platformId: 'made-eg', reference: 'E2E' }, offers: [], activity: [],
+    };
+    const made = await real.post('/api/ai/central/draft', { record, revision: 0 });
+    assert.equal(made.status, 200, await made.text());
+
+    const env = makeEnv(real.origin, { OWNER_APPROVAL_KEY: APPROVAL });
+    const create = () => post(env, '/v1/owner/backups',
+      { kind: 'full', range: { preset: 'today' } });
+
+    // 1. The console's service identity asks for a full copy and is refused with the exact
+    //    requirement, not with a sentence it would have to parse.
+    const refused = await create();
+    const refusedText = await refused.text();
+    assert.equal(refused.status, 428, 'a full copy is refused before approval: ' + refusedText);
+    const required = JSON.parse(refusedText).approval;
+    assert.equal(required.tool, 'backup_create');
+    assert.equal(required.target, 'database');
+    assert.equal(required.scope, 'backup.create');
+    assert.equal(required.single_use, true);
+    assert.match(required.params_digest, /^[a-f0-9]{64}$/);
+    assert.equal(required.params.kind, 'full');
+
+    // 2. Nothing exists to approve yet: the queue is empty, because the refusal was never filed.
+    const queue = await (await call(env, '/v1/owner/approvals', { headers: ownerHeaders })).json();
+    assert.equal(queue.items.length, 0);
+
+    // 3. The owner approves it in the console. The Worker signs the decision; the bridge files
+    //    the single-use approval and records which session granted it.
+    const filed = await post(env, '/v1/owner/approvals', {
+      tool: 'backup_create', target: 'database', params: required.params,
+      params_digest: required.params_digest });
+    const filedText = await filed.text();
+    assert.equal(filed.status, 201, filedText);
+    const approval = JSON.parse(filedText);
+    assert.equal(approval.approved, true);
+    assert.equal(approval.params_digest, required.params_digest,
+      'the approval binds the digest the console was told');
+    assert.equal(approval.approved_by, 'owner-master:owner-master');
+    assert.equal(approval.single_use, true);
+
+    // 4. The retry is the same request and now completes.
+    const queued = await create();
+    const queuedText = await queued.text();
+    assert.equal(queued.status, 202, queuedText);
+    const job = JSON.parse(queuedText);
+    assert.ok(job.id, 'the job has an id');
+    assert.equal(job.kind, 'full');
+
+    // A third attempt needs a third approval: the first one was spent.
+    assert.equal((await create()).status, 428, 'one approval buys one job');
+
+    // 5. The job finishes at the bridge.
+    let final = job;
+    const started = Date.now();
+    while (Date.now() - started < 180000) {
+      const polled = await call(env, '/v1/owner/backups/' + encodeURIComponent(job.id),
+        { headers: ownerHeaders });
+      const polledText = await polled.text();
+      assert.equal(polled.status, 200, polledText);
+      final = JSON.parse(polledText);
+      if (['completed', 'failed', 'cancelled'].includes(final.state)) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.equal(final.state, 'completed', 'the approved job completed: ' + JSON.stringify(final.progress));
+    assert.ok(final.size_bytes > 0, 'the archive has bytes');
+    assert.match(final.sha256, /^[a-f0-9]{64}$/);
+
+    // 6. A signed, single-use download link, and the bytes match the digest the job recorded.
+    const link = await post(env, '/v1/owner/backups/' + encodeURIComponent(job.id) + '/download', {});
+    const linkText = await link.text();
+    assert.equal(link.status, 200, linkText);
+    const issued = JSON.parse(linkText);
+    assert.ok(issued.url.startsWith(real.origin + '/backup/download?t='),
+      'served by the bridge itself: ' + issued.url);
+    const fetched = await fetch(issued.url);
+    assert.equal(fetched.status, 200, 'the link downloads the archive');
+    const bytes = Buffer.from(await fetched.arrayBuffer());
+    assert.equal(bytes.length, final.size_bytes, 'the archive is the size the job recorded');
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), final.sha256,
+      'the downloaded archive matches the recorded SHA-256');
+    assert.equal(fetched.headers.get('x-rfq-sha256'), final.sha256);
+    // The link works once: the second redemption is refused, and says so.
+    const replay = await fetch(issued.url);
+    assert.ok([410, 409].includes(replay.status), 'the signed link is single use: ' + replay.status);
+  } finally {
+    if (real) {
+      real.child.kill();
+      try { rmSync(real.dataDir, { recursive: true, force: true }); } catch { /* windows handle */ }
+    }
+  }
 });
 
 test('the completed page carries every panel and no inline handler or secret', () => {

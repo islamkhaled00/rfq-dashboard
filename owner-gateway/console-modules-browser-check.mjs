@@ -26,6 +26,7 @@ const OWNER = 'own_browser_check_credential';
 const SERVICE = 'svc_browser_check_credential_0123456789';
 const SIGNING = 'signing-key-for-the-browser-check';
 const VERIFY = 'verify_secret_for_the_browser_check';
+const APPROVAL = 'approval_key_for_the_browser_check';
 const SHOT = process.env.SHOT_DIR || '';
 const EXTERNAL = process.env.GATEWAY_BASE || '';
 
@@ -60,11 +61,37 @@ const PLATFORMS = ['made-eg', 'made-sa', 'made-ae', 'made-qa', 'made-bh', 'made-
     capabilities: ['list', 'read'] }));
 
 function bridgeServer() {
+  // A full backup answers 428 until the owner approves it - the real bridge's own behaviour,
+  // which is what the page's "requires approval" control exists for.
+  const approved = new Set();
   const server = http.createServer((request, response) => {
     const send = (status, payload) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(payload)); };
     const url = new URL(request.url, 'http://127.0.0.1');
     if (url.pathname === '/api/ai/status') return send(200, { service: 'rfq-ai-bridge', central_api_version: 19, authenticated: true });
     if (url.pathname === '/api/ai/platforms') return send(200, { items: PLATFORMS });
+    if (url.pathname === '/api/ai/sectors' && request.method === 'GET') return send(200, {
+      items: [{ id: 'sec-' + 'a'.repeat(16), ar: 'إنشاءات', en: 'Construction', requests: 2,
+        source: 'seed', created_at: '2026-12-15T10:00:00Z', updated_at: '2026-12-15T10:00:00Z' }],
+      total: 1, resource: 'sectors' });
+    if (url.pathname === '/api/ai/owner/approvals' && request.method === 'POST') {
+      if (request.headers['x-owner-service-key']) return send(403, { error: 'owner_approval_service_refused' });
+      approved.add('backup_create');
+      return send(201, { id: 'apr_1', tool: 'backup_create', target: 'database', approved: true,
+        approved_by: 'owner-master:owner-master', params_digest: 'b'.repeat(64),
+        expires_in: 900, single_use: true, authority: 'bridge' });
+    }
+    if (url.pathname === '/api/ai/backups' && request.method === 'POST') {
+      if (!approved.has('backup_create')) {
+        return send(428, { error: 'approval_required: backup_create on database needs an owner approval',
+          approval_required: true, tool: 'backup_create', target: 'database',
+          scope: 'backup.create', params: { kind: 'full', platforms: [], attachments: true },
+          params_digest: 'b'.repeat(64), single_use: true, approvable_from_console: true,
+          approve_via: 'POST /v1/owner/approvals' });
+      }
+      approved.delete('backup_create');
+      return send(202, { id: 'bkp_browser2', state: 'queued', kind: 'full', platforms: [],
+        range: {}, progress: { percent: 0, phase: 'queued', message: 'accepted' } });
+    }
     if (url.pathname === '/api/ai/backups') return send(200, { items: [{
       id: 'bkp_browser1', state: 'completed', kind: 'selective', platforms: ['made-eg'],
       range: { start_date: '2026-12-01', end_date: '2026-12-15', timezone: 'Africa/Cairo' },
@@ -254,7 +281,7 @@ try {
     const origin = REAL ? real.origin : bridge.origin;
     const env = { DB: new D1(), OWNER_TOKEN: OWNER, SIGNING_KEY: SIGNING, TOKEN_TTL_SECONDS: '3600',
       BRIDGE_ORIGIN: origin, OWNER_SERVICE_KEY: SERVICE, ALLOW_DEVELOPMENT_ORIGINS: '1',
-      VERIFY_SECRET: VERIFY };
+      VERIFY_SECRET: VERIFY, OWNER_APPROVAL_KEY: APPROVAL };
     // A backend asks for a sensitive operation before the browser opens: the page has to show it.
     const asOwner = (path, payload) => worker.fetch(new Request('http://local' + path, {
       method: 'POST', headers: { authorization: 'Bearer ' + OWNER, 'content-type': 'application/json' },
@@ -440,10 +467,51 @@ try {
   assert.ok(/no owner service route for \/api\/ai\/central\/requests/.test(rfqNote),
     'the bridge text is relayed: ' + rfqNote);
   const deleteDisabled = await evaluate(page, 'document.getElementById("rfq-delete").disabled');
-  assert.equal(deleteDisabled, true, 'delete is disabled, not a button with no endpoint');
+  assert.equal(deleteDisabled, true, 'delete is disabled until a row is opened');
   const deleteTitle = await evaluate(page, 'document.getElementById("rfq-delete").title');
-  assert.ok(/no delete route/.test(deleteTitle), 'delete reason: ' + deleteTitle);
-  steps.push('the RFQ panel shows the bridge refusal verbatim and disables delete');
+  assert.ok(/Open a request/.test(deleteTitle), 'delete reason: ' + deleteTitle);
+  steps.push('the RFQ panel shows the bridge refusal verbatim and holds delete until a row is open');
+
+  // ---- sector administration, from the bridge's own rows ----------------------------------
+  await waitFor(page, 'document.querySelectorAll("#sector-rows tr").length > 0', 'the sector rows');
+  const sectorNote = await evaluate(page, 'document.getElementById("sector-note").textContent');
+  assert.ok(/1 sector\(s\) on the bridge/.test(sectorNote), 'sector note: ' + sectorNote);
+  const sectorRow = await evaluate(page, 'document.getElementById("sector-rows").innerText');
+  assert.ok(/Construction/.test(sectorRow), 'sector row: ' + sectorRow);
+  steps.push('the sector panel lists the bridge sectors with their request counts');
+
+  // ---- a full backup: 428 in the page, approved in the page, then queued -------------------
+  await evaluate(page, `(() => {
+    const form = document.getElementById('backup-form');
+    form.querySelector('[name=kind]').value = 'full';
+    form.querySelector('[name=preset]').value = 'today';
+    form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    return true;
+  })()`);
+  await waitFor(page, '!document.getElementById("backup-approval").classList.contains("hidden")',
+    'the approval panel');
+  const approvalText = await evaluate(page, 'document.getElementById("backup-approval").innerText');
+  assert.ok(/needs the owner.s approval/.test(approvalText), 'approval panel: ' + approvalText);
+  assert.ok(/backup_create/.test(approvalText), 'the operation is named: ' + approvalText);
+  assert.ok(/approve and retry/.test(approvalText), 'the control exists: ' + approvalText);
+  steps.push('a full backup is refused 428 and the page offers the exact approval');
+
+  await evaluate(page, `(() => {
+    const button = [...document.querySelectorAll('#backup-approval button')]
+      .find((entry) => entry.textContent === 'approve and retry');
+    button.click();
+    return true;
+  })()`);
+  await waitFor(page, '/completed after approval/.test(document.getElementById("notice").textContent)',
+    'the approved backup');
+  const approvedNotice = await evaluate(page, 'document.getElementById("notice").textContent');
+  assert.ok(/full backup completed after approval/.test(approvedNotice),
+    'approval notice: ' + approvedNotice);
+  const jobPanel = await evaluate(page, 'document.getElementById("backup-job").innerText');
+  assert.ok(/bkp_browser2|queued|0%/.test(jobPanel), 'the queued job is shown: ' + jobPanel);
+  const approvalHidden = await evaluate(page, 'document.getElementById("backup-approval").classList.contains("hidden")');
+  assert.equal(approvalHidden, true, 'the approval control goes away once it is spent');
+  steps.push('approving in the page files the approval and the identical request is queued');
 
   const html = await evaluate(page, 'document.documentElement.outerHTML');
   assert.ok(!/localStorage|sessionStorage/.test(html), 'no token storage in the live DOM');

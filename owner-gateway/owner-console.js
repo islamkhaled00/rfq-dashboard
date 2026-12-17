@@ -50,7 +50,7 @@ table.tight td,table.tight th{padding:4px 6px}
 `;
 
 const SCRIPT = `
-const state = { csrf: '', clients: [], controls: {}, targets: [], platforms: [], backups: [], servers: null, backupPoll: null, approvals: [], rfq: [], rfqCapabilities: {} };
+const state = { csrf: '', clients: [], controls: {}, targets: [], platforms: [], backups: [], servers: null, backupPoll: null, approvals: [], rfq: [], rfqCapabilities: {}, rfqPage: { limit: 20, offset: 0, total: 0, page: 1, hasMore: false }, sectors: [] };
 // The list API always returns arrays, but a stale page or an intermediary might not: treat any
 // other shape as an empty list so rendering can never throw.
 function list(value) {
@@ -82,7 +82,14 @@ async function api(path, options = {}) {
   const response = await fetch(path, init);
   let data = null;
   try { data = await response.json(); } catch { data = null; }
-  if (!response.ok) throw new Error((data && (data.error || data.detail)) || ('HTTP ' + response.status));
+  if (!response.ok) {
+    const error = new Error((data && (data.error || data.detail)) || ('HTTP ' + response.status));
+    // The status and the body travel with the error: a 428 names the approval it needs, and
+    // the page must be able to offer exactly that control instead of a generic failure.
+    error.status = response.status;
+    error.payload = data || null;
+    throw error;
+  }
   return data || {};
 }
 function notice(message, bad) {
@@ -654,7 +661,7 @@ async function switchPreview(id) {
       el('code', { class: 'phrase', text: phrase }), input, go));
 }
 async function loadModules() {
-  await Promise.allSettled([loadPlatforms(), loadBackups(), loadServers(), loadApprovals(), loadRfq()]);
+  await Promise.allSettled([loadPlatforms(), loadBackups(), loadServers(), loadApprovals(), loadRfq(), loadSectors()]);
   renderKillSwitch();
   renderAiAccess();
 }
@@ -806,19 +813,57 @@ function fillRfq(entry) {
   }
   $('rfq-editor-title').textContent = entry ? 'Editing ' + entry.id + ' at revision ' + entry.revision : 'New request';
 }
+/* The one control that closes the measured gap: a refusal that names an approval is answered
+   here, in the owner's own session, and then the exact call is retried once. */
+function approvalNeeded(error) {
+  return Boolean(error && error.status === 428 && error.payload && error.payload.approval);
+}
+async function approveAndRetry(approval, retry, label) {
+  const filed = await api('/v1/owner/approvals', { method: 'POST', body: {
+    tool: approval.tool, target: approval.target, params: approval.params || {},
+    params_digest: approval.params_digest || '', decision: 'approve',
+  } });
+  notice(label + ' approved by ' + (filed.approved_by || 'the owner session') +
+    ' · digest ' + String(filed.params_digest || '').slice(0, 12) + ' · single use');
+  return retry();
+}
+function approvalPanel(host, error, retry, label) {
+  host.textContent = '';
+  const approval = error.payload.approval;
+  const button = el('button', { class: 'primary', text: 'approve and retry' });
+  button.addEventListener('click', () => act(async () => {
+    host.classList.add('hidden');
+    await approveAndRetry(approval, retry, label);
+  }, label + ' completed after approval'));
+  host.classList.remove('hidden');
+  host.append(el('div', { text: 'This operation needs the owner\\'s approval: ' + approval.tool +
+    ' on ' + approval.target + '.' }),
+  el('div', { class: 'muted', text: 'The service identity cannot approve its own operation. ' +
+    'Approving here files a single-use approval bound to digest ' +
+    String(approval.params_digest || '').slice(0, 12) + ' and requested through ' +
+    (approval.approve_via || 'POST /v1/owner/approvals') + '.' }),
+  el('div', { class: 'row' }, button));
+}
 async function loadRfq() {
   const note = $('rfq-note');
   const params = new URLSearchParams();
   for (const [key, value] of new FormData($('rfq-search')).entries()) {
     if (String(value).trim()) params.set(key, String(value).trim());
   }
+  params.set('limit', String(state.rfqPage.limit));
+  params.set('offset', String(state.rfqPage.offset));
   try {
-    const data = await api('/v1/owner/rfq' + (params.toString() ? '?' + params.toString() : ''));
+    const data = await api('/v1/owner/rfq?' + params.toString());
     state.rfq = Array.isArray(data.items) ? data.items : [];
     state.rfqCapabilities = data.capabilities || {};
+    state.rfqPage.total = Number(data.total) || state.rfq.length;
+    state.rfqPage.page = Number(data.page) || 1;
+    state.rfqPage.hasMore = Boolean(data.has_more);
     renderRfq();
     note.className = 'muted';
-    note.textContent = state.rfq.length + ' of ' + (data.scanned || 0) + ' draft(s); filter applied by the ' +
+    const from = state.rfqPage.total ? state.rfqPage.offset + 1 : 0;
+    note.textContent = from + '–' + (state.rfqPage.offset + state.rfq.length) + ' of ' +
+      state.rfqPage.total + ' request(s) · page ' + state.rfqPage.page + ' · narrowed by the ' +
       (data.filtered_by || 'bridge') + ' over ' + (data.bridge_route || 'the bridge route') + '.';
   } catch (error) {
     state.rfq = [];
@@ -828,27 +873,88 @@ async function loadRfq() {
     note.textContent = 'RFQ administration refused by the bridge: ' + String(error.message || error);
   }
   const deleteButton = $('rfq-delete');
-  deleteButton.disabled = true;
-  deleteButton.title = 'No endpoint: the bridge publishes no delete route to the Owner Gateway.';
+  deleteButton.disabled = !editorValue('rfq-id');
+  deleteButton.title = deleteButton.disabled
+    ? 'Open a request from the table first.'
+    : 'Soft delete at the bridge: the request is archived and stays restorable.';
+  renderRfqPage();
+}
+function renderRfqPage() {
+  const label = $('rfq-page');
+  if (label) {
+    label.textContent = 'page ' + state.rfqPage.page + ' · ' + state.rfqPage.total + ' matching request(s)';
+  }
+  if ($('rfq-prev')) $('rfq-prev').disabled = state.rfqPage.offset <= 0;
+  if ($('rfq-next')) $('rfq-next').disabled = !state.rfqPage.hasMore;
 }
 function renderRfq() {
   const body = $('rfq-rows');
   body.textContent = '';
   for (const row of state.rfq) {
+    const open = el('button', { class: 'ghost', text: 'open' });
+    open.addEventListener('click', () => act(() => openRfq(row.id), 'request loaded'));
     const edit = el('button', { class: 'ghost', text: 'edit' });
     edit.addEventListener('click', () => { fillRfq(row); notice('editing ' + row.id + ' at revision ' + row.revision); });
+    const remove = el('button', { class: 'ghost bad', text: 'delete' });
+    remove.addEventListener('click', () => { fillRfq(row); notice('press delete again in the editor to remove ' + row.id); });
+    const restore = el('button', { class: 'ghost', text: 'restore' });
+    restore.addEventListener('click', async () => {
+      try {
+        const done = await restoreRfq(row.id);
+        if (done) { notice(row.id + ' restored · ' + done.collection); await loadRfq(); }
+      } catch (error) { notice(String(error.message || error), true); }
+    });
+    const actions = [open, edit];
+    if (row.collection === 'archived') actions.push(restore); else actions.push(remove);
     body.append(el('tr', {},
       el('td', {}, el('code', { text: row.id }), el('div', { class: 'muted', text: row.reference || '' })),
       el('td', { text: row.title.en || row.title.ar }),
       el('td', { class: 'muted', text: row.company.en || row.company.ar }),
       el('td', { class: 'muted', text: row.sector.en || row.sector.ar }),
-      el('td', { text: row.target || '—' }),
-      el('td', { text: row.status + ' · r' + row.revision }),
+      el('td', { text: row.platform || '—' }),
+      el('td', { text: row.status + ' · r' + row.revision + (row.collection === 'archived' ? ' · archived' : '') }),
       el('td', { class: 'muted', text: row.expiry || '—' }),
-      el('td', {}, el('div', { class: 'row' }, edit))));
+      el('td', { class: 'muted', text: row.updated_at || '—' }),
+      el('td', {}, el('div', { class: 'row' }, actions))));
   }
   if (!state.rfq.length) {
-    body.append(el('tr', {}, el('td', { class: 'muted', colspan: '8', text: 'No request to show.' })));
+    body.append(el('tr', {}, el('td', { class: 'muted', colspan: '9', text: 'No request to show.' })));
+  }
+}
+async function openRfq(id) {
+  const row = await api('/v1/owner/rfq/' + encodeURIComponent(id));
+  fillRfq(row);
+  notice('opened ' + row.id + ' at revision ' + row.revision + ' (' + row.collection + ')');
+  return row;
+}
+async function deleteRfq() {
+  const id = editorValue('rfq-id');
+  if (!id) { notice('open a request from the table first', true); return; }
+  const host = $('rfq-approval');
+  const run = async () => {
+    try {
+      const done = await api('/v1/owner/rfq/' + encodeURIComponent(id), { method: 'DELETE' });
+      notice('deleted ' + done.id + ' · archived, still restorable');
+      fillRfq(null);
+      await loadRfq();
+    } catch (error) {
+      if (approvalNeeded(error)) { approvalPanel(host, error, run, 'delete ' + id); return; }
+      notice(String(error.message || error), true);
+    }
+  };
+  await run();
+}
+async function restoreRfq(id) {
+  try {
+    const done = await api('/v1/owner/rfq/' + encodeURIComponent(id) + '/restore', { method: 'POST', body: {} });
+    notice('restored ' + done.id + ' · ' + done.collection);
+    return done;
+  } catch (error) {
+    if (approvalNeeded(error)) {
+      approvalPanel($('rfq-approval'), error, () => restoreRfq(id), 'restore ' + id);
+      return null;
+    }
+    throw error;
   }
 }
 async function saveRfq() {
@@ -943,24 +1049,44 @@ $('backup-form').addEventListener('submit', async (event) => {
     renderProgress(created);
     watchBackup(created.id);
     await loadBackups();
-  } catch (error) { notice(String(error.message || error), true); }
+  } catch (error) {
+    // A full copy needs the owner's own approval. The bridge names the exact requirement, so
+    // the panel offers the one control that closes it and retries the identical request.
+    if (approvalNeeded(error)) {
+      approvalPanel($('backup-approval'), error, () => submitBackup(body), 'full backup');
+      notice('this backup needs the owner\\'s approval: approve it in the panel', true);
+      return;
+    }
+    notice(String(error.message || error), true);
+  }
 });
+async function submitBackup(body) {
+  const created = await api('/v1/owner/backups', { method: 'POST', body });
+  notice('backup queued: ' + created.id + ' · ' + created.kind);
+  renderProgress(created);
+  watchBackup(created.id);
+  await loadBackups();
+  return created;
+}
 $('server-test').addEventListener('click', () => act(testConnectivity, 'connectivity checked'));
 $('server-readiness').addEventListener('click', () => act(readiness, 'readiness compared'));
 $('killswitch-arm').addEventListener('click', toggleKillSwitch);
 $('rfq-search').addEventListener('submit', (event) => { event.preventDefault(); act(loadRfq, 'search applied'); });
 $('rfq-form').addEventListener('submit', (event) => { event.preventDefault(); saveRfq(); });
-$('rfq-delete').addEventListener('click', async () => {
-  const id = editorValue('rfq-id');
-  if (!id) { notice('open a request from the table first', true); return; }
-  try {
-    const response = await fetch('/v1/owner/rfq/' + encodeURIComponent(id), {
-      method: 'DELETE', credentials: 'same-origin', headers: { 'x-csrf': state.csrf },
-    });
-    const data = await response.json().catch(() => ({}));
-    // The bridge has no delete route; the Worker's refusal is the answer, not a success toast.
-    notice(String(data.error || ('HTTP ' + response.status)), true);
-  } catch (error) { notice(String(error.message || error), true); }
+$('rfq-delete').addEventListener('click', () => deleteRfq());
+$('rfq-prev').addEventListener('click', async () => {
+  state.rfqPage.offset = Math.max(0, state.rfqPage.offset - state.rfqPage.limit);
+  await loadRfq();
+});
+$('rfq-next').addEventListener('click', async () => {
+  if (!state.rfqPage.hasMore) return;
+  state.rfqPage.offset += state.rfqPage.limit;
+  await loadRfq();
+});
+$('rfq-page-size').addEventListener('change', async () => {
+  state.rfqPage.limit = Math.max(1, Math.min(Number($('rfq-page-size').value) || 20, 100));
+  state.rfqPage.offset = 0;
+  await loadRfq();
 });
 // Rich-text toolbar: no inline handler, no library, only a formatting command on the field it names.
 for (const toolbar of document.querySelectorAll('.toolbar')) {
@@ -984,6 +1110,74 @@ $('server-register').addEventListener('submit', async (event) => {
     event.target.reset();
     notice('candidate registered: ' + created.origin + ' · dns ' + created.dns + ' · no credential sent');
     await loadServers();
+  } catch (error) { notice(String(error.message || error), true); }
+});
+/* =====================================================================================
+   RC.2-F — sector administration
+   Sectors are stored rows at the bridge now (seeded from the requests that already carry a
+   label). This panel creates, renames and deletes them; every call is a bridge call, and a
+   deletion that would orphan a live request is refused by the bridge with the request ids.
+   ===================================================================================== */
+async function loadSectors() {
+  const note = $('sector-note');
+  if (!note) return;
+  try {
+    const data = await api('/v1/owner/sectors');
+    state.sectors = Array.isArray(data.items) ? data.items : [];
+    renderSectors();
+    note.className = 'muted';
+    note.textContent = state.sectors.length + ' sector(s) on the bridge · ' +
+      state.sectors.filter((row) => row.requests > 0).length + ' in use by a live request.';
+  } catch (error) {
+    state.sectors = [];
+    renderSectors();
+    note.className = 'bad';
+    note.textContent = 'sector registry refused by the bridge: ' + String(error.message || error);
+  }
+}
+function renderSectors() {
+  const body = $('sector-rows');
+  if (!body) return;
+  body.textContent = '';
+  for (const row of state.sectors) {
+    const rename = el('button', { class: 'ghost', text: 'rename' });
+    rename.addEventListener('click', () => act(async () => {
+      const en = window.prompt('English label for ' + row.id, row.en);
+      if (en === null) return;
+      const ar = window.prompt('Arabic label for ' + row.id, row.ar);
+      if (ar === null) return;
+      await api('/v1/owner/sectors/' + encodeURIComponent(row.id),
+        { method: 'PATCH', body: { ar: String(ar), en: String(en) } });
+      await loadSectors();
+    }, row.id + ' renamed'));
+    const remove = el('button', { class: 'ghost bad', text: 'delete' });
+    remove.addEventListener('click', () => act(async () => {
+      const target = window.prompt('Reassign the live requests to a sector id, or leave blank to ' +
+        'let the bridge refuse the deletion.', '');
+      if (target === null) return;
+      const body = String(target).trim() ? { reassign_to: String(target).trim() } : {};
+      await api('/v1/owner/sectors/' + encodeURIComponent(row.id), { method: 'DELETE', body });
+      await loadSectors();
+    }, row.id + ' deleted'));
+    body.append(el('tr', {},
+      el('td', {}, el('code', { text: row.id }), el('div', { class: 'muted', text: row.source })),
+      el('td', { text: row.en }), el('td', { dir: 'rtl', text: row.ar }),
+      el('td', { text: String(row.requests) }), el('td', {}, el('div', { class: 'row' }, rename, remove))));
+  }
+  if (!state.sectors.length) {
+    body.append(el('tr', {}, el('td', { class: 'muted', colspan: '5',
+      text: 'The bridge reports no sector yet.' })));
+  }
+}
+$('sector-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.target);
+  try {
+    const created = await api('/v1/owner/sectors', { method: 'POST',
+      body: { ar: String(form.get('ar') || ''), en: String(form.get('en') || '') } });
+    event.target.reset();
+    notice('sector created: ' + created.id + ' (' + created.en + ')');
+    await loadSectors();
   } catch (error) { notice(String(error.message || error), true); }
 });
 renderRangeNote();
@@ -1088,11 +1282,20 @@ export function consoleHtml(nonce) {
     '<select name="target" id="rfq-filter-target" aria-label="Filter by platform">' +
       '<option value="">any target</option></select>',
     '<input name="sector" placeholder="sector" size="10" aria-label="Filter by sector">',
+    '<select name="collection" aria-label="Filter by collection"><option value="active" selected>active</option>' +
+      '<option value="archived">archived</option><option value="deleted">deleted</option>' +
+      '<option value="any">any collection</option></select>',
     '<input type="date" name="from" aria-label="Updated from"><input type="date" name="to" aria-label="Updated to">',
     '<button class="ghost" type="submit">search</button></form>',
     '<p id="rfq-note" class="muted" role="status">loading…</p>',
-    '<table><thead><tr><th>id</th><th>title</th><th>company</th><th>sector</th><th>target</th>' +
-      '<th>state</th><th>deadline</th><th></th></tr></thead><tbody id="rfq-rows"></tbody></table>',
+    '<div class="row"><button id="rfq-prev" class="ghost" type="button" disabled>‹ previous</button>' +
+      '<span id="rfq-page" class="muted">page 1</span>' +
+      '<button id="rfq-next" class="ghost" type="button" disabled>next ›</button>' +
+      '<select id="rfq-page-size" aria-label="Rows per page"><option>10</option>' +
+      '<option selected>20</option><option>50</option><option>100</option></select></div>',
+    '<div id="rfq-approval" class="secret hidden" role="region" aria-live="polite"></div>',
+    '<table><thead><tr><th>id</th><th>title</th><th>company</th><th>sector</th><th>platform</th>' +
+      '<th>state</th><th>deadline</th><th>updated</th><th></th></tr></thead><tbody id="rfq-rows"></tbody></table>',
     '<h2 class="spaced">Editor</h2>',
     '<p id="rfq-editor-title" class="muted">New request</p>',
     '<form id="rfq-form" class="stack">',
@@ -1131,10 +1334,11 @@ export function consoleHtml(nonce) {
       'aria-multiline="true" aria-label="Description Arabic"></div>',
     '<div class="row spaced"><button class="primary" type="submit">save request</button>' +
       '<button id="rfq-delete" class="ghost bad" type="button" disabled>delete</button></div>',
-    '<p class="muted">Delete is disabled on purpose: the bridge publishes no delete route to the Owner ' +
-      'Gateway (measured 404 to both the service credential and an owner session), so the Worker answers ' +
-      '<code>501 bridge_endpoint_missing</code> rather than pretend. Rich text is sanitised in this page ' +
-      'and refused again by the Worker and the bridge.</p></form></section>',
+    '<p class="muted">Delete is a real soft delete at the bridge: the request is archived, stays ' +
+      'restorable, and needs a single-use owner approval that this page files in your own session. ' +
+      'The search, platform, status, sector, date and paging filters are applied by the bridge, ' +
+      'before it slices the page. Rich text is sanitised in this page and refused again by the ' +
+      'Worker and the bridge.</p></form></section>',
     '<section id="backup-panel"><h2>Backup &amp; recovery center</h2>',
     '<p id="backup-note" class="muted">loading the platform registry…</p>',
     '<div class="row"><button id="backup-refresh" class="ghost">reload backups</button></div>',
@@ -1142,6 +1346,7 @@ export function consoleHtml(nonce) {
       '<th>Size</th><th>SHA-256</th><th>Expires</th><th>Actions</th></tr></thead>' +
       '<tbody id="backups"></tbody></table>',
     '<div id="backup-job"></div>',
+    '<div id="backup-approval" class="secret hidden" role="region" aria-live="polite"></div>',
     '<div id="download-box" class="secret hidden" role="status"></div>',
     '<form id="backup-form" class="stack spaced">',
     '<div class="row"><select id="backup-kind" name="kind"><option value="full">full</option>' +
@@ -1162,6 +1367,21 @@ export function consoleHtml(nonce) {
       'in this page. Dates are shown in Africa/Cairo; the request carries explicit UTC instants. ' +
       'Cancel and restore each require a second, explicit confirmation.</p></form>',
     '<div id="restore-preview" class="secret hidden" role="region" aria-live="polite"></div>',
+    '</section>',
+    '<section id="sector-panel"><h2>Sector administration</h2>',
+    '<p class="muted">Sectors are stored rows at the bridge, seeded once from the requests that ' +
+      'already carry a label so nothing disappeared when the resource was added. Creating, renaming ' +
+      'and deleting are bridge writes under <code>sectors.write</code>, each with an audit row.</p>',
+    '<p id="sector-note" class="muted" role="status">loading…</p>',
+    '<form id="sector-form" class="row"><input name="en" placeholder="english label" size="24" ' +
+      'required aria-label="English label"><input name="ar" dir="rtl" placeholder="التسمية بالعربية" ' +
+      'size="24" required aria-label="Arabic label"><button class="primary" type="submit">' +
+      'create sector</button></form>',
+    '<table><thead><tr><th>sector</th><th>english</th><th>arabic</th><th>requests</th><th></th>' +
+      '</tr></thead><tbody id="sector-rows"></tbody></table>',
+    '<p class="muted">A deletion is refused while a live request still uses the sector; the bridge ' +
+      'answers <code>409 sector_in_use</code> with the request ids. Passing a target sector id ' +
+      'reassigns those requests through a real revision-bumping edit and then deletes the row.</p>',
     '</section>',
     '<section id="server-panel"><h2>Server management center</h2>',
     '<p class="muted">Current backend origin: <code id="server-current">…</code> ' +
