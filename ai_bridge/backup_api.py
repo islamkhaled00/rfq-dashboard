@@ -43,6 +43,13 @@ attachment manifest. Nothing about the guarantees above changed:
 * the caller's platform grant is configuration (``OWNER_SERVICE_PLATFORMS``), never a body
   field: a body that names a platform can only narrow what is asked for, and the platform an
   operation executes against is always re-read from the stored record.
+
+RC.2.1 added one family of the same kind: ``/api/ai/supplier-requests…``, the routes the Owner
+Gateway console was written against for the supplier-request register. They delegate to the nine
+``supplier_request_*`` tools under the ``rfq.*`` scopes those tools already hold
+(``SUPPLIER_REQUEST_ROUTE_SCOPES`` names each one), and each handler pins ``request_type`` to
+``supplier_request`` so the family can never be used to address the RFQ register - or the RFQ
+routes to address this one.
 """
 from __future__ import annotations
 
@@ -144,7 +151,54 @@ _ROUTES = (
     ('DELETE', re.compile(r'^/api/ai/sectors/(?P<id>[^/]+)$'), 'sector_delete'),
     ('GET', re.compile(r'^/api/ai/attachments/(?P<rfq>[^/]+)$'), 'attachment_manifest'),
     ('POST', re.compile(r'^/api/ai/attachments/(?P<rfq>[^/]+)/links$'), 'attachment_link'),
+    # ---- RC.2.1: supplier requests, the console's own route family ----------------------
+    # The Owner Gateway probes `GET /api/ai/supplier-requests` and, when it answers, administers
+    # the supplier-request register through these routes instead of the shared
+    # `/api/ai/central/...` paths. Each route delegates to the `supplier_request_*` tool named in
+    # `SUPPLIER_REQUEST_ROUTE_SCOPES` below, so the scope, the control switch, the platform
+    # grant, the owner approval and the audit row are the ones that tool already applies. The
+    # category is decided in the handler: this family serves one register, and a caller cannot
+    # use it to address the RFQ register (or the reverse).
+    ('GET', re.compile(r'^/api/ai/supplier-requests$'), 'supplier_request_list'),
+    # One route for both saves, because the console posts `{record, revision}` to the collection
+    # and revision 0 is the create: the handler picks `supplier_request_create` or
+    # `supplier_request_update` from the revision it was handed.
+    ('POST', re.compile(r'^/api/ai/supplier-requests$'), 'supplier_request_draft'),
+    # The four actions are registered by name rather than as one `{action}` pattern, so an
+    # unknown action is a 404 from this table instead of a handler's `else` branch.
+    ('POST', re.compile(r'^/api/ai/supplier-requests/(?P<id>[^/]+)/approve$'),
+     'supplier_request_approve'),
+    ('POST', re.compile(r'^/api/ai/supplier-requests/(?P<id>[^/]+)/restore$'),
+     'supplier_request_restore'),
+    ('POST', re.compile(r'^/api/ai/supplier-requests/(?P<id>[^/]+)/publish$'),
+     'supplier_request_publish'),
+    ('POST', re.compile(r'^/api/ai/supplier-requests/(?P<id>[^/]+)/unpublish$'),
+     'supplier_request_unpublish'),
+    ('GET', re.compile(r'^/api/ai/supplier-requests/(?P<id>[^/]+)$'), 'supplier_request_get'),
+    ('PATCH', re.compile(r'^/api/ai/supplier-requests/(?P<id>[^/]+)$'), 'supplier_request_update'),
+    ('DELETE', re.compile(r'^/api/ai/supplier-requests/(?P<id>[^/]+)$'), 'supplier_request_delete'),
 )
+
+#: RC.2.1: route name -> (the tool it delegates to, the scope that tool requires).
+#:
+#: Kept explicit so a deployment's ``OWNER_SERVICE_SCOPES`` narrows the supplier-request family
+#: exactly like every other service route, and so the authority of each route is readable without
+#: opening the tool. Nothing here is a new scope: a supplier request is a record on the same
+#: register as an RFQ, so the ``rfq.*`` authority is the whole of it, and a credential that could
+#: not delete an RFQ cannot delete one of these either.
+SUPPLIER_REQUEST_ROUTE_SCOPES = {
+    'supplier_request_list': ('supplier_request_list', 'rfq.read'),
+    # Revision 0 through the collection POST is the create; a later revision is the edit, and
+    # the handler applies the `supplier_request_update` entry below to it.
+    'supplier_request_draft': ('supplier_request_create', 'rfq.create'),
+    'supplier_request_get': ('supplier_request_get', 'rfq.read'),
+    'supplier_request_update': ('supplier_request_update', 'rfq.update'),
+    'supplier_request_delete': ('supplier_request_delete', 'rfq.delete'),
+    'supplier_request_restore': ('supplier_request_restore', 'rfq.restore'),
+    'supplier_request_approve': ('supplier_request_approve', 'rfq.approve'),
+    'supplier_request_publish': ('supplier_request_publish', 'rfq.publish'),
+    'supplier_request_unpublish': ('supplier_request_unpublish', 'rfq.unpublish'),
+}
 
 #: Route names whose request body is read; everything else must not carry one.
 _BODIES = {'create'}

@@ -575,6 +575,23 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         return target
 
     # ---- RFQ listing, creation, editing, deletion -------------------------------------
+    def rfq_register(requested):
+        """The category the base `/central/...` family serves: `rfq`, or the shared `all` view.
+
+        RC.2.1 gave the supplier-request register its own twin routes (`/central/supplier/...`
+        and `/api/ai/supplier-requests...`). So the base family answers for RFQs, and a caller
+        that names the other category is refused instead of quietly handed rows from a register
+        whose own route exists: one route addresses one register. `all` stays available because
+        it is what the shared dashboard listing always offered, and it is now named by the
+        caller rather than assumed.
+        """
+        wanted = str(requested or '').strip().lower()
+        if wanted in ('', 'rfq', 'all'):
+            return wanted or 'rfq'
+        raise BridgeError(422, f'invalid_request_type: {wanted[:32]!r}; the /central family '
+                               f'serves the rfq register - a supplier request is listed by '
+                               f'/api/ai/supplier-requests (or /central/supplier/requests)')
+
     def service_rfq_list(params, body, query):
         """GET /api/ai/central/requests — rfq.read, the caller's tenants, the shared filter."""
         payload = service_tool('rfq_list_drafts')
@@ -591,8 +608,8 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                                              from_date=service_query(query, 'from') or None,
                                              to_date=service_query(query, 'to') or None,
                                              collection=service_query(query, 'collection') or None,
-                                             request_type=service_query(query, 'request_type')
-                                             or None)
+                                             request_type=rfq_register(
+                                                 service_query(query, 'request_type')))
 
     def service_rfq_draft(params, body, query):
         """POST /api/ai/central/draft — rfq.create at revision 0, rfq.update afterwards."""
@@ -871,12 +888,17 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         def by_id(body, target):
             return str(target), {'id': str(target)}
 
-        return {'backup_create': backup, 'delete_rfq': by_id, 'restore_rfq': by_id}
+        return {'backup_create': backup, 'delete_rfq': by_id, 'restore_rfq': by_id,
+                # RC.2.1: a supplier request owes its own approval - the tool that spends it
+                # names the operation, so the console files exactly what will be executed.
+                'supplier_request_delete': by_id, 'supplier_request_restore': by_id}
 
     #: route name -> (tool, target source) for the routes that answer a structured 428.
     APPROVAL_ROUTES = {'create': ('backup_create', 'database'),
                        'rfq_delete': ('delete_rfq', 'id'),
-                       'rfq_restore': ('restore_rfq', 'id')}
+                       'rfq_restore': ('restore_rfq', 'id'),
+                       'supplier_request_delete': ('supplier_request_delete', 'id'),
+                       'supplier_request_restore': ('supplier_request_restore', 'id')}
 
     def service_sector_list(params, body, query):
         """GET /api/ai/sectors — sectors.read, from the resource, seeded from the requests."""
@@ -957,6 +979,151 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                      'expires_at': issued['expires_at'], 'expires_in': issued['expires_in'],
                      'single_use': True, 'served_by': 'engineer-server'}
 
+    # ---- RC.2.1: supplier requests, the console's own route family ----------------------
+    # `GET /api/ai/supplier-requests` and its siblings are the routes the Owner Gateway probes
+    # and then administers the register through. Each handler is a thin delegation: the scope is
+    # the one `backup_api.SUPPLIER_REQUEST_ROUTE_SCOPES` names for the route (so
+    # `OWNER_SERVICE_SCOPES` narrows it like the rest), and everything after that - the control
+    # switch, the platform grant, the owner approval, the revision and the publication executor -
+    # is the `supplier_request_*` tool's own code path. `request_type` is decided here: this
+    # family serves one register, and a body or a query cannot ask it for the other.
+    def supplier_scope(name):
+        """Authorise one route by the scope its table entry declares; returns the tool."""
+        entry = backup_api.SUPPLIER_REQUEST_ROUTE_SCOPES.get(name)
+        if entry is None:  # pragma: no cover - the table is written next to the routes
+            raise BridgeError(500, f'service_route_scope_missing: {name} declares no scope')
+        tool, scope = entry
+        require(tool, scope=scope)
+        return tool
+
+    def supplier_request_body(body):
+        """The `{record, revision}` pair both save routes take, refused by name when malformed."""
+        record = body.get('record') if isinstance(body.get('record'), dict) else body.get('patch')
+        revision = body.get('revision')
+        if not isinstance(record, dict) or not record:
+            raise BridgeError(422, 'invalid_request: record (or patch) must be an object')
+        if type(revision) is not int or revision < 0:
+            raise BridgeError(422, 'invalid_revision: revision must be a nonnegative integer')
+        return record, revision
+
+    def service_supplier_request_list(params, body, query):
+        """GET /api/ai/supplier-requests — rfq.read, one register, the shared filter."""
+        supplier_scope('supplier_request_list')
+        category = service_query(query, 'request_type').lower()
+        if category not in ('', 'supplier_request'):
+            raise BridgeError(422, f'invalid_request_type: {category[:32]!r}; this route family '
+                                   f'serves the supplier_request register only, so it cannot be '
+                                   f'used to read the rfq register')
+        platform = service_query(query, 'platform')
+        if platform:
+            # Resolution and the grant are the tool's own rules; asking for a platform the
+            # credential was not granted is a 403 here, before any row is read.
+            service_target(platform, 'supplier_request_list')
+        payload = service_tool('supplier_request_list',
+                               request_type='supplier_request',
+                               platform=platform or 'all',
+                               status=service_query(query, 'status') or 'all',
+                               sector=service_query(query, 'sector'),
+                               collection=service_query(query, 'collection') or 'active',
+                               q=service_query(query, 'q'),
+                               date_from=service_query(query, 'from'),
+                               date_to=service_query(query, 'to'),
+                               limit=service_query(query, 'limit') or 50,
+                               offset=service_query(query, 'offset') or 0)
+        payload['request_type'] = 'supplier_request'
+        return 200, payload
+
+    def service_supplier_request_draft(params, body, query):
+        """POST /api/ai/supplier-requests — rfq.create at revision 0, rfq.update afterwards."""
+        record, revision = supplier_request_body(body)
+        if revision == 0:
+            supplier_scope('supplier_request_draft')
+            item = service_tool('supplier_request_create', record=record)
+            operation, scope, status = 'supplier_request.create', 'rfq.create', 201
+        else:
+            ident = str(record.get('id') or '')
+            if not ident:
+                raise BridgeError(422, 'invalid_supplier_request_id: an edit names the record '
+                                       'it edits')
+            supplier_scope('supplier_request_update')
+            item = service_tool('supplier_request_update', id=ident, patch=record,
+                                revision=revision)
+            operation, scope, status = 'supplier_request.update', 'rfq.update', 200
+        service_audit(operation, scope,
+                      f"{item.get('id')} r{item.get('revision')} "
+                      f"{record_target(item.get('record') or {}) or 'no platform'}")
+        return status, item
+
+    def service_supplier_request_get(params, body, query):
+        """GET /api/ai/supplier-requests/{id} — rfq.read, one stored request."""
+        supplier_scope('supplier_request_get')
+        return 200, service_tool('supplier_request_get', id=str(params.get('id') or ''))
+
+    def service_supplier_request_update(params, body, query):
+        """PATCH /api/ai/supplier-requests/{id} — rfq.update; the edit revokes the approval."""
+        ident = str(params.get('id') or '')
+        record, revision = supplier_request_body(body)
+        supplier_scope('supplier_request_update')
+        item = service_tool('supplier_request_update', id=ident, patch=record, revision=revision)
+        service_audit('supplier_request.update', 'rfq.update',
+                      f"{item.get('id')} r{item.get('revision')} "
+                      f"{record_target(item.get('record') or {}) or 'no platform'}")
+        return 200, item
+
+    def service_supplier_request_delete(params, body, query):
+        """DELETE /api/ai/supplier-requests/{id} — rfq.delete, under its own approval."""
+        ident = str(params.get('id') or '')
+        supplier_scope('supplier_request_delete')
+        item = service_tool('supplier_request_delete', id=ident)
+        service_audit('supplier_request.delete', 'rfq.delete',
+                      f"{ident} archived at revision {item.get('revision')}")
+        return 200, {**item, 'deleted': True, 'collection': 'archived'}
+
+    def service_supplier_request_restore(params, body, query):
+        """POST /api/ai/supplier-requests/{id}/restore — the counterpart of the soft delete."""
+        ident = str(params.get('id') or '')
+        supplier_scope('supplier_request_restore')
+        item = service_tool('supplier_request_restore', id=ident)
+        service_audit('supplier_request.restore', 'rfq.restore',
+                      f"{ident} restored at revision {item.get('revision')}")
+        return 200, {**item, 'restored': True, 'collection': 'active'}
+
+    def service_supplier_request_approve(params, body, query):
+        """POST /api/ai/supplier-requests/{id}/approve — rfq.approve of one exact revision."""
+        ident = str(params.get('id') or '')
+        revision = body.get('revision')
+        targets = body.get('targets')
+        if type(revision) is not int or revision < 0:
+            raise BridgeError(422, 'invalid_revision: revision must be a nonnegative integer')
+        if not isinstance(targets, list) or any(not isinstance(value, str) for value in targets):
+            raise BridgeError(422, 'invalid_targets: targets must be a list of platform ids')
+        supplier_scope('supplier_request_approve')
+        item = service_tool('supplier_request_approve', id=ident, revision=revision,
+                            targets=targets)
+        service_audit('supplier_request.approve', 'rfq.approve',
+                      f"{ident} r{item.get('revision')} targets {', '.join(targets) or 'none'}")
+        return 200, item
+
+    def service_supplier_request_publish(params, body, query):
+        """POST /api/ai/supplier-requests/{id}/publish — the stored record is the intent."""
+        ident = str(params.get('id') or '')
+        supplier_scope('supplier_request_publish')
+        result = service_tool('supplier_request_publish', record={'id': ident})
+        service_audit('supplier_request.publish', 'rfq.publish',
+                      f"{ident} {result.get('outcome')} on {result.get('platform')} "
+                      f"(approval {result.get('approval_id')})")
+        return 200, result
+
+    def service_supplier_request_unpublish(params, body, query):
+        """POST /api/ai/supplier-requests/{id}/unpublish — the same executor, one attempt."""
+        ident = str(params.get('id') or '')
+        supplier_scope('supplier_request_unpublish')
+        result = service_tool('supplier_request_unpublish', id=ident)
+        service_audit('supplier_request.unpublish', 'rfq.unpublish',
+                      f"{ident} {result.get('outcome')} on {result.get('platform')} "
+                      f"(approval {result.get('approval_id')})")
+        return 200, result
+
     service_handlers = {
         'rfq_list': service_rfq_list, 'rfq_draft': service_rfq_draft,
         'rfq_get': service_rfq_get,
@@ -974,6 +1141,15 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         'sector_delete': service_sector_delete,
         'attachment_manifest': service_attachment_manifest,
         'attachment_link': service_attachment_link,
+        'supplier_request_list': service_supplier_request_list,
+        'supplier_request_draft': service_supplier_request_draft,
+        'supplier_request_get': service_supplier_request_get,
+        'supplier_request_update': service_supplier_request_update,
+        'supplier_request_delete': service_supplier_request_delete,
+        'supplier_request_restore': service_supplier_request_restore,
+        'supplier_request_approve': service_supplier_request_approve,
+        'supplier_request_publish': service_supplier_request_publish,
+        'supplier_request_unpublish': service_supplier_request_unpublish,
     }
     # A download link is signed with this installation's own secret: it cannot be minted
     # anywhere else, and a restart invalidates the links that were in flight.
@@ -2569,6 +2745,69 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         except BridgeError as failure:
             return JSONResponse({'error': str(failure)}, status_code=failure.status)
 
+    # ============================ RC.2.1 addition (begin) ==============================
+    async def supplier_register(request, path):
+        """`/api/ai/central/supplier/...` — the RFQ family's twin, over one register.
+
+        Same authority as the RFQ routes beside it: the owner's own session (the transport
+        already refused an unauthenticated call, and a POST without the exact Origin and
+        `X-RFQ-Review: 1` never reaches this function). Same response shapes, same
+        optimistic-concurrency rule, same review/dispatch semantics. The one difference is the
+        category, which this side decides: a body cannot store an RFQ here, and a read cannot
+        return one. Nothing is reimplemented - each branch is the RFQ branch's own call with the
+        category pinned, so the two registers cannot drift apart.
+        """
+        query = request.query_params
+        named = str(query.get('request_type') or '').strip().lower()
+        if named and named != 'supplier_request':
+            raise BridgeError(422, f'invalid_request_type: {named[:32]!r}; /central/supplier '
+                                   f'serves the supplier_request register only')
+        if path.endswith('/requests'):
+            return JSONResponse(backup_api.filter_drafts(
+                central.list(),
+                query=query.get('q'), platform=query.get('platform'),
+                limit=query.get('limit'), offset=query.get('offset'),
+                status=query.get('status'), sector=query.get('sector'),
+                from_date=query.get('from'), to_date=query.get('to'),
+                collection=query.get('collection'), request_type='supplier_request'))
+        if '/history/' in path:
+            ident = request.path_params['id']
+            # The history of a record the supplier path does not own is refused here, not
+            # silently answered: a caller addresses one register per route.
+            _require_type(central.get(ident), 'supplier_request', 'supplier_history')
+            return JSONResponse({'items': central.history(ident)})
+        if path.endswith('/draft'):
+            data = await body(request, ['record', 'revision'])
+            record, revision = data['record'], data['revision']
+            if not isinstance(record, dict) or not record:
+                raise BridgeError(422, 'invalid_request: record must be an object')
+            if type(revision) is not int or revision < 0:
+                raise BridgeError(422, 'invalid_revision: revision must be a nonnegative integer')
+            if revision != 0:
+                # An edit keeps the record it edits: the stored category decides, so an id that
+                # names an RFQ is refused rather than converted.
+                _require_type(central.get(str(record.get('id') or '')), 'supplier_request',
+                              'save the supplier request')
+            # Forced, not merged: the category belongs to the route, so a record cannot be
+            # created as an RFQ here, nor this one turned into an RFQ by a later edit.
+            return JSONResponse(central.save({**record, 'request_type': 'supplier_request'},
+                                             revision, 'owner'))
+        if path.endswith('/review'):
+            data = await body(request, ['items', 'targets', 'decision'])
+            items = data['items']
+            for spec in items if isinstance(items, list) else []:
+                if isinstance(spec, dict) and isinstance(spec.get('id'), str) and spec['id']:
+                    _require_type(central.get(spec['id']), 'supplier_request', 'review')
+            return JSONResponse({'items': central.review(items, data['targets'],
+                                                          data['decision'])})
+        if path.endswith('/dispatch'):
+            data = await body(request, ['id', 'revision'])
+            ident = str(data['id'])
+            _require_type(central.get(ident), 'supplier_request', 'dispatch')
+            return JSONResponse(central.dispatch(ident, data['revision']))
+        raise BridgeError(404, 'Unknown central supplier operation')
+    # ============================= RC.2.1 addition (end) ===============================
+
     async def api(request):
         try:
             path = request.url.path
@@ -2765,9 +3004,16 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     return JSONResponse(authn.set_status(ident, 'disabled' if action == 'disable' else 'active'))
                 raise BridgeError(404, 'Unknown account action')
             if path.startswith('/api/ai/central/'):
+                if path.startswith('/api/ai/central/supplier/'):
+                    # RC.2.1: the supplier register's own twin family. It is checked first so
+                    # that `.../supplier/requests` is answered by its own branch and never by
+                    # the RFQ listing below.
+                    return await supplier_register(request, path)
                 if path.endswith('/requests'):
                     # RC.2-E: `?q=`, `?platform=` and `?limit=` mean the same thing here as they
                     # do for the service credential - one shared filter, not two behaviours.
+                    # RC.2.1: and the family is the RFQ register, so a row of the other category
+                    # never appears here unless the caller asks for the shared view by name.
                     return JSONResponse(backup_api.filter_drafts(central.list(),
                         query=request.query_params.get('q'),
                         platform=request.query_params.get('platform'),
@@ -2777,11 +3023,19 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                         sector=request.query_params.get('sector'),
                         from_date=request.query_params.get('from'),
                         to_date=request.query_params.get('to'),
-                        collection=request.query_params.get('collection')))
+                        collection=request.query_params.get('collection'),
+                        request_type=rfq_register(request.query_params.get('request_type'))))
                 if path.endswith('/events'):return JSONResponse({'items':central.events()})
                 if '/history/' in path:return JSONResponse({'items':central.history(request.path_params['id'])})
                 if path.endswith('/draft'):
-                    data=await body(request,['record','revision']);return JSONResponse(central.save(data['record'],data['revision'],'owner'))
+                    data=await body(request,['record','revision'])
+                    if data['revision']==0 and record_type(data['record'] or {})!='rfq':
+                        # RC.2.1: the supplier register has its own twin route, so an RFQ
+                        # create cannot be used to store one (nor can the reverse).
+                        raise BridgeError(422, "record_type_mismatch: /central/draft creates rfq "
+                                               "records; use /central/supplier/draft for a "
+                                               f"{record_type(data['record'] or {})}")
+                    return JSONResponse(central.save(data['record'],data['revision'],'owner'))
                 if path.endswith('/review'):
                     data=await body(request,['items','targets','decision']);return JSONResponse({'items':central.review(data['items'],data['targets'],data['decision'])})
                 if path.endswith('/dispatch'):
@@ -3162,6 +3416,21 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         Route('/api/ai/backups/{id}', api, methods=['GET']),
         Route('/api/ai/status', api, methods=['GET']),
         Route('/api/ai/central/requests',api,methods=['GET']),
+        # RC.2.1: the supplier register's own paths, beside the RFQ ones. Each family is
+        # registered explicitly so neither can be answered by the other's route - before this,
+        # `/api/ai/central/supplier/requests` was a Starlette 404 while the dashboard was
+        # already calling it, and the register read as empty.
+        Route('/api/ai/central/supplier/requests', api, methods=['GET']),
+        Route('/api/ai/central/supplier/draft', api, methods=['POST']),
+        Route('/api/ai/central/supplier/review', api, methods=['POST']),
+        Route('/api/ai/central/supplier/dispatch', api, methods=['POST']),
+        Route('/api/ai/central/supplier/history/{id}', api, methods=['GET']),
+        # RC.2.1: the service-credential family the Owner Gateway console probes and then uses
+        # (`GET /api/ai/supplier-requests` is that probe). The verb and the arguments are
+        # decided by `backup_api._ROUTES`, like every other service path here.
+        Route('/api/ai/supplier-requests', api, methods=['GET', 'POST']),
+        Route('/api/ai/supplier-requests/{id}', api, methods=['GET', 'PATCH', 'DELETE']),
+        Route('/api/ai/supplier-requests/{id}/{action}', api, methods=['POST']),
         # RC.2-F: the detail route a dashboard opens a row with, and the owner-approval route.
         # Both are listed before the `{id}` delete pattern so a GET can never hit a DELETE route.
         Route('/api/ai/central/requests/{id}', api, methods=['GET']),
