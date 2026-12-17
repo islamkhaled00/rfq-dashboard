@@ -34,6 +34,12 @@ SENSITIVE = {
     'export_sensitive': 'cross-tenant or unrestricted export',
     'publish_rfq': 'publication',
     'unpublish_rfq': 'unpublication',
+    # RC.2.1: the supplier-request names owe exactly the consent their RFQ counterparts owe. They
+    # are separate entries because an approval is filed against - and spent by - one tool name.
+    'supplier_request_delete': 'destructive deletion',
+    'supplier_request_restore': 'record restoration',
+    'supplier_request_publish': 'publication',
+    'supplier_request_unpublish': 'unpublication',
 }
 
 

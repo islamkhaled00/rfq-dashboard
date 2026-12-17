@@ -34,6 +34,10 @@ CAPABILITIES = (
     'list', 'read', 'create', 'update', 'approve', 'publish', 'unpublish',
     'soft_delete', 'restore', 'sectors', 'attachments', 'suppliers', 'customers',
     'quotations', 'email', 'sync', 'export',
+    # RC.2.1: a platform that accepts *supplier requests* declares this, separately from
+    # `publish` (which is the RFQ category). A registry entry without it refuses a supplier
+    # request by name instead of accepting it as an RFQ.
+    'supplier_requests',
 )
 
 

@@ -58,6 +58,7 @@ import time
 from pathlib import Path
 
 from .authz import canonical_target, record_target
+from .central import request_type as record_request_type
 from .store import BridgeError
 
 #: The header the Owner Gateway presents. Lower-case: Starlette normalises header names.
@@ -228,7 +229,8 @@ APPROVAL_AUTHORITIES = ('owner-session', 'owner-master')
 
 #: The operations an owner session may pre-approve from the console. Kept explicit: a new
 #: sensitive tool is not approvable from the console until it is named here.
-APPROVABLE_TOOLS = ('backup_create', 'delete_rfq', 'restore_rfq')
+APPROVABLE_TOOLS = ('backup_create', 'delete_rfq', 'restore_rfq',
+                     'supplier_request_delete', 'supplier_request_restore')
 
 
 def configured_approval_key() -> str:
@@ -526,7 +528,11 @@ _SEARCH_FIELDS = (('id',), ('reference',), ('expiry',),
                   ('title', 'ar'), ('title', 'en'), ('company', 'ar'), ('company', 'en'),
                   ('sector', 'ar'), ('sector', 'en'), ('location', 'ar'), ('location', 'en'),
                   ('description', 'ar'), ('description', 'en'),
-                  ('reporting', 'reference'), ('reporting', 'platformId'))
+                  ('reporting', 'reference'), ('reporting', 'platformId'),
+                  # A supplier request is searched by the person and channel it arrived through:
+                  # the shared filter must not silently ignore the fields it carries.
+                  ('contact', 'ar'), ('contact', 'en'), ('email',), ('phone',), ('whatsapp',),
+                  ('source_platform',), ('products', 'ar'), ('products', 'en'))
 
 
 def _field(record, path):
@@ -540,7 +546,8 @@ def _field(record, path):
 
 
 def filter_drafts(items, query=None, platform=None, limit=None, offset=None, status=None,
-                  sector=None, from_date=None, to_date=None, collection=None):
+                  sector=None, from_date=None, to_date=None, collection=None,
+                  request_type=None):
     """The one listing filter both authorities use: the owner session and the console.
 
     RC.2-D measured that ``GET /api/ai/central/requests?q=Cement`` returned every row: the
@@ -558,8 +565,19 @@ def filter_drafts(items, query=None, platform=None, limit=None, offset=None, sta
     ``platform`` is resolved with the same :func:`canonical_target` every grant uses, so an
     unresolvable value is a 422 rather than an empty page; whether the caller *may* see that
     platform is decided by the caller's own :class:`PlatformScope`, not here.
+
+    ``request_type`` narrows to one record category (``rfq``/``supplier_request``); absent or
+    ``all`` means both, which is what the shared dashboard list has always shown. It is a filter
+    over the same rows, not a second listing: the pagination, the search and the ``total`` are
+    computed after it, so the two categories page identically.
     """
     items = list(items or [])
+    category = str(request_type or '').strip().lower()
+    if category in ('', 'all', 'any', 'both'):
+        category = ''
+    elif category not in ('rfq', 'supplier_request'):
+        raise BridgeError(422, f'invalid_request_type: {category[:32]!r} is not rfq, '
+                               f'supplier_request or all')
     target = ''
     if platform not in (None, ''):
         target = canonical_target(platform) or ''
@@ -602,6 +620,8 @@ def filter_drafts(items, query=None, platform=None, limit=None, offset=None, sta
         record = (item or {}).get('record') or {}
         if wanted and str((item or {}).get('status') or '') != wanted:
             continue
+        if category and record_request_type(record) != category:
+            continue
         if archived and archived != 'any' and str(record.get('collection', 'active')) != archived:
             # A soft-deleted request leaves the default list and stays findable under
             # `?collection=archived`, which is what "restorable" means for the dashboard.
@@ -630,6 +650,7 @@ def filter_drafts(items, query=None, platform=None, limit=None, offset=None, sta
             'limit': bounded, 'offset': start, 'page': (start // bounded) + 1 if bounded else 1,
             'has_more': (start + len(window)) < len(rows),
             'q': str(query or ''), 'platform': target, 'status': wanted,
+            'request_type': category or 'all',
             'sector': str(sector or ''), 'from': since, 'to': until,
             'collection': archived, 'filtered_by': 'bridge'}
 
@@ -784,7 +805,7 @@ class BackupApi:
                 'note': payload.get('note')}
 
     def _create(self, body):
-        unknown = set(body) - {'kind', 'platforms', 'range', 'attachments'}
+        unknown = set(body) - {'kind', 'platforms', 'range', 'attachments', 'request_type'}
         if unknown:
             raise BridgeError(422, f"invalid_request: unknown fields {', '.join(sorted(unknown))}")
         kind = str(body.get('kind') or '')
@@ -808,7 +829,8 @@ class BackupApi:
         requested = _range(body.get('range'))
         note = ('requested range ' + requested['summary']) if requested.get('summary') else ''
         payload = self._call('backup_create', platforms=platforms or None,
-                             include_attachments=attachments, note=note)
+                             include_attachments=attachments, note=note,
+                             request_type=str(body.get('request_type') or '') or None)
         view = job_view(payload['job'], payload.get('limits'))
         view.update({'range': {key: value for key, value in requested.items()
                                if key != 'summary'},

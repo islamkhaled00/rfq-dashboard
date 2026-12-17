@@ -64,7 +64,7 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from .backup import DATE_FIELDS, KINDS, PRESETS
+from .backup import DATE_FIELDS, KINDS, PRESETS, TYPE_FILTERS
 from .store import BridgeError
 
 #: The scopes this feature introduces. They are wired into the gateway allow-list by
@@ -92,7 +92,13 @@ DEFAULT_MAX_ATTEMPTS = 3
 #: Every field a create request may carry. An unknown name is refused rather than ignored: a
 #: caller who mistypes ``date_From`` must be told, not quietly handed an unbounded archive.
 REQUEST_FIELDS = frozenset({'kind', 'platforms', 'attachments', 'date_field', 'preset',
-                            'date_from', 'date_to', 'parent_id'})
+                            'date_from', 'date_to', 'parent_id', 'request_type'})
+
+#: Spellings an operator may type for the record category. They normalise to the vocabulary the
+#: builder and the manifest use, so an archive always states which category it holds.
+TYPE_ALIASES = {'rfq': 'rfq', 'rfqs': 'rfq', 'supplier_request': 'supplier_request',
+                'supplier-request': 'supplier_request', 'supplierrequest': 'supplier_request',
+                'sr': 'supplier_request', 'all': 'all', 'any': 'all', 'both': 'all'}
 
 #: Older surfaces spelled the scope ``database``/``platforms``. Both keep working, and both
 #: normalise to the RC.2-A kind names, so a job row and an archive manifest always agree on
@@ -238,9 +244,28 @@ def canonical_request(request, platforms_source=None) -> dict:
     if parent_id is not None and kind != 'incremental':
         raise BridgeError(422, 'invalid_backup_request: parent_id only applies to an '
                                'incremental backup')
-    return {'kind': kind, 'platforms': cleaned, 'attachments': attachments,
-            'date_field': date_field, 'preset': preset, 'date_from': date_from,
-            'date_to': date_to, 'parent_id': parent_id}
+    declared_type = _text_field(request, 'request_type', 32)
+    if declared_type is not None:
+        category = TYPE_ALIASES.get(declared_type.strip().lower().replace(' ', '-'))
+        if category is None:
+            raise BridgeError(422, 'invalid_backup_request: request_type must be one of '
+                                   + ', '.join(TYPE_FILTERS))
+        if kind == 'incremental':
+            # An increment is defined against its parent's selection; a category it did not
+            # inherit would make the chain describe two different record sets.
+            raise BridgeError(422, 'incremental_inherits_parent_selection: an incremental '
+                                   'backup takes its platforms, range and request_type from '
+                                   'its parent')
+    else:
+        category = 'all'
+    payload = {'kind': kind, 'platforms': cleaned, 'attachments': attachments,
+               'date_field': date_field, 'preset': preset, 'date_from': date_from,
+               'date_to': date_to, 'parent_id': parent_id}
+    if category != 'all':
+        # Absence means "every category", so a request written before this existed keeps the
+        # exact shape - and therefore the exact approval digest - it always had.
+        payload['request_type'] = category
+    return payload
 
 
 def is_full_scope(request, platforms_source=None) -> bool:
@@ -1154,6 +1179,10 @@ class BackupJobs:
         report(20, 'select', f"building the {kind} selection with Africa/Cairo bounds")
         build = {'kind': kind, 'ttl': int(self.retention_hours * 3600),
                  'actor': str(job.get('client_id') or 'backup-job')}
+        if kind != 'incremental':
+            # An increment inherits its parent's category, exactly as it inherits its platforms
+            # and its resolved range: the chain must describe one record set, not two.
+            build['request_type'] = request.get('request_type') or 'all'
         if kind == 'selective':
             build.update(platforms=list(request['platforms']),
                          date_field=request.get('date_field'),

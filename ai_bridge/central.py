@@ -1,8 +1,31 @@
 """Owner-reviewed versioned drafts. No network connector or platform writes."""
 import json, hashlib, re, time
+from datetime import date
 from html.parser import HTMLParser
 from .store import BridgeError, encode, now
 PLATFORMS=[f'{kind}-{country}' for kind in ('made','tenders') for country in ('eg','sa','ae','qa','bh','kw','om')]
+
+# ==========================================================================================
+# RC.2.1 - one record table, two request categories.
+# A supplier request is not a second subsystem: it is the same versioned draft, with
+# ``request_type`` added and a reference from its own series. ``rfq`` is the default, so every
+# row written before this existed is still a valid RFQ and its id is unchanged.
+# ==========================================================================================
+REQUEST_TYPES = ('rfq', 'supplier_request')
+
+#: One counter per category that owns a reference series. An RFQ keeps whatever reference its
+#: caller supplies (unchanged behaviour); a supplier request is numbered by the store, inside
+#: the same write transaction that stores it, so two concurrent creates cannot share a number.
+SERIES = {'supplier_request': {'name': 'sr', 'prefix': 'SR-', 'width': 6}}
+REFERENCE_PATTERN = {'supplier_request': re.compile(r'SR-\d{6,12}')}
+
+
+def request_type(record):
+    """The category of a stored or submitted record; absent means ``rfq``."""
+    value = record.get('request_type') if isinstance(record, dict) else None
+    return value if value in REQUEST_TYPES else 'rfq'
+
+
 class ContentCheck(HTMLParser):
  def handle_starttag(self,tag,attrs):
   if tag.lower() in {'script','iframe','object','embed','svg','math','form','input','button','style','link','meta','base'}:raise ValueError('Unsupported active HTML')
@@ -30,7 +53,14 @@ def validate_record(value):
  try:
   if not isinstance(value,dict) or not re.fullmatch(r'[A-Za-z0-9-]{1,64}',value.get('id','')):raise ValueError('ID')
   value=json.loads(encode(value));value.pop('control',None)
-  if not set(value)<= {'id','title','company','sector','description','location','platform','status','expiry','reference','reporting','collection','documents','html','offers','activity'}:raise ValueError('Unknown record fields')
+  if not set(value)<= {'id','title','company','sector','description','location','platform','status','expiry','reference','reporting','collection','documents','html','offers','activity','request_type','contact','email','phone','whatsapp','website','received_at','products','source_platform','related_rfq','attachments'}:raise ValueError('Unknown record fields')
+  kind=request_type(value)
+  if 'request_type' in value and value['request_type'] not in REQUEST_TYPES:raise BridgeError(422,f"invalid_request_type: {str(value['request_type'])[:32]!r} is not one of {', '.join(REQUEST_TYPES)}")
+  if kind=='supplier_request':
+   # A supplier request is written from the fields it actually carries, so the RFQ-only
+   # skeleton defaults are supplied here instead of being demanded from the caller.
+   for field,default in (('platform','supply'),('status','draft'),('expiry',''),('offers',[]),('activity',[])):
+    if field not in value:value[field]=default
   if len(encode(value).encode())>230000:raise ValueError('Snapshot too large')
   for k in ('title','company','sector','description','location'):
    if not isinstance(value.get(k),dict) or set(value[k])!={'ar','en'} or any(type(v) is not str or text_length(v)>20000 for v in value[k].values()):raise ValueError('Bilingual fields')
@@ -71,8 +101,133 @@ def validate_record(value):
   for markup in strings:
    if type(markup) is not str or text_length(markup)>60000:raise ValueError('HTML size')
    parser=ContentCheck(convert_charrefs=True);parser.feed(markup);parser.close()
+  if kind=='supplier_request':_validate_supplier_request(value)
   return value
+ except BridgeError:raise
  except (ValueError,TypeError,KeyError,AttributeError):raise BridgeError(422,'Invalid or active draft snapshot') from None
+
+
+#: record field -> the requirement it carries, so a refusal names the field the caller must fill.
+SUPPLIER_REQUEST_REQUIRED = (
+    ('title', 'title'), ('company', 'supplier'), ('contact', 'contact'),
+    ('sector', 'sector'), ('description', 'description'),
+    ('products', 'products'), ('location', 'country'),
+)
+#: The record keeps the RFQ skeleton (`location` is the country, `company` the supplier's name),
+#: so the frozen twelve-column workbook and the archive's master sheet show both types with no
+#: second mapping.
+EMAIL = re.compile(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+")
+PHONE = re.compile(r'[0-9+()\-.\s]{4,40}')
+WEB = re.compile(r'https?://[^\s]{3,290}')
+STAMP = re.compile(r'\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?')
+RECORD_ID = re.compile(r'[A-Za-z0-9._:-]{1,128}')
+DIGEST64 = re.compile(r'[a-f0-9]{64}')
+MAX_SUPPLIER_ATTACHMENTS = 20
+
+
+def _pair(value, name):
+    if isinstance(value, dict) and set(value) == {'ar', 'en'} and all(
+            type(text) is str and text_length(text) <= 20000 for text in value.values()):
+        return value
+    raise BridgeError(422, f'invalid_supplier_request: {name} must be an "ar"/"en" pair of strings')
+
+
+def _filled(pair):
+    return any(pair[lang].strip() for lang in ('ar', 'en'))
+
+
+def _scalar(value, field, limit, pattern=None):
+    """One required scalar: present, in bounds, and matching its own pattern when it has one."""
+    if type(value) is not str or not value.strip():
+        raise BridgeError(422, f'supplier_request_{field}_required: the {field} is empty')
+    text = value.strip()
+    if text_length(text) > limit:
+        raise BridgeError(422, f'invalid_supplier_request_{field}: longer than {limit} characters')
+    if pattern is not None and not pattern.fullmatch(text):
+        raise BridgeError(422, f'invalid_supplier_request_{field}: {text[:64]!r} is not a valid {field}')
+    return text
+
+
+def _validate_supplier_request(value):
+    """Every mandatory supplier-request field, refused by its own name when it is empty.
+
+    An RFQ is a demand this bridge publishes; a supplier request is an offer it received, so the
+    fields differ even though the record, the store, the revision history, the approvals and the
+    publication path are shared. The rules below are the whole of the additional contract.
+    """
+    for field, requirement in SUPPLIER_REQUEST_REQUIRED:
+        if not _filled(_pair(value.get(field), field)):
+            raise BridgeError(422, f'supplier_request_{requirement}_required: the {requirement} '
+                                   f'is empty')
+    _scalar(value.get('email'), 'email', 300, EMAIL)
+    phone = _scalar(value.get('phone'), 'phone', 40, PHONE)
+    whatsapp = _scalar(value.get('whatsapp'), 'whatsapp', 40, PHONE)
+    for field, text in (('phone', phone), ('whatsapp', whatsapp)):
+        if sum(character.isdigit() for character in text) < 4:
+            raise BridgeError(422, f'invalid_supplier_request_{field}: {text[:40]!r} carries fewer '
+                                   f'than four digits')
+    website = value.get('website', '')
+    if type(website) is not str:
+        raise BridgeError(422, 'invalid_supplier_request_website: the website must be a string')
+    if website.strip():
+        target = website.strip()
+        if not WEB.fullmatch(target) or '.' not in target.split('://', 1)[1].split('/')[0]:
+            raise BridgeError(422, f'invalid_supplier_request_website: {target[:64]!r} is not an '
+                                   f'http(s) address')
+    source = value.get('source_platform')
+    if type(source) is not str or not source.strip():
+        raise BridgeError(422, 'supplier_request_source_platform_required: the source platform '
+                               'the request was received from is empty')
+    if text_length(source.strip()) > 128 or any(ord(character) < 32 for character in source):
+        raise BridgeError(422, 'invalid_supplier_request_source_platform: the source platform '
+                               'must be one line of at most 128 characters')
+    received = value.get('received_at')
+    if type(received) is not str or not received.strip():
+        raise BridgeError(422, 'supplier_request_received_at_required: when the request was '
+                               'received is empty')
+    if not STAMP.fullmatch(received.strip()):
+        raise BridgeError(422, f'invalid_supplier_request_received_at: {received[:32]!r} is not a '
+                               f'calendar date (YYYY-MM-DD) or an ISO timestamp')
+    try:
+        date.fromisoformat(received.strip()[:10])
+    except ValueError:
+        raise BridgeError(422, f'invalid_supplier_request_received_at: {received[:32]!r} is not a '
+                               f'calendar date') from None
+    attachments = value.get('attachments')
+    if not isinstance(attachments, list):
+        raise BridgeError(422, 'supplier_request_attachments_required: attachments must be a list '
+                               '(empty when nothing was attached)')
+    if len(attachments) > MAX_SUPPLIER_ATTACHMENTS:
+        raise BridgeError(422, f'invalid_supplier_request_attachments: {len(attachments)} items, '
+                               f'at most {MAX_SUPPLIER_ATTACHMENTS} are stored')
+    seen = set()
+    for item in attachments:
+        if not isinstance(item, dict) or set(item) != {'name', 'size', 'type', 'sha256'}:
+            raise BridgeError(422, 'invalid_supplier_request_attachments: every item carries '
+                                   'name, size, type and sha256')
+        if type(item['size']) is not int or not 0 <= item['size'] <= attachment_ceiling():
+            raise BridgeError(422, 'invalid_supplier_request_attachments: size out of range')
+        if not isinstance(item['name'], str) or not item['name'].strip() or text_length(item['name']) > 256:
+            raise BridgeError(422, 'invalid_supplier_request_attachments: invalid name')
+        if not isinstance(item['type'], str) or text_length(item['type']) > 256:
+            raise BridgeError(422, 'invalid_supplier_request_attachments: invalid type')
+        if not DIGEST64.fullmatch(item['sha256']):
+            raise BridgeError(422, 'invalid_supplier_request_attachments: sha256 must be 64 hex '
+                                   'characters')
+        if item['sha256'] in seen:
+            raise BridgeError(422, 'invalid_supplier_request_attachments: the same digest appears '
+                                   'twice')
+        seen.add(item['sha256'])
+    related = value.get('related_rfq')
+    if related is not None and not (isinstance(related, str) and RECORD_ID.fullmatch(related.strip())):
+        raise BridgeError(422, 'invalid_supplier_request_related_rfq: a related RFQ is a record id '
+                               'or reference (letters, digits and . _ : -)')
+    if 'reference' in value and not REFERENCE_PATTERN['supplier_request'].fullmatch(value['reference']):
+        raise BridgeError(422, 'invalid_supplier_request_reference: a supplier request reference is '
+                               'SR-000001 (at least six digits)')
+    return value
+
+
 class Central:
  def __init__(self,store):
   self.store=store
@@ -80,6 +235,9 @@ class Central:
    db.execute('CREATE TABLE IF NOT EXISTS central_drafts (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
    db.execute('CREATE TABLE IF NOT EXISTS central_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)')
    db.execute('CREATE TABLE IF NOT EXISTS central_versions (id TEXT NOT NULL,revision INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(id,revision))')
+   # One row per reference series. It is a counter, not a record: the draft remains the record,
+   # and the counter is only read and advanced inside the write transaction that stores it.
+   db.execute('CREATE TABLE IF NOT EXISTS central_references (series TEXT PRIMARY KEY, next_value INTEGER NOT NULL)')
  @staticmethod
  def _get(db,id):
   row=db.execute('SELECT payload FROM central_drafts WHERE id=?',(id,)).fetchone()
@@ -111,9 +269,12 @@ class Central:
   record=validate_record(record)
   if type(revision) is not int or revision<0:raise BridgeError(422,'Revision must be a nonnegative integer')
   if actor not in ('owner','agent'):raise BridgeError(403,'Unknown actor')
+  kind=request_type(record)
   with self.store.tx() as db:
    row=db.execute('SELECT payload FROM central_drafts WHERE id=?',(record['id'],)).fetchone();old=json.loads(row[0]) if row else None
    if (old['revision'] if old else 0)!=revision:raise BridgeError(409,'Revision conflict; reload and review current content')
+   if old and request_type(old.get('record') or {})!=kind:raise BridgeError(422,f'request_type_immutable: {record["id"]} is stored as a {request_type(old.get("record") or {})} and cannot become a {kind}')
+   if kind=='supplier_request':record=self._numbered(db,record,old)
    if actor=='agent' and (record.get('collection','active')!='active' or (old and old['record'].get('collection','active')!='active')):raise BridgeError(403,'Agent cannot move or edit inactive requests')
    if not old and db.execute('SELECT COUNT(*) FROM central_drafts').fetchone()[0]>=500:raise BridgeError(422,'Local draft limit reached')
    record['status']='pending';payload=encode(record);content_hash=hashlib.sha256(payload.encode()).hexdigest()
@@ -124,6 +285,53 @@ class Central:
    db.execute('INSERT INTO central_versions VALUES (?,?,?)',(item['id'],item['revision'],encode(item)))
    self._event(db,item['id'],'edited_approval_revoked' if old else 'submitted',item['revision'],actor)
    return item
+
+ # ------------------------------------------------ independent reference series
+ def _numbered(self,db,record,old):
+  """Give a supplier request its number from its own series, in this write transaction.
+
+  A reference already on the stored row is kept: the number is part of the record's identity, so
+  an edit cannot renumber it and a replayed archive keeps the reference it carried. A new row
+  with an explicit reference is checked for collisions instead of silently sharing a number.
+  """
+  stored=(old or {}).get('record') or {}
+  wanted=str(record.get('reference') or '').strip()
+  held=str(stored.get('reference') or '').strip()
+  if old is not None:
+   if wanted and held and wanted!=held:raise BridgeError(409,f'reference_immutable: {record["id"]} is {held}')
+   if held:return {**record,'reference':held}
+   wanted=''
+  if wanted:
+   if self._taken(db,wanted):raise BridgeError(409,f'duplicate_supplier_reference: {wanted} is already used by another request')
+  else:
+   wanted=self._allocate(db)
+  return {**record,'reference':wanted}
+
+ @staticmethod
+ def _taken(db,reference):
+  # The payload is written by `encode`, so the key/value pair appears verbatim and a LIKE with no
+  # wildcard in it is an exact match. Every draft lives in this one table, so an RFQ reference and
+  # a supplier-request number are compared against the same set.
+  return bool(db.execute('SELECT 1 FROM central_drafts WHERE payload LIKE ? LIMIT 1',(f'%"reference":"{reference}"%',)).fetchone())
+
+ def _allocate(self,db,kind='supplier_request'):
+  series=SERIES[kind]
+  row=db.execute('SELECT next_value FROM central_references WHERE series=?',(series['name'],)).fetchone()
+  value=int(row[0]) if row else 1
+  while True:
+   candidate=f"{series['prefix']}{value:0{series['width']}d}"
+   if not self._taken(db,candidate):break
+   value+=1
+  db.execute('INSERT INTO central_references(series,next_value) VALUES (?,?) ON CONFLICT(series) DO UPDATE SET next_value=excluded.next_value',(series['name'],value+1))
+  return candidate
+
+ def reference_series(self):
+  """The next number each series will hand out. Observability only; nothing decides with it."""
+  with self.store.tx() as db:
+   stored=dict(db.execute('SELECT series,next_value FROM central_references'))
+  return {kind:{'series':config['name'],'prefix':config['prefix'],
+               'next':int(stored.get(config['name'],1))} for kind,config in SERIES.items()}
+
  def review(self,items,targets,decision):
   if decision not in ('approve','reject') or not isinstance(items,list) or not items or len(items)>500 or not isinstance(targets,list) or len(targets)!=len(set(targets)) or not set(targets)<=set(PLATFORMS) or (decision=='approve' and not targets):raise BridgeError(422,'Select exact drafts and valid target platforms')
   if len({x.get('id') for x in items if isinstance(x,dict)})!=len(items):raise BridgeError(422,'Duplicate or invalid selections')

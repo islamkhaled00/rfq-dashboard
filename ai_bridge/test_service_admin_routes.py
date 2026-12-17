@@ -323,8 +323,9 @@ class ServiceAdminRoutes(unittest.TestCase):
 
     # ------------------------------------------------------------------ 0. the registry
     def test_00_no_mcp_tool_was_added(self):
-        """These are REST routes: the 63-tool registry and its scope map are unchanged."""
-        self.assertEqual(len(TOOLS), 63)
+        """These are REST routes: the tool registry and its scope map are unchanged by them."""
+        # 72 includes the nine RC.2.1 supplier-request tools: they ride the same registry.
+        self.assertEqual(len(TOOLS), 72)
         self.assertEqual(set(TOOLS), set(TOOL_SCOPES))
         self.assertFalse([name for name in TOOLS if name.startswith('service_')])
 

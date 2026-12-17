@@ -28,7 +28,29 @@ from .authz import record_target
 from .store import BridgeError
 
 #: Publication tools are named by the approval they consume; the tool decides the operation.
-PUBLICATION_TOOLS = {'publish_rfq': 'publish', 'unpublish_rfq': 'unpublish'}
+#: A supplier request is published through the same executor and the same approval binding - only
+#: the tool name differs, so its scope and its approval are the ones the RFQ path already has.
+PUBLICATION_TOOLS = {'publish_rfq': 'publish', 'unpublish_rfq': 'unpublish',
+                     'supplier_request_publish': 'publish',
+                     'supplier_request_unpublish': 'unpublish'}
+
+#: The registry capability a platform must declare for each (category, operation). An RFQ uses
+#: the operation's own name; a supplier request needs ``supplier_requests``, so a platform that
+#: only declares ``publish`` is refused by name rather than quietly handed RFQ treatment.
+CAPABILITY_BY_TYPE = {'rfq': {'publish': 'publish', 'unpublish': 'unpublish'},
+                      'supplier_request': {'publish': 'supplier_requests',
+                                           'unpublish': 'supplier_requests'}}
+
+#: The path segment each category is published under, so the connector receives the category it
+#: actually serves. There is no default into ``rfqs`` for a supplier request.
+COLLECTIONS = {'rfq': 'rfqs', 'supplier_request': 'supplier-requests'}
+
+
+def publication_capability(request_type, operation):
+    """The capability this record category needs for this operation."""
+    by_operation = CAPABILITY_BY_TYPE.get(request_type or 'rfq', CAPABILITY_BY_TYPE['rfq'])
+    return by_operation.get(operation, operation)
+
 
 #: What this build guarantees about a publication, stated once and asserted by the tests.
 DELIVERY_SEMANTICS = {
@@ -56,6 +78,7 @@ def publication_payload(record, operation, platform=None, attachments=()):
     canonical = json.dumps(record, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
     return {
         'rfq_id': (record or {}).get('id') or '',
+        'request_type': (record or {}).get('request_type') or 'rfq',
         'operation': operation,
         'platform': platform or record_target(record) or '',
         'revision_sha256': hashlib.sha256(canonical.encode('utf-8')).hexdigest(),
@@ -82,6 +105,7 @@ class PublicationTransport:
 
     def request_body(self, platform_id, operation, rfq_id, payload, approval_id):
         return {'operation': operation, 'platform': platform_id, 'rfq_id': rfq_id,
+                'request_type': payload.get('request_type') or 'rfq',
                 'revision_sha256': payload['revision_sha256'],
                 'attachments': payload['attachments'],
                 'approval_id': approval_id}
@@ -92,7 +116,8 @@ class PublicationTransport:
             headers['authorization'] = 'Bearer ' + str(self.credential(platform_id))
         body = json.dumps(self.request_body(platform_id, operation, rfq_id, payload, approval_id),
                           sort_keys=True, separators=(',', ':')).encode('utf-8')
-        path = f'/v1/rfqs/{quote(str(rfq_id), safe="")}/{operation}'
+        collection = COLLECTIONS.get(payload.get('request_type') or 'rfq', 'rfqs')
+        path = f'/v1/{collection}/{quote(str(rfq_id), safe="")}/{operation}'
         return self.connectors.fetch(platform_id, path, method='POST', headers=headers, body=body,
                                      allow_development=self.allow_development,
                                      allowed_ports=self.allowed_ports)
@@ -154,10 +179,24 @@ class PublicationExecutor:
         platform_id = payload['platform']
         if not platform_id:
             raise BridgeError(422, 'platform_unresolved: the stored record names no platform')
+        category = payload['request_type']
+        if category not in CAPABILITY_BY_TYPE:
+            # A stored category this build does not publish is a refusal, never a guess: falling
+            # back to the RFQ contract for an unknown value is exactly the silent reclassification
+            # this path exists to prevent.
+            raise BridgeError(422, f'unknown_request_type: {str(category)[:32]!r} cannot be '
+                                   f'published by this build')
+        capability = publication_capability(category, operation)
+        if capability != operation:
+            # A supplier request is never published into the RFQ category: if the registry entry
+            # does not declare the category's capability, the refusal names the platform. It
+            # happens before the approval is peeked at or spent, because a missing integration
+            # is not a decision the owner made.
+            self.connectors.require_capability(platform_id, capability, category)
         # Peek first: a refusal must not spend the owner's approval, and a missing approval is
         # reported before a missing connector so the caller learns the actionable reason.
         granted = self.approvals.assert_granted(client, tool, str(rfq_id), payload)
-        self.connectors.available(platform_id, operation)
+        self.connectors.available(platform_id, capability)
         # Single-use, digest-bound: anything different about the stored record or the named
         # platform means there is no approval for *this* operation. Refusal happens here,
         # before the transport is touched.
@@ -208,6 +247,7 @@ class Connectors:
         'soft_delete': 'soft_delete', 'restore': 'restore', 'sectors': 'sectors',
         'attachments': 'attachments', 'suppliers': 'suppliers', 'customers': 'customers',
         'quotations': 'quotations', 'email': 'email', 'sync': 'sync', 'export': 'export',
+        'supplier_requests': 'supplier_requests',
     }
 
     def __init__(self, platforms, store):
@@ -223,6 +263,26 @@ class Connectors:
         if op not in platform['capabilities']:
             raise Unavailable(op, platform_id)
         raise Unavailable(op, platform_id)
+
+    def require_capability(self, platform_id, capability, request_type='rfq'):
+        """Refuse, naming the platform, when its registry entry lacks this record category.
+
+        This is the difference between "no connector installed" (503, the platform is simply not
+        wired for the operation) and "this platform does not take this kind of record" (422, and
+        the caller can see exactly which capability to declare). Nothing falls back to the RFQ
+        category: an unregistered platform is still a 503, as it always was.
+        """
+        try:
+            platform = self.platforms.get(platform_id)
+        except BridgeError:
+            raise Unavailable(capability, platform_id) from None
+        if capability not in (platform.get('capabilities') or []):
+            raise BridgeError(
+                422,
+                f'publish_capability_missing: platform {platform_id!r} does not declare the '
+                f'{capability!r} capability, which a {request_type} publication requires; a '
+                f'supplier request is never published as an RFQ')
+        return platform
 
     def available(self, platform_id, operation):
         """Refuse unless a connector for this platform can carry this operation.
