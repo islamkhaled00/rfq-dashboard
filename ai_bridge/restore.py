@@ -51,8 +51,11 @@ Hard prohibitions, enforced here rather than promised in a document:
    transport. Restored email rows are forced into a non-sendable state (``held``/``draft``/
    ``cancelled``); a downgrade from ``sent`` is reported, never silent.
 2. **No external publish or unpublish.** :mod:`ai_bridge.connectors` is not imported. Restored
-   records are stored ``pending_review`` with no targets, no approval hash and no delivery
-   state, so nothing here can push them anywhere.
+   records are stored ``pending_review`` with no targets and no approval hash, so nothing here
+   can push them anywhere. Their ``delivery`` list is restored as *provenance* - the external id,
+   url, status and publish instant each platform already reported - and no code path publishes
+   from that list: :meth:`Central.dispatch` requires an approved status and a matching
+   ``approved_hash``, which a restore never writes.
 3. **No credential or token reactivation.** ``clients``, ``accounts``, ``sessions``,
    ``oauth_*``, ``login_attempts``, ``approvals`` and ``idempotency`` rows are refused by
    name (``restore_refused_credentials``); a raw SQLite dump inside the archive is refused
@@ -162,8 +165,9 @@ DEFERRED_TABLES = {
     'revisions': 'draft version history owned by the destination',
     'events': 'destination-local event log',
     'platforms': 'connector registry (endpoints) is operator configuration, not data',
-    'publications': "external publication ids travel inside each record's reporting "
-                    'metadata; no separate table is written, so nothing is republished',
+    'publications': "external publication ids travel inside each record's own delivery list, "
+                    'which is restored verbatim as provenance; this derived report is never '
+                    'written as a table and nothing is republished',
 }
 
 #: Names that must never appear in this module's namespace. :meth:`Restore.prohibitions`
@@ -182,12 +186,62 @@ EMAIL_COLUMNS = ('id', 'rfq_id', 'state', 'subject', 'body', 'recipients', 'dedu
 #: States that cannot cause a message to leave this process. Anything else is coerced down.
 SAFE_EMAIL_STATES = ('draft', 'held', 'cancelled')
 
+#: Publication provenance, restored verbatim from the archive's own record entry.
+#:
+#: ``delivery[]`` is the per-platform attempt list a stored draft carries (see
+#: ``central.Central.dispatch``, ``central.py:146``): one entry per target platform with that
+#: platform's external record id, URL, status, publish instant and error. It is the only place
+#: the application keeps a *per-platform* external id - the record's ``reporting`` object names
+#: one platform and one reference - so dropping it loses publication provenance.
+#:
+#: It is read from the request item itself (``records/<id>.json`` -> the intake item), never from
+#: the producer's derived ``publications.json``: that report falls back to
+#: ``reporting.reference`` when an entry has no external id (``backup.py:712-713``), so rebuilding
+#: from it would *invent* an external id for a delivery that never had one.
+DELIVERY_ENTRY_LIMIT = 32
+DELIVERY_TEXT_FIELDS = (('status', 64), ('url', 2048), ('externalId', 256),
+                        ('publishedAt', 64), ('error', 500))
+
+
+def _delivery_entries(raw):
+    """The archive's own ``delivery[]`` list, sanitised and never extended.
+
+    Every value is copied from the archive; nothing is normalised into a claim the archive did
+    not make: an entry that names no platform is dropped (it is not publication provenance), an
+    optional field that is empty or not a string is omitted rather than written as ``''``, and
+    ``published`` is coerced to a real boolean so no string can read as ``True``. Statuses are
+    preserved verbatim, including ``failed``/``unpublished``.
+    """
+    if not isinstance(raw, list):
+        return []
+    entries = []
+    for value in raw[:DELIVERY_ENTRY_LIMIT]:
+        if not isinstance(value, dict):
+            continue
+        platform = value.get('platformId')
+        if not isinstance(platform, str) or not platform.strip():
+            continue
+        entry = {'platformId': platform.strip()[:64],
+                 'published': value.get('published') in (True, 1)}
+        for key, limit in DELIVERY_TEXT_FIELDS:
+            text = value.get(key)
+            if isinstance(text, str) and text:
+                entry[key] = text[:limit]
+        entries.append(entry)
+    return entries
+
+
 JOURNAL_DDL = (
     'CREATE TABLE IF NOT EXISTS restore_journal ('
     'id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, status TEXT NOT NULL, '
-    'mode TEXT, selection TEXT, archive_sha256 TEXT, schema_version TEXT, plan TEXT, '
-    'counts TEXT, report TEXT, error TEXT)'
+    'mode TEXT, selection TEXT, archive_sha256 TEXT, source_sha256 TEXT, schema_version TEXT, '
+    'plan TEXT, counts TEXT, report TEXT, error TEXT)'
 )
+
+#: Columns added to ``restore_journal`` after the first RC.2 build. A journal written by an older
+#: engine is read, not rewritten: the column is added in place and its existing rows keep ``NULL``
+#: (which is the honest value - that engine did not record a source digest).
+JOURNAL_ADDED_COLUMNS = (('source_sha256', 'TEXT'),)
 
 MODE_ALIASES = {
     'full': 'full', 'all': 'full',
@@ -960,6 +1014,10 @@ class Restore:
             db.execute(JOURNAL_DDL)
             db.execute(EMAILS_DDL)
             columns = tuple(row[1] for row in db.execute('PRAGMA table_info(emails)'))
+            journal_columns = {row[1] for row in db.execute('PRAGMA table_info(restore_journal)')}
+            for name, kind in JOURNAL_ADDED_COLUMNS:
+                if name not in journal_columns:
+                    db.execute(f'ALTER TABLE restore_journal ADD COLUMN {name} {kind}')
         if columns != EMAIL_COLUMNS:
             raise BridgeError(500, 'restore_schema_mismatch: emails table does not match '
                                    'the column contract this engine writes')
@@ -1031,6 +1089,7 @@ class Restore:
                 'counts': counts, 'totals': plan['totals'],
                 'conflicts': plan['conflicts'], 'dependencies': plan['dependencies'],
                 'missing_attachments': plan['missing_attachments'], 'report': report,
+                'publications': plan.get('publications'),
                 'prohibitions': plan['prohibitions'],
                 'deletions': dict(plan['deletions'], applied=deletions_applied),
                 'writes': sum(counts.values()) + len(deletions_applied)}
@@ -1041,13 +1100,14 @@ class Restore:
         with self.store.tx() as db:
             rows = db.execute(
                 'SELECT id,started_at,finished_at,status,mode,selection,archive_sha256,'
-                'schema_version,plan,counts,report,error FROM restore_journal '
+                'schema_version,plan,counts,report,error,source_sha256 FROM restore_journal '
                 'ORDER BY started_at DESC, rowid DESC LIMIT ?', (limit,)).fetchall()
         return [{'id': row[0], 'started_at': row[1], 'finished_at': row[2], 'status': row[3],
                  'mode': row[4], 'selection': json.loads(row[5] or '{}'),
                  'archive_sha256': row[6], 'schema_version': row[7],
                  'plan': json.loads(row[8] or '{}'), 'counts': json.loads(row[9] or '{}'),
-                 'report': json.loads(row[10] or '{}'), 'error': row[11]} for row in rows]
+                 'report': json.loads(row[10] or '{}'), 'error': row[11],
+                 'source_sha256': row[12]} for row in rows]
 
     def recover(self):
         """Reconcile journal rows left behind by a crash; never invents success."""
@@ -1185,6 +1245,9 @@ class Restore:
         warnings = []
         records = []
         declared_missing = []
+        #: ``{request id: [delivery entry, ...]}`` - publication provenance carried verbatim so a
+        #: restored draft still names the platform-side record it was published as.
+        deliveries = {}
         # One record at a time: the archive is streamed, the destination is asked by primary
         # key, and only the decision (id/action/target/revision) is kept. The connection is
         # read-only, so planning a production archive never holds the live bridge's write lock.
@@ -1224,12 +1287,32 @@ class Restore:
                     action = 'create'
                 records.append({'id': item['id'], 'target': target, 'action': action,
                                 'revision': stored.get('revision') if stored else None})
+                provenance = _delivery_entries(item.get('delivery'))
+                if provenance:
+                    deliveries[item['id']] = provenance
                 declared_missing.extend(
                     self._declared_missing(archive, item['id'], record))
         selected_after = {entry['id'] for entry in records}
         table_plan, work = self._plan_tables(archive, plan_mode, selected_after, records,
                                              conflicts, warnings,
                                              declared_missing=declared_missing)
+        # Only the records this restore writes, and only their own entries: nothing is invented
+        # for a record the archive carried without a delivery list, and a skipped record is not
+        # counted as restored provenance.
+        written = {entry['id'] for entry in records if entry['action'] in ('create', 'update')}
+        work['delivery'] = {ident: rows for ident, rows in deliveries.items()
+                            if ident in written}
+        publications = {'records_with_delivery': len(work['delivery']),
+                        'delivery_entries': sum(len(rows) for rows in work['delivery'].values()),
+                        'reported_rows_in_archive': len(archive.relations.get('publications') or []),
+                        'not_republished': True,
+                        'restored_from': "each request item's own delivery list, verbatim"}
+        if publications['reported_rows_in_archive']:
+            warnings.append({'code': 'restore_publications_reconciled',
+                             'rows': publications['reported_rows_in_archive'],
+                             'detail': 'publication rows are a derived report; the delivery list '
+                                       'they describe is restored from each record verbatim and '
+                                       'nothing is republished'})
         deletions = self._plan_deletions(archive, plan_mode)
         if deletions.get('deferred'):
             warnings.append({'code': 'restore_deletions_deferred',
@@ -1248,6 +1331,7 @@ class Restore:
                 'conflicts': conflicts, 'warnings': warnings,
                 'platforms': platform_report, 'deletions': deletions,
                 'dependencies': work['dependencies'],
+                'publications': publications,
                 'missing_attachments': work['missing_attachments'],
                 'prohibitions': self.prohibitions()}
         return plan, work
@@ -1419,7 +1503,9 @@ class Restore:
         table_plan['requests'] = self._bucket(records)
 
         for name, reason in DEFERRED_TABLES.items():
-            if tables.get(name):
+            # ``publications`` is named by its own warning below: its provenance *is* restored,
+            # from each record's verbatim delivery list, so "not restored" would be misleading.
+            if name != 'publications' and tables.get(name):
                 warnings.append({'code': 'restore_table_not_restored', 'table': name,
                                  'rows': len(tables[name]), 'detail': reason})
         for name in sorted(tables):
@@ -1581,18 +1667,47 @@ class Restore:
         return missing
 
     # ------------------------------------------------------------------------- journal
+    @staticmethod
+    def _source_binding(archive):
+        """The two digests of one restore, and the documented relationship between them.
+
+        ``source_sha256`` is the artifact the owner downloaded, approved and confirmed - the bytes
+        the intake adapter verified against their own ``checksums.sha256``. ``archive_sha256`` is
+        the *derived* intake representation the engine reads, which the adapter writes from those
+        verified bytes. For an archive already in the intake layout the two are the same file, so
+        the derived digest is the source digest and the binding is trivially true.
+        """
+        declared = archive.manifest.get('source')
+        declared = declared if isinstance(declared, dict) else {}
+        source = str(declared.get('sha256') or archive.sha256)
+        derived = archive.sha256
+        return {'source_sha256': source,
+                'derived_sha256': derived,
+                'source_is_derived': source == derived,
+                'relationship': ('the owner archive is unchanged; the derived digest is the '
+                                 'intake view the adapter built from it, and re-deriving from '
+                                 'the source reproduces this digest (backup_intake.prepare)')
+                                if source != derived else
+                                ('the archive is already in the intake layout: no conversion '
+                                 'happened, so the derived digest IS the source digest')}
+
     def _journal_start(self, archive, plan):
         ident = secrets.token_hex(8)
+        binding = self._source_binding(archive)
         summary = {'requests': plan['tables']['requests']['create']
                    + plan['tables']['requests']['update'],
                    'totals': plan['totals'], 'tables': plan['tables'],
                    'deletions': plan.get('deletions', {}).get('apply') or [],
-                   'deletion_source': plan.get('deletions', {}).get('source')}
+                   'deletion_source': plan.get('deletions', {}).get('source'),
+                   'publications': plan.get('publications'),
+                   'binding': binding}
         with self.store.tx() as db:
             db.execute('INSERT INTO restore_journal (id, started_at, status, mode, selection, '
-                       'archive_sha256, schema_version, plan) VALUES (?,?,?,?,?,?,?,?)',
+                       'archive_sha256, source_sha256, schema_version, plan) '
+                       'VALUES (?,?,?,?,?,?,?,?,?)',
                        (ident, now(), 'started', plan['mode'], encode(plan['selection']),
-                        archive.sha256, str(archive.schema_version), encode(summary)))
+                        binding['derived_sha256'], binding['source_sha256'],
+                        str(archive.schema_version), encode(summary)))
         return ident
 
     def _journal_fail(self, ident, failure):
@@ -1645,7 +1760,8 @@ class Restore:
         with self.store.tx() as db:
             for entry in self._selected(work, 'requests'):
                 record = self._record_for(work, entry)
-                done = self._write_request(db, entry, record, done)
+                done = self._write_request(db, entry, record, done,
+                                           work.get('delivery', {}).get(entry['id']) or [])
                 counts['requests'] += 1
             for entry in self._selected(work, 'suppliers'):
                 done = self._write_supplier(db, entry, done)
@@ -1718,22 +1834,25 @@ class Restore:
             _refuse(409, 'restore_archive_changed',
                     f"{entry['id']}: {failure}")
 
-    def _write_request(self, db, entry, record, done):
+    def _write_request(self, db, entry, record, done, delivery=()):
         record = dict(record)
         payload = encode(record)
         digest = hashlib.sha256(payload.encode()).hexdigest()
         stamp = now()
-        # A restored record is never pre-approved and never carries a delivery attempt.
+        # A restored record is never pre-approved and never dispatched: ``targets`` and
+        # ``approved_hash`` are cleared (there is no approval to carry), while ``delivery`` is
+        # publication *provenance* and is written back exactly as the archive holds it.
         if entry['action'] == 'create':
             revision = 1
             db.execute('INSERT INTO central_drafts (id, payload) VALUES (?,?)',
-                       (entry['id'], encode(self._item(entry, record, digest, revision, stamp))))
+                       (entry['id'], encode(self._item(entry, record, digest, revision, stamp,
+                                                       delivery))))
         else:
             revision = (entry.get('revision') or 0) + 1
             db.execute('UPDATE central_drafts SET payload=? WHERE id=?',
-                       (encode(self._item(entry, record, digest, revision, stamp)),
+                       (encode(self._item(entry, record, digest, revision, stamp, delivery)),
                         entry['id']))
-        item = self._item(entry, record, digest, revision, stamp)
+        item = self._item(entry, record, digest, revision, stamp, delivery)
         db.execute('INSERT INTO central_versions (id, revision, payload) VALUES (?,?,?)',
                    (entry['id'], revision, encode(item)))
         db.execute('INSERT INTO central_events (payload) VALUES (?)',
@@ -1744,11 +1863,11 @@ class Restore:
         return done
 
     @staticmethod
-    def _item(entry, record, digest, revision, stamp):
+    def _item(entry, record, digest, revision, stamp, delivery=()):
         return {'id': entry['id'], 'revision': revision, 'status': 'pending_review',
                 'record': record, 'content_hash': digest, 'targets': [],
                 'approved_hash': None, 'updated_at': stamp, 'actor': 'restore',
-                'delivery': []}
+                'delivery': [dict(value) for value in delivery]}
 
     def _soft_delete(self, db, ident):
         """Mark one restored record soft-deleted, the way this application marks a deletion.

@@ -1,0 +1,308 @@
+{
+  "ok": true,
+  "findings": [
+    {
+      "severity": "documentation-gap",
+      "code": "restore_drops_delivery_provenance",
+      "detail": "3 published external ids exist only in delivery[] on the source; restore clears delivery[] (ai_bridge/restore.py::_item), so after a disaster recovery the publication external id/url/publishedAt are not in the restored store. The record still carries reporting.platformId/reference, and the archive keeps publications.json. docs/BACKUP-API.md §4 says external publication ids \"travel inside each report's reporting metadata\"; in this dataset they lived in delivery[], so that sentence does not hold.",
+      "reproduction": "backup a record whose draft payload has delivery[].externalId, restore_apply it into a clean store, then read central_drafts: delivery == []"
+    }
+  ],
+  "records": {
+    "ids_equal": true,
+    "count_a": 12,
+    "count_b": 11,
+    "archive_carried": 11,
+    "body_mismatches": [],
+    "revision_mismatches": [],
+    "reporting_missing": [],
+    "collection_mismatches": [],
+    "status_forced_pending": [],
+    "status_values_on_b": {
+      "pending": 11
+    },
+    "targets_cleared": 11,
+    "approval_hash_cleared": 11,
+    "delivery_cleared": 11,
+    "status_downgraded": [
+      {
+        "id": "RFQ-0005",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0009",
+        "a": "published",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0010",
+        "a": "approved",
+        "b": "pending"
+      }
+    ]
+  },
+  "relations": {
+    "dispatch_supplier_to_rfq": {
+      "rows_a_in_scope": 33,
+      "rows_b": 33,
+      "identical": true,
+      "only_in_a": [],
+      "only_in_b": []
+    },
+    "quotations_rfq_supplier": {
+      "rows_a_in_scope": 14,
+      "rows_b": 14,
+      "identical": true,
+      "only_in_a": [],
+      "only_in_b": []
+    },
+    "supplier_contacts": {
+      "rows_a_in_scope": 7,
+      "rows_b": 7,
+      "identical": true,
+      "only_in_a": [],
+      "only_in_b": []
+    },
+    "emails": {
+      "rows_a_in_scope": 3,
+      "rows_b": 3,
+      "identical": true,
+      "only_in_a": [],
+      "only_in_b": []
+    }
+  },
+  "publications": {
+    "reporting_platform_and_reference": {
+      "a": {
+        "RFQ-0001": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0001"
+        },
+        "RFQ-0002": {
+          "platformId": "made-ae",
+          "reference": "EXT-0002"
+        },
+        "RFQ-0003": {
+          "platformId": "made-eg",
+          "reference": "EXT-0003"
+        },
+        "RFQ-0004": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0004"
+        },
+        "RFQ-0005": {
+          "platformId": "made-ae",
+          "reference": "EXT-0005"
+        },
+        "RFQ-0006": {
+          "platformId": "made-eg",
+          "reference": "EXT-0006"
+        },
+        "RFQ-0008": {
+          "platformId": "made-ae",
+          "reference": "EXT-0008"
+        },
+        "RFQ-0009": {
+          "platformId": "made-eg",
+          "reference": "EXT-0009"
+        },
+        "RFQ-0010": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0010"
+        },
+        "RFQ-0011": {
+          "platformId": "made-ae",
+          "reference": "EXT-0011"
+        },
+        "RFQ-0012": {
+          "platformId": "made-eg",
+          "reference": "EXT-0012"
+        }
+      },
+      "b": {
+        "RFQ-0001": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0001"
+        },
+        "RFQ-0002": {
+          "platformId": "made-ae",
+          "reference": "EXT-0002"
+        },
+        "RFQ-0003": {
+          "platformId": "made-eg",
+          "reference": "EXT-0003"
+        },
+        "RFQ-0004": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0004"
+        },
+        "RFQ-0005": {
+          "platformId": "made-ae",
+          "reference": "EXT-0005"
+        },
+        "RFQ-0006": {
+          "platformId": "made-eg",
+          "reference": "EXT-0006"
+        },
+        "RFQ-0008": {
+          "platformId": "made-ae",
+          "reference": "EXT-0008"
+        },
+        "RFQ-0009": {
+          "platformId": "made-eg",
+          "reference": "EXT-0009"
+        },
+        "RFQ-0010": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0010"
+        },
+        "RFQ-0011": {
+          "platformId": "made-ae",
+          "reference": "EXT-0011"
+        },
+        "RFQ-0012": {
+          "platformId": "made-eg",
+          "reference": "EXT-0012"
+        }
+      },
+      "identical": true
+    },
+    "delivery_external_ids_in_source": {
+      "RFQ-0009": [
+        "EG-EXT-9001",
+        "SA-EXT-4242",
+        null
+      ]
+    },
+    "delivery_external_ids_on_b": {},
+    "delivery_provenance_restored": false,
+    "manifest_publications": 3
+  },
+  "attachments": {
+    "rows_a": 6,
+    "rows_b": 6,
+    "checked": 6,
+    "byte_identical": 6,
+    "mismatches": [],
+    "missing": []
+  },
+  "soft_deleted": {
+    "a_soft_deleted": [
+      "RFQ-0007"
+    ],
+    "b_soft_deleted": [],
+    "archive_manifest_soft_deleted": 1,
+    "archive_carries_deleted_json": [
+      "RFQ-0007"
+    ],
+    "carried_not_as_live_row": true,
+    "not_resurrected_on_b": true
+  },
+  "emails_by_state": {
+    "a": {
+      "draft": 1,
+      "held": 1,
+      "sent": 1
+    },
+    "b": {
+      "draft": 1,
+      "held": 2
+    },
+    "unsafe_states_on_b": {},
+    "coerced_on_restore": [
+      "sent"
+    ]
+  },
+  "side_effects": {
+    "send_or_publish_audit_rows_on_b": [],
+    "count": 0
+  },
+  "counts": {
+    "a": {
+      "central_drafts": 12,
+      "central_versions": 12,
+      "central_events": 12,
+      "suppliers": 20,
+      "supplier_contacts": 7,
+      "dispatches": 36,
+      "quotations": 17,
+      "emails": 3,
+      "attachments": 6,
+      "audit": 10,
+      "publications": null,
+      "platforms": 0,
+      "clients": 1,
+      "approvals": 1,
+      "settings": 6
+    },
+    "b": {
+      "central_drafts": 11,
+      "central_versions": 11,
+      "central_events": 11,
+      "suppliers": 20,
+      "supplier_contacts": 7,
+      "dispatches": 33,
+      "quotations": 14,
+      "emails": 3,
+      "attachments": 6,
+      "audit": 5,
+      "publications": null,
+      "platforms": 0,
+      "clients": 1,
+      "approvals": 0,
+      "settings": 6,
+      "restore_journal": 1
+    },
+    "archive_manifest": {
+      "attachment_bytes": 24576,
+      "attachments": 6,
+      "audit": 5,
+      "companies": 6,
+      "deleted_in_increment": 0,
+      "dispatches": 33,
+      "duplicates_merged": 0,
+      "emails": 3,
+      "publications": 3,
+      "quotations": 14,
+      "requests": 11,
+      "revisions": 11,
+      "selected_records": 11,
+      "soft_deleted": 1,
+      "supplier_contacts": 7,
+      "suppliers": 20
+    }
+  },
+  "audit_tail_b": [
+    {
+      "client": "restore",
+      "tool": "restore.execute",
+      "ok": 1,
+      "detail": "journal d0ab45b1e56aa354 {'requests': 11, 'suppliers': 20, 'supplier_contacts': 7, 'dispatches': 33, 'quotations': 14, 'emails': 3, 'attachments': 6} deletions 0"
+    },
+    {
+      "client": "f2fbc4be87e31c92",
+      "tool": "restore_apply",
+      "ok": 1,
+      "detail": "ok"
+    },
+    {
+      "client": "f2fbc4be87e31c92",
+      "tool": "restore_preview",
+      "ok": 1,
+      "detail": "ok"
+    },
+    {
+      "client": "bridge",
+      "tool": "authorization_mode",
+      "ok": 1,
+      "detail": "local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them"
+    },
+    {
+      "client": "bridge",
+      "tool": "authorization_mode",
+      "ok": 1,
+      "detail": "local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them"
+    }
+  ]
+}

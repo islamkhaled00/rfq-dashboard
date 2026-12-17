@@ -1,0 +1,1278 @@
+{
+  "started": "2026-12-17T15:52:54Z",
+  "packages": {
+    "engineer": {
+      "name": "RFQ-Desk-Engineer-RC2.zip",
+      "expected": "981e866818c6a86d99670ded2aa05e5118134bc35428da888e1944c94b3f849b",
+      "actual": "981e866818c6a86d99670ded2aa05e5118134bc35428da888e1944c94b3f849b",
+      "matches_expected": true,
+      "matches_manifest": true,
+      "bytes": 4623259,
+      "source_commit": "d50d17e6c52d9cfd842cf50b4e1588c1596fbfbf",
+      "members": 533,
+      "sums_file": "SHA256SUMS-engineer.txt",
+      "sums_listed": 532,
+      "verified": 532,
+      "failures": [],
+      "exit": 0,
+      "unlisted_members": [],
+      "missing_listed": []
+    },
+    "owner-cloudflare": {
+      "name": "RFQ-Owner-Cloudflare-RC2.zip",
+      "expected": "0f7964b15720f57a92ac6b9f2c579203e789bd766fa309c0b335ab8ac718645c",
+      "actual": "0f7964b15720f57a92ac6b9f2c579203e789bd766fa309c0b335ab8ac718645c",
+      "matches_expected": true,
+      "matches_manifest": true,
+      "bytes": 87170,
+      "source_commit": "d50d17e6c52d9cfd842cf50b4e1588c1596fbfbf",
+      "members": 16,
+      "sums_file": "SHA256SUMS.txt",
+      "sums_listed": 15,
+      "verified": 15,
+      "failures": [],
+      "exit": 0,
+      "unlisted_members": [],
+      "missing_listed": []
+    },
+    "owner-local-backup": {
+      "name": "RFQ-Owner-Local-Backup-RC2.zip",
+      "expected": "25279c450f2923716f34ef80d051718b20a373dc0095454eb0836f65338557dc",
+      "actual": "25279c450f2923716f34ef80d051718b20a373dc0095454eb0836f65338557dc",
+      "matches_expected": true,
+      "matches_manifest": true,
+      "bytes": 50973,
+      "source_commit": "d50d17e6c52d9cfd842cf50b4e1588c1596fbfbf",
+      "members": 9,
+      "sums_file": "SHA256SUMS.txt",
+      "sums_listed": 8,
+      "verified": 8,
+      "failures": [],
+      "exit": 0,
+      "unlisted_members": [],
+      "missing_listed": []
+    }
+  },
+  "packaged_engine": {
+    "VERSION.json": {
+      "package": "RFQ-Desk-Engineer-RC2",
+      "release": "RC.2",
+      "version": "v19-rc2",
+      "built_at": "2026-12-17T16:09:03+02:00",
+      "source": {
+        "branch": "v19-rc2",
+        "commit": "d50d17e6c52d9cfd842cf50b4e1588c1596fbfbf",
+        "commit_date": "2026-12-17T16:09:03+02:00"
+      },
+      "manifest": "manifest.json",
+      "checksums": "SHA256SUMS-engineer.txt",
+      "frontend": {
+        "prebuilt": true,
+        "root": "app/frontend/dist",
+        "entry": "assets/index-DRcSxlqJ.js",
+        "files": 107,
+        "bytes": 5748436,
+        "javascript_files": 84,
+        "stylesheet_files": 9,
+        "index_references": 14,
+        "verified_by": "tools/verify-built-dist.mjs (serves the tree and crawls the asset graph)"
+      }
+    },
+    "restore_has_delivery_restore": false,
+    "restore_has_journal_source_sha256": false,
+    "intake_carries_delivery": false
+  },
+  "multi": {
+    "id": "RFQ-0009",
+    "delivery": [
+      {
+        "platformId": "made-eg",
+        "status": "published",
+        "published": true,
+        "externalId": "EG-EXT-9001",
+        "url": "https://made-eg.example.invalid/t/9001",
+        "publishedAt": "2026-12-05T08:00:00Z"
+      },
+      {
+        "platformId": "tenders-sa",
+        "status": "unpublished",
+        "published": false,
+        "externalId": "SA-EXT-4242",
+        "url": "https://tenders-sa.example.invalid/t/4242",
+        "publishedAt": "2026-12-06T09:30:00Z"
+      },
+      {
+        "platformId": "made-ae",
+        "status": "failed",
+        "published": false,
+        "externalId": "",
+        "url": "",
+        "error": "platform permission not configured"
+      }
+    ]
+  },
+  "A_counts_before": {
+    "data_dir": "E:\\dvp-recovery-work\\A-data",
+    "counts": {
+      "central_drafts": 12,
+      "central_versions": 12,
+      "central_events": 12,
+      "suppliers": 20,
+      "supplier_contacts": 7,
+      "dispatches": 36,
+      "quotations": 17,
+      "emails": 3,
+      "attachments": 6,
+      "audit": 1,
+      "publications": null,
+      "platforms": 0,
+      "clients": 0,
+      "approvals": 0,
+      "settings": 4
+    },
+    "soft_deleted": 1,
+    "emails_by_state": {
+      "draft": 1,
+      "held": 1,
+      "sent": 1
+    },
+    "audit_tail": [
+      {
+        "client": "bridge",
+        "tool": "authorization_mode",
+        "ok": 1,
+        "detail": "local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them"
+      }
+    ]
+  },
+  "approval_required": {
+    "exit": 1,
+    "message": "tool_refused: {\"content\": [{\"text\": \"Error executing tool backup_create: approval_required: backup_create on database needs an owner approval (request one for params 2aaef98dd5a3) (refused 428)\", \"type\": \"text\"}], \"isError\": true}\n"
+  },
+  "owner_archive": {
+    "file": "owner-backup-full-20261217T155325Z-bj600f48.zip.enc",
+    "bytes": 29220,
+    "sha256": "83eae4b386701a32200ca5b27abb655dfce66f97919c0c1bc2f20997dbb99fd4"
+  },
+  "plaintext": {
+    "file": "owner-backup-full-20261217T155325Z-bj600f48.zip",
+    "bytes": 28925,
+    "sha256": "29e54b61f60e0bdaa11fba8d24471a257952d922858ec6ecc19cb47a16944ae9",
+    "manifest_counts": {
+      "attachment_bytes": 24576,
+      "attachments": 6,
+      "audit": 5,
+      "companies": 6,
+      "deleted_in_increment": 0,
+      "dispatches": 33,
+      "duplicates_merged": 0,
+      "emails": 3,
+      "publications": 3,
+      "quotations": 14,
+      "requests": 11,
+      "revisions": 11,
+      "selected_records": 11,
+      "soft_deleted": 1,
+      "supplier_contacts": 7,
+      "suppliers": 20
+    },
+    "carried_records": 11,
+    "publications_rows": [
+      {
+        "error": "",
+        "external_id": "EG-EXT-9001",
+        "platform": "made-eg",
+        "published": true,
+        "published_at": "2026-12-05T08:00:00Z",
+        "rfq_id": "RFQ-0009",
+        "source": "delivery",
+        "status": "published",
+        "url": "https://made-eg.example.invalid/t/9001"
+      },
+      {
+        "error": "",
+        "external_id": "SA-EXT-4242",
+        "platform": "tenders-sa",
+        "published": false,
+        "published_at": "2026-12-06T09:30:00Z",
+        "rfq_id": "RFQ-0009",
+        "source": "delivery",
+        "status": "unpublished",
+        "url": "https://tenders-sa.example.invalid/t/4242"
+      },
+      {
+        "error": "platform permission not configured",
+        "external_id": "EXT-0009",
+        "platform": "made-ae",
+        "published": false,
+        "published_at": "",
+        "rfq_id": "RFQ-0009",
+        "source": "delivery",
+        "status": "failed",
+        "url": ""
+      }
+    ],
+    "multi_platform_rows": [
+      {
+        "error": "",
+        "external_id": "EG-EXT-9001",
+        "platform": "made-eg",
+        "published": true,
+        "published_at": "2026-12-05T08:00:00Z",
+        "rfq_id": "RFQ-0009",
+        "source": "delivery",
+        "status": "published",
+        "url": "https://made-eg.example.invalid/t/9001"
+      },
+      {
+        "error": "",
+        "external_id": "SA-EXT-4242",
+        "platform": "tenders-sa",
+        "published": false,
+        "published_at": "2026-12-06T09:30:00Z",
+        "rfq_id": "RFQ-0009",
+        "source": "delivery",
+        "status": "unpublished",
+        "url": "https://tenders-sa.example.invalid/t/4242"
+      },
+      {
+        "error": "platform permission not configured",
+        "external_id": "EXT-0009",
+        "platform": "made-ae",
+        "published": false,
+        "published_at": "",
+        "rfq_id": "RFQ-0009",
+        "source": "delivery",
+        "status": "failed",
+        "url": ""
+      }
+    ]
+  },
+  "restore_apply": {
+    "journal_id": "d0ab45b1e56aa354",
+    "status": "complete",
+    "counts": {
+      "requests": 11,
+      "suppliers": 20,
+      "supplier_contacts": 7,
+      "dispatches": 33,
+      "quotations": 14,
+      "emails": 3,
+      "attachments": 6
+    },
+    "writes": 94,
+    "publications": null,
+    "archive": {
+      "path": "E:\\dvp-recovery-work\\B-data\\rc2a-intake-4pvr7h5u\\intake.zip",
+      "sha256": "98347fbaadcc2b4a4da69c76b3ee0fa34b5f08a942c60e5ba1b37d577a7d90a2",
+      "bytes": 9086,
+      "schema_version": 1,
+      "created_at": "1797522807",
+      "counts": {
+        "attachment_bytes": 24576,
+        "attachments": 6,
+        "audit": 5,
+        "companies": 6,
+        "deleted_in_increment": 0,
+        "dispatches": 33,
+        "duplicates_merged": 0,
+        "emails": 3,
+        "publications": 3,
+        "quotations": 14,
+        "requests": 11,
+        "revisions": 11,
+        "selected_records": 11,
+        "soft_deleted": 1,
+        "supplier_contacts": 7,
+        "suppliers": 20
+      },
+      "files": 15,
+      "deletions": 0,
+      "source_sha256": "29e54b61f60e0bdaa11fba8d24471a257952d922858ec6ecc19cb47a16944ae9",
+      "converted": true
+    },
+    "warnings": null
+  },
+  "verify_exit": 0,
+  "verify": {
+    "ok": true,
+    "findings": [
+      {
+        "severity": "documentation-gap",
+        "code": "restore_drops_delivery_provenance",
+        "detail": "3 published external ids exist only in delivery[] on the source; restore clears delivery[] (ai_bridge/restore.py::_item), so after a disaster recovery the publication external id/url/publishedAt are not in the restored store. The record still carries reporting.platformId/reference, and the archive keeps publications.json. docs/BACKUP-API.md §4 says external publication ids \"travel inside each report's reporting metadata\"; in this dataset they lived in delivery[], so that sentence does not hold.",
+        "reproduction": "backup a record whose draft payload has delivery[].externalId, restore_apply it into a clean store, then read central_drafts: delivery == []"
+      }
+    ],
+    "records": {
+      "ids_equal": true,
+      "count_a": 12,
+      "count_b": 11,
+      "archive_carried": 11,
+      "body_mismatches": [],
+      "revision_mismatches": [],
+      "reporting_missing": [],
+      "collection_mismatches": [],
+      "status_forced_pending": [],
+      "status_values_on_b": {
+        "pending": 11
+      },
+      "targets_cleared": 11,
+      "approval_hash_cleared": 11,
+      "delivery_cleared": 11,
+      "status_downgraded": [
+        {
+          "id": "RFQ-0005",
+          "a": "approved",
+          "b": "pending"
+        },
+        {
+          "id": "RFQ-0009",
+          "a": "published",
+          "b": "pending"
+        },
+        {
+          "id": "RFQ-0010",
+          "a": "approved",
+          "b": "pending"
+        }
+      ]
+    },
+    "relations": {
+      "dispatch_supplier_to_rfq": {
+        "rows_a_in_scope": 33,
+        "rows_b": 33,
+        "identical": true,
+        "only_in_a": [],
+        "only_in_b": []
+      },
+      "quotations_rfq_supplier": {
+        "rows_a_in_scope": 14,
+        "rows_b": 14,
+        "identical": true,
+        "only_in_a": [],
+        "only_in_b": []
+      },
+      "supplier_contacts": {
+        "rows_a_in_scope": 7,
+        "rows_b": 7,
+        "identical": true,
+        "only_in_a": [],
+        "only_in_b": []
+      },
+      "emails": {
+        "rows_a_in_scope": 3,
+        "rows_b": 3,
+        "identical": true,
+        "only_in_a": [],
+        "only_in_b": []
+      }
+    },
+    "publications": {
+      "reporting_platform_and_reference": {
+        "a": {
+          "RFQ-0001": {
+            "platformId": "tenders-sa",
+            "reference": "EXT-0001"
+          },
+          "RFQ-0002": {
+            "platformId": "made-ae",
+            "reference": "EXT-0002"
+          },
+          "RFQ-0003": {
+            "platformId": "made-eg",
+            "reference": "EXT-0003"
+          },
+          "RFQ-0004": {
+            "platformId": "tenders-sa",
+            "reference": "EXT-0004"
+          },
+          "RFQ-0005": {
+            "platformId": "made-ae",
+            "reference": "EXT-0005"
+          },
+          "RFQ-0006": {
+            "platformId": "made-eg",
+            "reference": "EXT-0006"
+          },
+          "RFQ-0008": {
+            "platformId": "made-ae",
+            "reference": "EXT-0008"
+          },
+          "RFQ-0009": {
+            "platformId": "made-eg",
+            "reference": "EXT-0009"
+          },
+          "RFQ-0010": {
+            "platformId": "tenders-sa",
+            "reference": "EXT-0010"
+          },
+          "RFQ-0011": {
+            "platformId": "made-ae",
+            "reference": "EXT-0011"
+          },
+          "RFQ-0012": {
+            "platformId": "made-eg",
+            "reference": "EXT-0012"
+          }
+        },
+        "b": {
+          "RFQ-0001": {
+            "platformId": "tenders-sa",
+            "reference": "EXT-0001"
+          },
+          "RFQ-0002": {
+            "platformId": "made-ae",
+            "reference": "EXT-0002"
+          },
+          "RFQ-0003": {
+            "platformId": "made-eg",
+            "reference": "EXT-0003"
+          },
+          "RFQ-0004": {
+            "platformId": "tenders-sa",
+            "reference": "EXT-0004"
+          },
+          "RFQ-0005": {
+            "platformId": "made-ae",
+            "reference": "EXT-0005"
+          },
+          "RFQ-0006": {
+            "platformId": "made-eg",
+            "reference": "EXT-0006"
+          },
+          "RFQ-0008": {
+            "platformId": "made-ae",
+            "reference": "EXT-0008"
+          },
+          "RFQ-0009": {
+            "platformId": "made-eg",
+            "reference": "EXT-0009"
+          },
+          "RFQ-0010": {
+            "platformId": "tenders-sa",
+            "reference": "EXT-0010"
+          },
+          "RFQ-0011": {
+            "platformId": "made-ae",
+            "reference": "EXT-0011"
+          },
+          "RFQ-0012": {
+            "platformId": "made-eg",
+            "reference": "EXT-0012"
+          }
+        },
+        "identical": true
+      },
+      "delivery_external_ids_in_source": {
+        "RFQ-0009": [
+          "EG-EXT-9001",
+          "SA-EXT-4242",
+          null
+        ]
+      },
+      "delivery_external_ids_on_b": {},
+      "delivery_provenance_restored": false,
+      "manifest_publications": 3
+    },
+    "attachments": {
+      "rows_a": 6,
+      "rows_b": 6,
+      "checked": 6,
+      "byte_identical": 6,
+      "mismatches": [],
+      "missing": []
+    },
+    "soft_deleted": {
+      "a_soft_deleted": [
+        "RFQ-0007"
+      ],
+      "b_soft_deleted": [],
+      "archive_manifest_soft_deleted": 1,
+      "archive_carries_deleted_json": [
+        "RFQ-0007"
+      ],
+      "carried_not_as_live_row": true,
+      "not_resurrected_on_b": true
+    },
+    "emails_by_state": {
+      "a": {
+        "draft": 1,
+        "held": 1,
+        "sent": 1
+      },
+      "b": {
+        "draft": 1,
+        "held": 2
+      },
+      "unsafe_states_on_b": {},
+      "coerced_on_restore": [
+        "sent"
+      ]
+    },
+    "side_effects": {
+      "send_or_publish_audit_rows_on_b": [],
+      "count": 0
+    },
+    "counts": {
+      "a": {
+        "central_drafts": 12,
+        "central_versions": 12,
+        "central_events": 12,
+        "suppliers": 20,
+        "supplier_contacts": 7,
+        "dispatches": 36,
+        "quotations": 17,
+        "emails": 3,
+        "attachments": 6,
+        "audit": 10,
+        "publications": null,
+        "platforms": 0,
+        "clients": 1,
+        "approvals": 1,
+        "settings": 6
+      },
+      "b": {
+        "central_drafts": 11,
+        "central_versions": 11,
+        "central_events": 11,
+        "suppliers": 20,
+        "supplier_contacts": 7,
+        "dispatches": 33,
+        "quotations": 14,
+        "emails": 3,
+        "attachments": 6,
+        "audit": 5,
+        "publications": null,
+        "platforms": 0,
+        "clients": 1,
+        "approvals": 0,
+        "settings": 6,
+        "restore_journal": 1
+      },
+      "archive_manifest": {
+        "attachment_bytes": 24576,
+        "attachments": 6,
+        "audit": 5,
+        "companies": 6,
+        "deleted_in_increment": 0,
+        "dispatches": 33,
+        "duplicates_merged": 0,
+        "emails": 3,
+        "publications": 3,
+        "quotations": 14,
+        "requests": 11,
+        "revisions": 11,
+        "selected_records": 11,
+        "soft_deleted": 1,
+        "supplier_contacts": 7,
+        "suppliers": 20
+      }
+    },
+    "audit_tail_b": [
+      {
+        "client": "restore",
+        "tool": "restore.execute",
+        "ok": 1,
+        "detail": "journal d0ab45b1e56aa354 {'requests': 11, 'suppliers': 20, 'supplier_contacts': 7, 'dispatches': 33, 'quotations': 14, 'emails': 3, 'attachments': 6} deletions 0"
+      },
+      {
+        "client": "f2fbc4be87e31c92",
+        "tool": "restore_apply",
+        "ok": 1,
+        "detail": "ok"
+      },
+      {
+        "client": "f2fbc4be87e31c92",
+        "tool": "restore_preview",
+        "ok": 1,
+        "detail": "ok"
+      },
+      {
+        "client": "bridge",
+        "tool": "authorization_mode",
+        "ok": 1,
+        "detail": "local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them"
+      },
+      {
+        "client": "bridge",
+        "tool": "authorization_mode",
+        "ok": 1,
+        "detail": "local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them"
+      }
+    ]
+  },
+  "delivery_provenance": {
+    "RFQ-0009": {
+      "entries_a": 3,
+      "entries_b": 0,
+      "identical": false,
+      "platforms_a": [
+        "made-ae",
+        "made-eg",
+        "tenders-sa"
+      ],
+      "platforms_b": []
+    }
+  },
+  "multi_platform_on_B": [],
+  "multi_platform_identical": false,
+  "journal": [
+    {
+      "id": "d0ab45b1e56aa354",
+      "status": "complete",
+      "archive_sha256": "98347fbaadcc2b4a4da69c76b3ee0fa34b5f08a942c60e5ba1b37d577a7d90a2",
+      "source_sha256": null,
+      "plan": {
+        "deletion_source": null,
+        "deletions": [],
+        "requests": [
+          "RFQ-0001",
+          "RFQ-0002",
+          "RFQ-0003",
+          "RFQ-0004",
+          "RFQ-0005",
+          "RFQ-0006",
+          "RFQ-0008",
+          "RFQ-0009",
+          "RFQ-0010",
+          "RFQ-0011",
+          "RFQ-0012"
+        ],
+        "tables": {
+          "attachments": {
+            "create": [
+              "RFQ-0004/ar/0",
+              "RFQ-0004/en/1",
+              "RFQ-0008/ar/0",
+              "RFQ-0008/en/1",
+              "RFQ-0012/ar/0",
+              "RFQ-0012/en/1"
+            ],
+            "skip": [],
+            "update": []
+          },
+          "dispatches": {
+            "create": [
+              "RFQ-0001:SUP-0001",
+              "RFQ-0001:SUP-0002",
+              "RFQ-0001:SUP-0003",
+              "RFQ-0002:SUP-0002",
+              "RFQ-0002:SUP-0003",
+              "RFQ-0002:SUP-0004",
+              "RFQ-0002:SUP-0005",
+              "RFQ-0003:SUP-0003",
+              "RFQ-0003:SUP-0004",
+              "RFQ-0004:SUP-0004",
+              "RFQ-0004:SUP-0005",
+              "RFQ-0004:SUP-0006",
+              "RFQ-0005:SUP-0005",
+              "RFQ-0005:SUP-0006",
+              "RFQ-0005:SUP-0007",
+              "RFQ-0005:SUP-0008",
+              "RFQ-0006:SUP-0006",
+              "RFQ-0006:SUP-0007",
+              "RFQ-0008:SUP-0008",
+              "RFQ-0008:SUP-0009",
+              "RFQ-0008:SUP-0010",
+              "RFQ-0008:SUP-0011",
+              "RFQ-0009:SUP-0009",
+              "RFQ-0009:SUP-0010",
+              "RFQ-0010:SUP-0010",
+              "RFQ-0010:SUP-0011",
+              "RFQ-0010:SUP-0012",
+              "RFQ-0011:SUP-0011",
+              "RFQ-0011:SUP-0012",
+              "RFQ-0011:SUP-0013",
+              "RFQ-0011:SUP-0014",
+              "RFQ-0012:SUP-0012",
+              "RFQ-0012:SUP-0013"
+            ],
+            "skip": [],
+            "update": []
+          },
+          "emails": {
+            "create": [
+              "MAIL-0004",
+              "MAIL-0008",
+              "MAIL-0012"
+            ],
+            "skip": [],
+            "update": []
+          },
+          "quotations": {
+            "create": [
+              "QUO-0001-0",
+              "QUO-0002-0",
+              "QUO-0002-1",
+              "QUO-0003-0",
+              "QUO-0003-1",
+              "QUO-0005-0",
+              "QUO-0006-0",
+              "QUO-0006-1",
+              "QUO-0009-0",
+              "QUO-0010-0",
+              "QUO-0010-1",
+              "QUO-0011-0",
+              "QUO-0011-1",
+              "QUO-0011-2"
+            ],
+            "skip": [],
+            "update": []
+          },
+          "requests": {
+            "create": [
+              "RFQ-0001",
+              "RFQ-0002",
+              "RFQ-0003",
+              "RFQ-0004",
+              "RFQ-0005",
+              "RFQ-0006",
+              "RFQ-0008",
+              "RFQ-0009",
+              "RFQ-0010",
+              "RFQ-0011",
+              "RFQ-0012"
+            ],
+            "skip": [],
+            "update": []
+          },
+          "supplier_contacts": {
+            "create": [
+              "SUP-0000:contact0@example.invalid",
+              "SUP-0003:contact3@example.invalid",
+              "SUP-0006:contact6@example.invalid",
+              "SUP-0009:contact9@example.invalid",
+              "SUP-0012:contact12@example.invalid",
+              "SUP-0015:contact15@example.invalid",
+              "SUP-0018:contact18@example.invalid"
+            ],
+            "skip": [],
+            "update": []
+          },
+          "suppliers": {
+            "create": [
+              "SUP-0000",
+              "SUP-0001",
+              "SUP-0002",
+              "SUP-0003",
+              "SUP-0004",
+              "SUP-0005",
+              "SUP-0006",
+              "SUP-0007",
+              "SUP-0008",
+              "SUP-0009",
+              "SUP-0010",
+              "SUP-0011",
+              "SUP-0012",
+              "SUP-0013",
+              "SUP-0014",
+              "SUP-0015",
+              "SUP-0016",
+              "SUP-0017",
+              "SUP-0018",
+              "SUP-0019"
+            ],
+            "skip": [],
+            "update": []
+          }
+        },
+        "totals": {
+          "create": 94,
+          "skip": 0,
+          "update": 0
+        }
+      },
+      "journal_has_source_column": false
+    }
+  ],
+  "journal_binding": {
+    "plaintext_sha256": "29e54b61f60e0bdaa11fba8d24471a257952d922858ec6ecc19cb47a16944ae9",
+    "journal_source_sha256": [
+      null
+    ],
+    "journal_archive_sha256": [
+      "98347fbaadcc2b4a4da69c76b3ee0fa34b5f08a942c60e5ba1b37d577a7d90a2"
+    ],
+    "source_matches_owner_archive": [
+      false
+    ],
+    "relationship": [
+      null
+    ],
+    "publications": [
+      null
+    ]
+  },
+  "blobs": {
+    "A": 6,
+    "B": 6,
+    "equal": true
+  },
+  "finished": "2026-12-17T15:53:45Z",
+  "steps": [
+    {
+      "step": "package_verified",
+      "at": "2026-12-17T15:52:55Z",
+      "package": "engineer",
+      "sha256": "981e866818c6a86d99670ded2aa05e5118134bc35428da888e1944c94b3f849b",
+      "members": 533,
+      "verified": 532,
+      "exit": 0
+    },
+    {
+      "step": "package_verified",
+      "at": "2026-12-17T15:52:55Z",
+      "package": "owner-cloudflare",
+      "sha256": "0f7964b15720f57a92ac6b9f2c579203e789bd766fa309c0b335ab8ac718645c",
+      "members": 16,
+      "verified": 15,
+      "exit": 0
+    },
+    {
+      "step": "package_verified",
+      "at": "2026-12-17T15:52:55Z",
+      "package": "owner-local-backup",
+      "sha256": "25279c450f2923716f34ef80d051718b20a373dc0095454eb0836f65338557dc",
+      "members": 9,
+      "verified": 8,
+      "exit": 0
+    },
+    {
+      "step": "init-db-A",
+      "at": "2026-12-17T15:53:01Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp-recovery-work\\engineer\\db\\init-db.py",
+        "--data-dir",
+        "E:\\dvp-recovery-work\\A-data"
+      ],
+      "exit": 0,
+      "ms": 6341,
+      "ok": true,
+      "stdout": "database : E:\\dvp-recovery-work\\A-data\\rfq.sqlite3\ntables   : 32 (expected at least 25)\nintegrity: ok\nresult   : ok\n",
+      "stderr": ""
+    },
+    {
+      "step": "init_store",
+      "at": "2026-12-17T15:53:01Z",
+      "label": "A",
+      "tables": 33,
+      "stdout": "database : E:\\dvp-recovery-work\\A-data\\rfq.sqlite3\ntables   : 32 (expected at least 25)\nintegrity: ok\nresult   : ok\n"
+    },
+    {
+      "step": "seed-A",
+      "at": "2026-12-17T15:53:15Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\seed_env.py",
+        "--data-dir",
+        "E:\\dvp-recovery-work\\A-data",
+        "--rfqs",
+        "12",
+        "--platforms",
+        "made-eg,tenders-sa,made-ae",
+        "--report",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\recovery\\evidence\\q5\\A-seed.json"
+      ],
+      "exit": 0,
+      "ms": 14044,
+      "ok": true,
+      "stdout": "{\n  \"data_dir\": \"E:\\\\dvp-recovery-work\\\\A-data\",\n  \"rfqs\": 12,\n  \"suppliers\": 20,\n  \"platforms\": [\n    \"made-eg\",\n    \"tenders-sa\",\n    \"made-ae\"\n  ],\n  \"attachment_bytes\": {\n    \"RFQ-0004:ar:0\": {\n      \"sha256\": \"0a4ce6df8d357ae926ab7c1c3f4e64b855c23572ed75709c0b77eb82d1ba83d4\",\n      \"size\": 3968,\n      \"path\": \"E:\\\\dvp-recovery-work\\\\A-data\\\\blobs\\\\0a\\\\0a4ce6df8d357ae926ab7c1c3f4e64b855c23572ed75709c0b77eb82d1ba83d4\"\n    },\n    \"RFQ-0004:en:1\": {\n      \"sha256\": \"a18d9afd6f7d081b56ad462da1f98869e1b048993d36c5d663f3882022186ff3\",\n      \"size\": 3968,\n      \"path\": \"E:\\\\dvp-recovery-work\\\\A-data\\\\blobs\\\\a1\\\\a18d9afd6f7d081b56ad462da1f98869e1b048993d36c5d663f3882022186ff3\"\n    },\n    \"RFQ-0008:ar:0\": {\n      \"sha256\": \"4f236f2e9d6dc892e17641d06eebc7e6574e277bf8ec5f44864cf29e6aa7983e\",\n      \"size\": 4096,\n      \"path\": \"E:\\\\dvp-recovery-work\\\\A-data\\\\blobs\\\\4f\\\\4f236f2e9d6dc892e17641d06eebc7e6574e277bf8ec5f44864cf29e6aa7983e\"\n    },\n    \"RFQ-0008:en:1\": {\n      \"sha256\": \"31191f876219dbd7d05f870f02fdf3b62371492602de62657550112e8a4494ce\",\n      \"size\": 4096,\n      \"path\": \"E:\\\\dvp-recovery-work\\\\A-data\\\\blobs\\\\31\\\\31191f876219dbd7d05f870f02fdf3b62371492602de62657550112e8a4494ce\"\n    },\n    \"RFQ-0012:ar:0\": {\n      \"sha256\": \"1e2471a421f10fe9a97d55bf34114c31c8f11a16bd44ee4c4831947790d7580d\",\n      \"size\": 4224,\n      \"path\": \"E:\\\\dvp-recovery-work\\\\A-data\\\\blobs\\\\1e\\\\1e2471a421f10fe9a97d55bf34114c31c8f11a16bd44ee4c4831947790d7580d\"\n    },\n    \"RFQ-0012:en:1\": {\n      \"sha256\": \"200c24aa61b40b92c7cc0f36ef42daf2769214ebd9f0b1476058d37edf38960f\",\n      \"size\": 4224,\n      \"path\": \"E:\\\\dvp-recovery-work\\\\A-data\\\\blobs\\\\20\\\\200c24aa61b40b92c7cc0f36ef42daf2769214ebd9f0b1476058d37edf38960f\"\n    }\n  },\n  \"counts\": {\n    \"central_drafts\": 12,\n    \"central_versions\": 12,\n    \"central_events\": 12,\n    \"suppliers\": 20,\n    \"supplier_contacts\": 7,\n    \"dispatches\": 36,\n    \"quotations\": 17,\n    \"emails\": 3,\n    \"attachments\": 6,\n    \"audit\": 1,\n    \"platforms\": 0,\n    \"settings\": 4,\n    \"soft_deleted\": 1,\n    \"emails_by_state\": {\n      \"draft\": 1,\n      \"held\": 1,\n      \"sent\": 1\n    }\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "seed_multiplatform",
+      "at": "2026-12-17T15:53:16Z",
+      "id": "RFQ-0009",
+      "before": {
+        "targets": [
+          "made-eg"
+        ],
+        "delivery": [
+          {
+            "externalId": "PUB-0009",
+            "platformId": "made-eg",
+            "published": true,
+            "publishedAt": "2026-12-14T08:00:00Z",
+            "status": "published",
+            "url": "https://made-eg.example.invalid/t/9"
+          }
+        ]
+      },
+      "delivery": [
+        {
+          "platformId": "made-eg",
+          "status": "published",
+          "published": true,
+          "externalId": "EG-EXT-9001",
+          "url": "https://made-eg.example.invalid/t/9001",
+          "publishedAt": "2026-12-05T08:00:00Z"
+        },
+        {
+          "platformId": "tenders-sa",
+          "status": "unpublished",
+          "published": false,
+          "externalId": "SA-EXT-4242",
+          "url": "https://tenders-sa.example.invalid/t/4242",
+          "publishedAt": "2026-12-06T09:30:00Z"
+        },
+        {
+          "platformId": "made-ae",
+          "status": "failed",
+          "published": false,
+          "externalId": "",
+          "url": "",
+          "error": "platform permission not configured"
+        }
+      ]
+    },
+    {
+      "step": "bridge_started",
+      "at": "2026-12-17T15:53:19Z",
+      "port": 64694,
+      "pid": 23988,
+      "log": "bridge-A.log"
+    },
+    {
+      "step": "drill-api:bootstrap",
+      "at": "2026-12-17T15:53:20Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "bootstrap",
+        "--data-dir",
+        "E:\\dvp-recovery-work\\A-data",
+        "--out",
+        "E:\\dvp-recovery-work\\cli-A\\A-cookie.txt",
+        "--base",
+        "http://127.0.0.1:64694"
+      ],
+      "exit": 0,
+      "ms": 501,
+      "ok": true,
+      "stdout": "{\n  \"step\": \"bootstrap\",\n  \"status\": 303,\n  \"cookie\": \"rfq_owner=<redacted>\",\n  \"redirected_to\": \"http://127.0.0.1:8788/rfq?view=ai\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "drill-api:client",
+      "at": "2026-12-17T15:53:20Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "client",
+        "--cookie",
+        "E:\\dvp-recovery-work\\cli-A\\A-cookie.txt",
+        "--out",
+        "E:\\dvp-recovery-work\\cli-A\\A-token.txt",
+        "--base",
+        "http://127.0.0.1:64694"
+      ],
+      "exit": 0,
+      "ms": 620,
+      "ok": true,
+      "stdout": "{\n  \"step\": \"create_client\",\n  \"status\": 200,\n  \"client\": {\n    \"id\": \"8989854a6e6c2eb5\",\n    \"name\": \"owner-backup (drill)\",\n    \"kind\": \"owner\",\n    \"scopes\": [\n      \"backup.create\",\n      \"backup.download\",\n      \"backup.read\",\n      \"backup.verify\",\n      \"mcp.access\",\n      \"restore.execute\",\n      \"restore.preview\"\n    ],\n    \"platforms\": [],\n    \"platform_mode\": \"all\",\n    \"expires_at\": null,\n    \"rate_limit\": 600,\n    \"token\": \"<redacted>\"\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "config_enabled",
+      "at": "2026-12-17T15:53:21Z",
+      "status": 200,
+      "enabled": true
+    },
+    {
+      "step": "backup_create_without_approval",
+      "at": "2026-12-17T15:53:23Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "call",
+        "backup_create",
+        "--base",
+        "http://127.0.0.1:64694",
+        "--token",
+        "E:\\dvp-recovery-work\\cli-A\\A-token.txt",
+        "--json",
+        "{\"kind\": \"full\"}"
+      ],
+      "exit": 1,
+      "ms": 1672,
+      "ok": true,
+      "stdout": "",
+      "stderr": "tool_refused: {\"content\": [{\"text\": \"Error executing tool backup_create: approval_required: backup_create on database needs an owner approval (request one for params 2aaef98dd5a3) (refused 428)\", \"type\": \"text\"}], \"isError\": true}\n"
+    },
+    {
+      "step": "file_and_decide_approval",
+      "at": "2026-12-17T15:53:24Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "approve-backup",
+        "--token",
+        "E:\\dvp-recovery-work\\cli-A\\A-token.txt",
+        "--cookie",
+        "E:\\dvp-recovery-work\\cli-A\\A-cookie.txt",
+        "--base",
+        "http://127.0.0.1:64694"
+      ],
+      "exit": 0,
+      "ms": 1732,
+      "ok": true,
+      "stdout": "{\n  \"step\": \"approval\",\n  \"filed\": {\n    \"id\": \"uIki7Ea6k3WKTD5XQcW4qT1k\",\n    \"tool\": \"backup_create\",\n    \"target\": \"database\",\n    \"expires_in\": 900,\n    \"status\": \"pending\",\n    \"params\": {\n      \"kind\": \"full\",\n      \"platforms\": [],\n      \"attachments\": true,\n      \"date_field\": null,\n      \"preset\": null,\n      \"date_from\": null,\n      \"date_to\": null,\n      \"parent_id\": null\n    }\n  },\n  \"filed_http\": 200,\n  \"decision_http\": 200,\n  \"decided\": {\n    \"id\": \"uIki7Ea6k3WKTD5XQcW4qT1k\",\n    \"approved\": true\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "restrict_token_permissions",
+      "at": "2026-12-17T15:53:24Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "-c",
+        "import sys;sys.path.insert(0, sys.argv[1]);import owner_backup as ob;from pathlib import Path;[ob.restrict_permissions(Path(p)) for p in sys.argv[2:]]",
+        "E:\\dvp-recovery-work\\owner-local-backup",
+        "E:\\dvp-recovery-work\\owner-secrets\\backup-token.txt"
+      ],
+      "exit": 0,
+      "ms": 167,
+      "ok": true,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step": "owner_backup_keygen",
+      "at": "2026-12-17T15:53:25Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp-recovery-work\\owner-local-backup\\owner_backup.py",
+        "keygen",
+        "--config",
+        "E:\\dvp-recovery-work\\owner-secrets\\config.json"
+      ],
+      "exit": 0,
+      "ms": 362,
+      "ok": true,
+      "stdout": "Key written to E:\\dvp-recovery-work\\owner-secrets\\backup.key (owner-only). Back it up separately: an encrypted archive is unreadable without it.\n",
+      "stderr": ""
+    },
+    {
+      "step": "owner_backup_run_full",
+      "at": "2026-12-17T15:53:32Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp-recovery-work\\owner-local-backup\\owner_backup.py",
+        "run",
+        "--mode",
+        "full",
+        "--config",
+        "E:\\dvp-recovery-work\\owner-secrets\\config.json"
+      ],
+      "exit": 0,
+      "ms": 6720,
+      "ok": true,
+      "stdout": "job bj-600f485d778ea2bb queued (full); waiting for the archive...\n   20%  select\n  100%  done\ndownloaded 0.0 MB; verifying...\narchive verified: 34 files match checksums.sha256\nstored owner-backup-full-20261217T155325Z-bj600f48.zip.enc (encrypted), 0.0 MB\ndone: E:\\dvp-recovery-work\\owner-backups\\owner-backup-full-20261217T155325Z-bj600f48.zip.enc (29220 bytes, encrypted)\n",
+      "stderr": ""
+    },
+    {
+      "step": "owner_backup_verify",
+      "at": "2026-12-17T15:53:32Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp-recovery-work\\owner-local-backup\\owner_backup.py",
+        "verify",
+        "E:\\dvp-recovery-work\\owner-backups\\owner-backup-full-20261217T155325Z-bj600f48.zip.enc",
+        "--config",
+        "E:\\dvp-recovery-work\\owner-secrets\\config.json"
+      ],
+      "exit": 0,
+      "ms": 240,
+      "ok": true,
+      "stdout": "OK  owner-backup-full-20261217T155325Z-bj600f48.zip.enc\n    sha256    29e54b61f60e0bdaa11fba8d24471a257952d922858ec6ecc19cb47a16944ae9\n    bytes     28925\n    files     34 (every member matches checksums.sha256)\n    encrypted AES-256-GCM\n    kind      full\n    backup_id bk-20261217T155327Z-bcce8a3f\n    created_at_utc 2026-12-17T15:53:27Z\n    created_at 1797522807\n    platforms []\n",
+      "stderr": ""
+    },
+    {
+      "step": "owner_backup_restore_plan",
+      "at": "2026-12-17T15:53:32Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp-recovery-work\\owner-local-backup\\owner_backup.py",
+        "restore-plan",
+        "E:\\dvp-recovery-work\\owner-backups\\owner-backup-full-20261217T155325Z-bj600f48.zip.enc",
+        "--config",
+        "E:\\dvp-recovery-work\\owner-secrets\\config.json"
+      ],
+      "exit": 0,
+      "ms": 262,
+      "ok": true,
+      "stdout": "Restore plan for owner-backup-full-20261217T155325Z-bj600f48.zip.enc\n  1. Verified now: 34 files, sha256 29e54b61f60e0bda...\n     class full, encrypted yes; counts {\"attachment_bytes\": 24576, \"attachments\": 6, \"audit\": 5, \"companies\": 6, \"deleted_in_increment\": 0, \"dispatches\": 33, \"duplicates_merged\": 0, \"emails\": 3, \"publications\": 3, \"quotations\": 14, \"reques\n  2. Keep this archive where it is; it is the only copy of these bytes.\n  3. On the engineer server, stop the bridge and the owner console:\n       schtasks /End /TN \"RFQ Bridge\"        (or stop the service you use)\n  4. Copy the live database aside before touching it:\n       copy rfq.sqlite3 rfq.sqlite3.before-restore-20261217T155332Z\n  5. Extract into a scratch folder and verify every file on Windows:\n       python tools/owner-backup/owner_backup.py verify \"E:\\dvp-recovery-work\\owner-backups\\owner-backup-full-20261217T155325Z-bj600f48.zip.enc\"\n  6. Restore order: database first, then blobs/<xx>/<sha256> into the attachment\n     store, then start the bridge and compare counts with manifest.json.\n  7. Re-run `owner_backup.py verify` and open the dashboard; confirm the request\n     count and attachment count match the manifest before announcing recovery.\n  Full runbook: docs/rc2/OWNER_LOCAL_BACKUP.md and docs/rc2/*RESTORE* (engine side).\n",
+      "stderr": ""
+    },
+    {
+      "step": "decrypt_with_packaged_module",
+      "at": "2026-12-17T15:53:32Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "-c",
+        "import sys,json;from pathlib import Path;sys.path.insert(0, sys.argv[1]);import owner_backup as ob;ob.decrypt_file(Path(sys.argv[2]), Path(sys.argv[3]), ob.load_key(Path(sys.argv[4])));print(json.dumps({\"bytes\": Path(sys.argv[3]).stat().st_size}))",
+        "E:\\dvp-recovery-work\\owner-local-backup",
+        "E:\\dvp-recovery-work\\owner-backups\\owner-backup-full-20261217T155325Z-bj600f48.zip.enc",
+        "E:\\dvp-recovery-work\\owner-backup-full-20261217T155325Z-bj600f48.zip",
+        "E:\\dvp-recovery-work\\owner-secrets\\backup.key"
+      ],
+      "exit": 0,
+      "ms": 143,
+      "ok": true,
+      "stdout": "{\"bytes\": 28925}\n",
+      "stderr": ""
+    },
+    {
+      "step": "second_extraction_verified",
+      "at": "2026-12-17T15:53:33Z",
+      "exit": 0,
+      "ok": 532
+    },
+    {
+      "step": "init-db-B",
+      "at": "2026-12-17T15:53:36Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp-recovery-work\\engineer-b\\db\\init-db.py",
+        "--data-dir",
+        "E:\\dvp-recovery-work\\B-data"
+      ],
+      "exit": 0,
+      "ms": 3398,
+      "ok": true,
+      "stdout": "database : E:\\dvp-recovery-work\\B-data\\rfq.sqlite3\ntables   : 32 (expected at least 25)\nintegrity: ok\nresult   : ok\n",
+      "stderr": ""
+    },
+    {
+      "step": "init_store",
+      "at": "2026-12-17T15:53:36Z",
+      "label": "B",
+      "tables": 33,
+      "stdout": "database : E:\\dvp-recovery-work\\B-data\\rfq.sqlite3\ntables   : 32 (expected at least 25)\nintegrity: ok\nresult   : ok\n"
+    },
+    {
+      "step": "bridge_started",
+      "at": "2026-12-17T15:53:41Z",
+      "port": 64775,
+      "pid": 22880,
+      "log": "bridge-B.log"
+    },
+    {
+      "step": "drill-api:bootstrap",
+      "at": "2026-12-17T15:53:42Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "bootstrap",
+        "--data-dir",
+        "E:\\dvp-recovery-work\\B-data",
+        "--out",
+        "E:\\dvp-recovery-work\\cli-B\\B-cookie.txt",
+        "--base",
+        "http://127.0.0.1:64775"
+      ],
+      "exit": 0,
+      "ms": 1111,
+      "ok": true,
+      "stdout": "{\n  \"step\": \"bootstrap\",\n  \"status\": 303,\n  \"cookie\": \"rfq_owner=<redacted>\",\n  \"redirected_to\": \"http://127.0.0.1:8788/rfq?view=ai\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "drill-api:client",
+      "at": "2026-12-17T15:53:42Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "client",
+        "--cookie",
+        "E:\\dvp-recovery-work\\cli-B\\B-cookie.txt",
+        "--out",
+        "E:\\dvp-recovery-work\\cli-B\\B-token.txt",
+        "--base",
+        "http://127.0.0.1:64775"
+      ],
+      "exit": 0,
+      "ms": 258,
+      "ok": true,
+      "stdout": "{\n  \"step\": \"create_client\",\n  \"status\": 200,\n  \"client\": {\n    \"id\": \"f2fbc4be87e31c92\",\n    \"name\": \"owner-backup (drill)\",\n    \"kind\": \"owner\",\n    \"scopes\": [\n      \"backup.create\",\n      \"backup.download\",\n      \"backup.read\",\n      \"backup.verify\",\n      \"mcp.access\",\n      \"restore.execute\",\n      \"restore.preview\"\n    ],\n    \"platforms\": [],\n    \"platform_mode\": \"all\",\n    \"expires_at\": null,\n    \"rate_limit\": 600,\n    \"token\": \"<redacted>\"\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "config_enabled",
+      "at": "2026-12-17T15:53:42Z",
+      "status": 200,
+      "enabled": true
+    },
+    {
+      "step": "restore_preview",
+      "at": "2026-12-17T15:53:43Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "call",
+        "restore_preview",
+        "--base",
+        "http://127.0.0.1:64775",
+        "--token",
+        "E:\\dvp-recovery-work\\cli-B\\B-token.txt",
+        "--json",
+        "{\"path\": \"E:\\\\dvp-recovery-work\\\\owner-backup-full-20261217T155325Z-bj600f48.zip\", \"mode\": \"full\"}"
+      ],
+      "exit": 0,
+      "ms": 1064,
+      "ok": true,
+      "stdout": "-0011:SUP-0011\",\n      \"RFQ-0011:SUP-0012\",\n      \"RFQ-0011:SUP-0013\",\n      \"RFQ-0011:SUP-0014\",\n      \"RFQ-0012:SUP-0012\",\n      \"RFQ-0012:SUP-0013\"\n    ],\n    \"attachments\": [\n      \"RFQ-0004/ar/0\",\n      \"RFQ-0004/en/1\",\n      \"RFQ-0008/ar/0\",\n      \"RFQ-0008/en/1\",\n      \"RFQ-0012/ar/0\",\n      \"RFQ-0012/en/1\"\n    ]\n  },\n  \"missing_attachments\": [],\n  \"prohibitions\": {\n    \"imports_send_or_publish\": [],\n    \"email_dispatch\": false,\n    \"external_publish\": false,\n    \"credential_restore\": false,\n    \"master_secret_restore\": false,\n    \"audit_delete\": false,\n    \"record_delete\": false,\n    \"soft_delete_marker\": \"collection=deleted\",\n    \"refused_tables\": [\n      \"accounts\",\n      \"approvals\",\n      \"backup_jobs\",\n      \"client_secrets\",\n      \"clients\",\n      \"controls\",\n      \"idempotency\",\n      \"login_attempts\",\n      \"oauth_clients\",\n      \"oauth_codes\",\n      \"oauth_tokens\",\n      \"oauth_tx\",\n      \"sessions\",\n      \"settings\",\n      \"transfer_tickets\",\n      \"transfer_usage\"\n    ],\n    \"forced_email_states\": [\n      \"draft\",\n      \"held\",\n      \"cancelled\"\n    ]\n  },\n  \"writes\": 0,\n  \"intake\": {\n    \"layout\": \"rc2a-portable\",\n    \"converted\": true,\n    \"source\": {\n      \"sha256\": \"29e54b61f60e0bdaa11fba8d24471a257952d922858ec6ecc19cb47a16944ae9\",\n      \"bytes\": 28925,\n      \"backup_id\": \"bk-20261217T155327Z-bcce8a3f\",\n      \"kind\": \"full\",\n      \"schema_version\": 1,\n      \"created_at\": 1797522807\n    },\n    \"derived_sha256\": \"98347fbaadcc2b4a4da69c76b3ee0fa34b5f08a942c60e5ba1b37d577a7d90a2\",\n    \"requests\": 11,\n    \"records\": 11,\n    \"refused_records\": [],\n    \"relations\": {\n      \"attachments\": 6,\n      \"dispatches\": 33,\n      \"emails\": 3,\n      \"quotations\": 14,\n      \"supplier_contacts\": 7,\n      \"suppliers\": 20\n    },\n    \"attachments\": 6,\n    \"deletions\": {\n      \"count\": 0,\n      \"ids\": [],\n      \"carried\": false,\n      \"source\": null,\n      \"soft_deleted_in_archive\": 1\n    },\n    \"not_carried\": {\n      \"RESTORE_GUIDE.txt\": \"a document for the operator, not a payload\",\n      \"RFQ_Master_Report.xlsx\": \"the human-readable workbook; it is not restored as data\",\n      \"audit.json\": \"the source installation's audit slice; the destination keeps its own audit and never imports another one\",\n      \"companies.json\": \"a derived view of the exported requests; the engine re-derives nothing from it and the records carry the company themselves\",\n      \"platforms.json\": \"the connector registry is operator configuration, not data\",\n      \"publications.json\": \"external publication ids travel inside each record's reporting metadata; nothing is republished\",\n      \"requests.csv\": \"the same rows as requests.json, flattened for a spreadsheet\",\n      \"revisions.json\": \"draft version history is owned by the destination installation\"\n    },\n    \"incremental\": null,\n    \"note\": \"Prepared for one restore call from an RC.2-A portable archive. The original artifact is unchanged and remains the copy of record; this file is deleted when the call returns.\"\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "restore_apply",
+      "at": "2026-12-17T15:53:45Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "call",
+        "restore_apply",
+        "--base",
+        "http://127.0.0.1:64775",
+        "--token",
+        "E:\\dvp-recovery-work\\cli-B\\B-token.txt",
+        "--json",
+        "{\"path\": \"E:\\\\dvp-recovery-work\\\\owner-backup-full-20261217T155325Z-bj600f48.zip\", \"mode\": \"full\", \"confirm\": \"29e54b61f60e0bdaa11fba8d24471a257952d922858ec6ecc19cb47a16944ae9\"}"
+      ],
+      "exit": 0,
+      "ms": 1653,
+      "ok": true,
+      "stdout": "     \"dispatches_without_request\": [],\n      \"contacts_without_supplier\": []\n    },\n    \"orphan_count\": 0,\n    \"unmatched_attachments\": [],\n    \"unmatched_attachment_count\": 0\n  },\n  \"prohibitions\": {\n    \"imports_send_or_publish\": [],\n    \"email_dispatch\": false,\n    \"external_publish\": false,\n    \"credential_restore\": false,\n    \"master_secret_restore\": false,\n    \"audit_delete\": false,\n    \"record_delete\": false,\n    \"soft_delete_marker\": \"collection=deleted\",\n    \"refused_tables\": [\n      \"accounts\",\n      \"approvals\",\n      \"backup_jobs\",\n      \"client_secrets\",\n      \"clients\",\n      \"controls\",\n      \"idempotency\",\n      \"login_attempts\",\n      \"oauth_clients\",\n      \"oauth_codes\",\n      \"oauth_tokens\",\n      \"oauth_tx\",\n      \"sessions\",\n      \"settings\",\n      \"transfer_tickets\",\n      \"transfer_usage\"\n    ],\n    \"forced_email_states\": [\n      \"draft\",\n      \"held\",\n      \"cancelled\"\n    ]\n  },\n  \"deletions\": {\n    \"requested\": 0,\n    \"source\": null,\n    \"apply\": [],\n    \"applied\": [],\n    \"skipped\": [],\n    \"skip_count\": 0,\n    \"deferred\": null,\n    \"ids\": []\n  },\n  \"writes\": 94,\n  \"intake\": {\n    \"layout\": \"rc2a-portable\",\n    \"converted\": true,\n    \"source\": {\n      \"sha256\": \"29e54b61f60e0bdaa11fba8d24471a257952d922858ec6ecc19cb47a16944ae9\",\n      \"bytes\": 28925,\n      \"backup_id\": \"bk-20261217T155327Z-bcce8a3f\",\n      \"kind\": \"full\",\n      \"schema_version\": 1,\n      \"created_at\": 1797522807\n    },\n    \"derived_sha256\": \"98347fbaadcc2b4a4da69c76b3ee0fa34b5f08a942c60e5ba1b37d577a7d90a2\",\n    \"requests\": 11,\n    \"records\": 11,\n    \"refused_records\": [],\n    \"relations\": {\n      \"attachments\": 6,\n      \"dispatches\": 33,\n      \"emails\": 3,\n      \"quotations\": 14,\n      \"supplier_contacts\": 7,\n      \"suppliers\": 20\n    },\n    \"attachments\": 6,\n    \"deletions\": {\n      \"count\": 0,\n      \"ids\": [],\n      \"carried\": false,\n      \"source\": null,\n      \"soft_deleted_in_archive\": 1\n    },\n    \"not_carried\": {\n      \"RESTORE_GUIDE.txt\": \"a document for the operator, not a payload\",\n      \"RFQ_Master_Report.xlsx\": \"the human-readable workbook; it is not restored as data\",\n      \"audit.json\": \"the source installation's audit slice; the destination keeps its own audit and never imports another one\",\n      \"companies.json\": \"a derived view of the exported requests; the engine re-derives nothing from it and the records carry the company themselves\",\n      \"platforms.json\": \"the connector registry is operator configuration, not data\",\n      \"publications.json\": \"external publication ids travel inside each record's reporting metadata; nothing is republished\",\n      \"requests.csv\": \"the same rows as requests.json, flattened for a spreadsheet\",\n      \"revisions.json\": \"draft version history is owned by the destination installation\"\n    },\n    \"incremental\": null,\n    \"note\": \"Prepared for one restore call from an RC.2-A portable archive. The original artifact is unchanged and remains the copy of record; this file is deleted when the call returns.\"\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "verify_A_archive_B",
+      "at": "2026-12-17T15:53:45Z",
+      "command": [
+        "C:\\Users\\lenovo\\AppData\\Local\\hermes\\installs\\85b121e35e6ee151\\environments\\a832713d58024431bcfcf81308ccbbbe\\venv\\Scripts\\python.exe",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\packaged\\scripts\\drill_api.py",
+        "verify",
+        "--data-dir",
+        "E:\\dvp-recovery-work\\A-data",
+        "--data-dir-b",
+        "E:\\dvp-recovery-work\\B-data",
+        "--seed",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\recovery\\evidence\\q5\\A-seed.json",
+        "--archive",
+        "E:\\dvp-recovery-work\\owner-backup-full-20261217T155325Z-bj600f48.zip",
+        "--out",
+        "E:\\dvp made in egypt\\rc2-recovery\\qa\\rc2\\recovery\\evidence\\q5\\25-verify.json"
+      ],
+      "exit": 0,
+      "ms": 193,
+      "ok": true,
+      "stdout": "publications\": 3\n  },\n  \"attachments\": {\n    \"rows_a\": 6,\n    \"rows_b\": 6,\n    \"checked\": 6,\n    \"byte_identical\": 6,\n    \"mismatches\": [],\n    \"missing\": []\n  },\n  \"soft_deleted\": {\n    \"a_soft_deleted\": [\n      \"RFQ-0007\"\n    ],\n    \"b_soft_deleted\": [],\n    \"archive_manifest_soft_deleted\": 1,\n    \"archive_carries_deleted_json\": [\n      \"RFQ-0007\"\n    ],\n    \"carried_not_as_live_row\": true,\n    \"not_resurrected_on_b\": true\n  },\n  \"emails_by_state\": {\n    \"a\": {\n      \"draft\": 1,\n      \"held\": 1,\n      \"sent\": 1\n    },\n    \"b\": {\n      \"draft\": 1,\n      \"held\": 2\n    },\n    \"unsafe_states_on_b\": {},\n    \"coerced_on_restore\": [\n      \"sent\"\n    ]\n  },\n  \"side_effects\": {\n    \"send_or_publish_audit_rows_on_b\": [],\n    \"count\": 0\n  },\n  \"counts\": {\n    \"a\": {\n      \"central_drafts\": 12,\n      \"central_versions\": 12,\n      \"central_events\": 12,\n      \"suppliers\": 20,\n      \"supplier_contacts\": 7,\n      \"dispatches\": 36,\n      \"quotations\": 17,\n      \"emails\": 3,\n      \"attachments\": 6,\n      \"audit\": 10,\n      \"publications\": null,\n      \"platforms\": 0,\n      \"clients\": 1,\n      \"approvals\": 1,\n      \"settings\": 6\n    },\n    \"b\": {\n      \"central_drafts\": 11,\n      \"central_versions\": 11,\n      \"central_events\": 11,\n      \"suppliers\": 20,\n      \"supplier_contacts\": 7,\n      \"dispatches\": 33,\n      \"quotations\": 14,\n      \"emails\": 3,\n      \"attachments\": 6,\n      \"audit\": 5,\n      \"publications\": null,\n      \"platforms\": 0,\n      \"clients\": 1,\n      \"approvals\": 0,\n      \"settings\": 6,\n      \"restore_journal\": 1\n    },\n    \"archive_manifest\": {\n      \"attachment_bytes\": 24576,\n      \"attachments\": 6,\n      \"audit\": 5,\n      \"companies\": 6,\n      \"deleted_in_increment\": 0,\n      \"dispatches\": 33,\n      \"duplicates_merged\": 0,\n      \"emails\": 3,\n      \"publications\": 3,\n      \"quotations\": 14,\n      \"requests\": 11,\n      \"revisions\": 11,\n      \"selected_records\": 11,\n      \"soft_deleted\": 1,\n      \"supplier_contacts\": 7,\n      \"suppliers\": 20\n    }\n  },\n  \"audit_tail_b\": [\n    {\n      \"client\": \"restore\",\n      \"tool\": \"restore.execute\",\n      \"ok\": 1,\n      \"detail\": \"journal d0ab45b1e56aa354 {'requests': 11, 'suppliers': 20, 'supplier_contacts': 7, 'dispatches': 33, 'quotations': 14, 'emails': 3, 'attachments': 6} deletions 0\"\n    },\n    {\n      \"client\": \"f2fbc4be87e31c92\",\n      \"tool\": \"restore_apply\",\n      \"ok\": 1,\n      \"detail\": \"ok\"\n    },\n    {\n      \"client\": \"f2fbc4be87e31c92\",\n      \"tool\": \"restore_preview\",\n      \"ok\": 1,\n      \"detail\": \"ok\"\n    },\n    {\n      \"client\": \"bridge\",\n      \"tool\": \"authorization_mode\",\n      \"ok\": 1,\n      \"detail\": \"local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them\"\n    },\n    {\n      \"client\": \"bridge\",\n      \"tool\": \"authorization_mode\",\n      \"ok\": 1,\n      \"detail\": \"local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them\"\n    }\n  ]\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": "bridges_stopped",
+      "at": "2026-12-17T15:53:45Z"
+    }
+  ]
+}

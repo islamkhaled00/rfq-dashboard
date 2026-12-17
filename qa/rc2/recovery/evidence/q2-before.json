@@ -1,0 +1,348 @@
+{
+  "archive": {
+    "bytes": 14569,
+    "manifest_counts": {
+      "attachment_bytes": 53,
+      "attachments": 1,
+      "audit": 0,
+      "companies": 1,
+      "deleted_in_increment": 0,
+      "dispatches": 0,
+      "duplicates_merged": 0,
+      "emails": 2,
+      "publications": 3,
+      "quotations": 0,
+      "requests": 1,
+      "revisions": 1,
+      "selected_records": 1,
+      "soft_deleted": 0,
+      "supplier_contacts": 0,
+      "suppliers": 0
+    },
+    "manifest_declared_publications": 3,
+    "manifest_schema_version": 1,
+    "path_name": "bk-20261217T150315Z-91d03a2a.zip",
+    "sha256": "c67e75a9ad09ea901d7f470edfe1ab0b21b766c4e10e9d46d73d87d896edc8d2"
+  },
+  "archive_publications_json": [
+    {
+      "error": "",
+      "external_id": "EG-EXT-9001",
+      "platform": "made-eg",
+      "published": true,
+      "published_at": "2026-03-15T09:00:00Z",
+      "rfq_id": "MP-1",
+      "source": "delivery",
+      "status": "published",
+      "url": "https://www.made-in-egypt.example/rfq/MP-1"
+    },
+    {
+      "error": "",
+      "external_id": "SA-EXT-4242",
+      "platform": "tenders-sa",
+      "published": false,
+      "published_at": "2026-03-16T11:30:00Z",
+      "rfq_id": "MP-1",
+      "source": "delivery",
+      "status": "unpublished",
+      "url": "https://tenders.sa.example/rfq/MP-1"
+    },
+    {
+      "error": "platform permission not configured",
+      "external_id": "EG-EXT-9001",
+      "platform": "made-ae",
+      "published": false,
+      "published_at": "",
+      "rfq_id": "MP-1",
+      "source": "delivery",
+      "status": "failed",
+      "url": ""
+    }
+  ],
+  "archive_records_entry_delivery": [
+    {
+      "error": "",
+      "externalId": "EG-EXT-9001",
+      "platformId": "made-eg",
+      "published": true,
+      "publishedAt": "2026-03-15T09:00:00Z",
+      "status": "published",
+      "url": "https://www.made-in-egypt.example/rfq/MP-1"
+    },
+    {
+      "error": "",
+      "externalId": "SA-EXT-4242",
+      "platformId": "tenders-sa",
+      "published": false,
+      "publishedAt": "2026-03-16T11:30:00Z",
+      "status": "unpublished",
+      "url": "https://tenders.sa.example/rfq/MP-1"
+    },
+    {
+      "error": "platform permission not configured",
+      "externalId": "",
+      "platformId": "made-ae",
+      "published": false,
+      "status": "failed",
+      "url": ""
+    }
+  ],
+  "attachments_preserved": true,
+  "delivery_identical": [
+    false,
+    false,
+    false
+  ],
+  "delivery_survival": [
+    {
+      "identical": false,
+      "platform": "made-ae",
+      "restored": null,
+      "source": {
+        "error": "platform permission not configured",
+        "externalId": "",
+        "platformId": "made-ae",
+        "published": false,
+        "publishedAt": "",
+        "status": "failed",
+        "url": ""
+      }
+    },
+    {
+      "identical": false,
+      "platform": "made-eg",
+      "restored": null,
+      "source": {
+        "error": "",
+        "externalId": "EG-EXT-9001",
+        "platformId": "made-eg",
+        "published": true,
+        "publishedAt": "2026-03-15T09:00:00Z",
+        "status": "published",
+        "url": "https://www.made-in-egypt.example/rfq/MP-1"
+      }
+    },
+    {
+      "identical": false,
+      "platform": "tenders-sa",
+      "restored": null,
+      "source": {
+        "error": "",
+        "externalId": "SA-EXT-4242",
+        "platformId": "tenders-sa",
+        "published": false,
+        "publishedAt": "2026-03-16T11:30:00Z",
+        "status": "unpublished",
+        "url": "https://tenders.sa.example/rfq/MP-1"
+      }
+    }
+  ],
+  "email_ids_preserved": true,
+  "email_states": {
+    "restored": [
+      "held",
+      "held"
+    ],
+    "source": [
+      "sent",
+      "held"
+    ]
+  },
+  "intake": {
+    "converted": true,
+    "derived_sha256": "57de8d87e9790f54942908d05024c14b265f52dc59784d6ccd4a60a2710d5034",
+    "layout": "rc2a-portable",
+    "not_carried": {
+      "RESTORE_GUIDE.txt": "a document for the operator, not a payload",
+      "RFQ_Master_Report.xlsx": "the human-readable workbook; it is not restored as data",
+      "audit.json": "the source installation's audit slice; the destination keeps its own audit and never imports another one",
+      "companies.json": "a derived view of the exported requests; the engine re-derives nothing from it and the records carry the company themselves",
+      "platforms.json": "the connector registry is operator configuration, not data",
+      "publications.json": "external publication ids travel inside each record's reporting metadata; nothing is republished",
+      "requests.csv": "the same rows as requests.json, flattened for a spreadsheet",
+      "revisions.json": "draft version history is owned by the destination installation"
+    },
+    "relations": {
+      "attachments": 1,
+      "dispatches": 0,
+      "emails": 2,
+      "quotations": 0,
+      "supplier_contacts": 0,
+      "suppliers": 0
+    },
+    "source_sha256": "c67e75a9ad09ea901d7f470edfe1ab0b21b766c4e10e9d46d73d87d896edc8d2"
+  },
+  "journal": {
+    "archive_sha256": "57de8d87e9790f54942908d05024c14b265f52dc59784d6ccd4a60a2710d5034",
+    "id": "cf1da718edec5b55",
+    "source_sha256": null
+  },
+  "platforms": {
+    "restored_delivery_platforms": [],
+    "restored_targets": [],
+    "source": [
+      "made-eg",
+      "tenders-sa",
+      "made-ae"
+    ],
+    "source_delivery_platforms": [
+      "made-ae",
+      "made-eg",
+      "tenders-sa"
+    ]
+  },
+  "preview": {
+    "conflicts": [],
+    "publications": null,
+    "totals": {
+      "create": 4,
+      "skip": 0,
+      "update": 0
+    },
+    "warnings": [
+      {
+        "code": "restore_email_state_downgraded",
+        "detail": "state 'sent' is restored as held so no transport can reopen it",
+        "id": "MAIL-1"
+      }
+    ]
+  },
+  "record_body_preserved": true,
+  "reporting_preserved": true,
+  "restore": {
+    "counts": {
+      "attachments": 1,
+      "dispatches": 0,
+      "emails": 2,
+      "quotations": 0,
+      "requests": 1,
+      "supplier_contacts": 0,
+      "suppliers": 0
+    },
+    "journal_id": "cf1da718edec5b55",
+    "writes": 4
+  },
+  "restored": {
+    "approved_hash": null,
+    "attachments": [
+      {
+        "language": "ar",
+        "name": "offer.pdf",
+        "rfq_id": "MP-1",
+        "sha256": "9aa8568e5b18b86e9aad1bdb355b7a38df036dfebba5ed4f1a30ad0fe6a13595",
+        "size": 53,
+        "slot": 0
+      }
+    ],
+    "collection": "active",
+    "content_hash": "db2d270537cf9883c4765b859d588d906f6d5dd8ff1128d82323b54f8b004686",
+    "delivery": [],
+    "emails": [
+      {
+        "dedupe": "91aaa0c446cb8b272d03d6e264d47a9f0c83e5032a3a0a12e6368e1745777f1c",
+        "id": "MAIL-1",
+        "rfq_id": "MP-1",
+        "state": "held",
+        "subject": "طلب عرض سعر"
+      },
+      {
+        "dedupe": "c7970c6440a23622c897a769293427b14b66537cf5cf96941c4e6d280dcbd0a4",
+        "id": "MAIL-2",
+        "rfq_id": "MP-1",
+        "state": "held",
+        "subject": "تذكير"
+      }
+    ],
+    "ids": [
+      "MP-1"
+    ],
+    "record_body_sha256": "e3bd79f7cc70464650684db82cb55d043df352704e521446b7c33efebcdbc285",
+    "record_status": "pending",
+    "reporting": {
+      "platformId": "made-eg",
+      "publishedAt": "2026-03-15T09:00:00Z",
+      "reference": "EG-EXT-9001"
+    },
+    "revision": 1,
+    "revisions": 1,
+    "status": "pending_review",
+    "targets": []
+  },
+  "source": {
+    "approved_hash": "db2d270537cf9883c4765b859d588d906f6d5dd8ff1128d82323b54f8b004686",
+    "attachments": [
+      {
+        "language": "ar",
+        "name": "offer.pdf",
+        "rfq_id": "MP-1",
+        "sha256": "9aa8568e5b18b86e9aad1bdb355b7a38df036dfebba5ed4f1a30ad0fe6a13595",
+        "size": 53,
+        "slot": 0
+      }
+    ],
+    "collection": "active",
+    "content_hash": "db2d270537cf9883c4765b859d588d906f6d5dd8ff1128d82323b54f8b004686",
+    "delivery": [
+      {
+        "error": "",
+        "externalId": "EG-EXT-9001",
+        "platformId": "made-eg",
+        "published": true,
+        "publishedAt": "2026-03-15T09:00:00Z",
+        "status": "published",
+        "url": "https://www.made-in-egypt.example/rfq/MP-1"
+      },
+      {
+        "error": "",
+        "externalId": "SA-EXT-4242",
+        "platformId": "tenders-sa",
+        "published": false,
+        "publishedAt": "2026-03-16T11:30:00Z",
+        "status": "unpublished",
+        "url": "https://tenders.sa.example/rfq/MP-1"
+      },
+      {
+        "error": "platform permission not configured",
+        "externalId": "",
+        "platformId": "made-ae",
+        "published": false,
+        "status": "failed",
+        "url": ""
+      }
+    ],
+    "emails": [
+      {
+        "dedupe": "dedupe-mp-1",
+        "id": "MAIL-1",
+        "rfq_id": "MP-1",
+        "state": "sent",
+        "subject": "طلب عرض سعر"
+      },
+      {
+        "dedupe": "dedupe-mp-2",
+        "id": "MAIL-2",
+        "rfq_id": "MP-1",
+        "state": "held",
+        "subject": "تذكير"
+      }
+    ],
+    "ids": [
+      "MP-1"
+    ],
+    "record_body_sha256": "e3bd79f7cc70464650684db82cb55d043df352704e521446b7c33efebcdbc285",
+    "record_status": "pending",
+    "reporting": {
+      "platformId": "made-eg",
+      "publishedAt": "2026-03-15T09:00:00Z",
+      "reference": "EG-EXT-9001"
+    },
+    "revision": 1,
+    "revisions": 1,
+    "status": "approved",
+    "targets": [
+      "made-eg",
+      "tenders-sa",
+      "made-ae"
+    ]
+  }
+}

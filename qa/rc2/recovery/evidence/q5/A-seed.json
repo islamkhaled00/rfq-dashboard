@@ -1,0 +1,62 @@
+{
+  "data_dir": "E:\\dvp-recovery-work\\A-data",
+  "rfqs": 12,
+  "suppliers": 20,
+  "platforms": [
+    "made-eg",
+    "tenders-sa",
+    "made-ae"
+  ],
+  "attachment_bytes": {
+    "RFQ-0004:ar:0": {
+      "sha256": "0a4ce6df8d357ae926ab7c1c3f4e64b855c23572ed75709c0b77eb82d1ba83d4",
+      "size": 3968,
+      "path": "E:\\dvp-recovery-work\\A-data\\blobs\\0a\\0a4ce6df8d357ae926ab7c1c3f4e64b855c23572ed75709c0b77eb82d1ba83d4"
+    },
+    "RFQ-0004:en:1": {
+      "sha256": "a18d9afd6f7d081b56ad462da1f98869e1b048993d36c5d663f3882022186ff3",
+      "size": 3968,
+      "path": "E:\\dvp-recovery-work\\A-data\\blobs\\a1\\a18d9afd6f7d081b56ad462da1f98869e1b048993d36c5d663f3882022186ff3"
+    },
+    "RFQ-0008:ar:0": {
+      "sha256": "4f236f2e9d6dc892e17641d06eebc7e6574e277bf8ec5f44864cf29e6aa7983e",
+      "size": 4096,
+      "path": "E:\\dvp-recovery-work\\A-data\\blobs\\4f\\4f236f2e9d6dc892e17641d06eebc7e6574e277bf8ec5f44864cf29e6aa7983e"
+    },
+    "RFQ-0008:en:1": {
+      "sha256": "31191f876219dbd7d05f870f02fdf3b62371492602de62657550112e8a4494ce",
+      "size": 4096,
+      "path": "E:\\dvp-recovery-work\\A-data\\blobs\\31\\31191f876219dbd7d05f870f02fdf3b62371492602de62657550112e8a4494ce"
+    },
+    "RFQ-0012:ar:0": {
+      "sha256": "1e2471a421f10fe9a97d55bf34114c31c8f11a16bd44ee4c4831947790d7580d",
+      "size": 4224,
+      "path": "E:\\dvp-recovery-work\\A-data\\blobs\\1e\\1e2471a421f10fe9a97d55bf34114c31c8f11a16bd44ee4c4831947790d7580d"
+    },
+    "RFQ-0012:en:1": {
+      "sha256": "200c24aa61b40b92c7cc0f36ef42daf2769214ebd9f0b1476058d37edf38960f",
+      "size": 4224,
+      "path": "E:\\dvp-recovery-work\\A-data\\blobs\\20\\200c24aa61b40b92c7cc0f36ef42daf2769214ebd9f0b1476058d37edf38960f"
+    }
+  },
+  "counts": {
+    "central_drafts": 12,
+    "central_versions": 12,
+    "central_events": 12,
+    "suppliers": 20,
+    "supplier_contacts": 7,
+    "dispatches": 36,
+    "quotations": 17,
+    "emails": 3,
+    "attachments": 6,
+    "audit": 1,
+    "platforms": 0,
+    "settings": 4,
+    "soft_deleted": 1,
+    "emails_by_state": {
+      "draft": 1,
+      "held": 1,
+      "sent": 1
+    }
+  }
+}

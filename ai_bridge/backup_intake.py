@@ -93,8 +93,11 @@ NOT_CARRIED = {
     'audit.json': 'the source installation\'s audit slice; the destination keeps its own audit '
                   'and never imports another one',
     'revisions.json': 'draft version history is owned by the destination installation',
-    'publications.json': 'external publication ids travel inside each record\'s reporting '
-                         'metadata; nothing is republished',
+    'publications.json': "a *derived report* of each record's delivery list, and not the copy of "
+                         "record: it falls back to reporting.reference when an entry has no "
+                         "external id, so it is reported as not carried while the verbatim "
+                         "delivery list travels inside each record entry and is what a restore "
+                         "writes back. Nothing is republished",
     'platforms.json': 'the connector registry is operator configuration, not data',
     'RFQ_Master_Report.xlsx': 'the human-readable workbook; it is not restored as data',
     'RESTORE_GUIDE.txt': 'a document for the operator, not a payload',
@@ -343,6 +346,11 @@ def _write_view(source, extracted, root, manifest, source_digest, source_size, d
                     'revision': entry.get('revision'), 'status': entry.get('status'),
                     'updated_at': entry.get('updated_at'),
                     'platforms': entry.get('platforms') or [],
+                    # Publication provenance travels verbatim: the per-platform external ids,
+                    # urls, statuses and publish instants a restore used to lose. The derived
+                    # ``publications.json`` report is *not* used because it falls back to
+                    # ``reporting.reference`` for an entry with no external id.
+                    'delivery': entry.get('delivery') or [],
                     'source_ids': entry.get('source_ids') or [entry['id']]}
             if stored:
                 writer.write(',')
