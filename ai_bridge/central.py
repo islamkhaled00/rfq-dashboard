@@ -101,7 +101,16 @@ def validate_record(value):
   for markup in strings:
    if type(markup) is not str or text_length(markup)>60000:raise ValueError('HTML size')
    parser=ContentCheck(convert_charrefs=True);parser.feed(markup);parser.close()
-  if kind=='supplier_request':_validate_supplier_request(value)
+  if kind=='supplier_request':
+      # The dashboard renders one form component for both registers and posts its supplier
+      # fields as a nested block; the stored contract is flat. Lift the block before
+      # validating so the client shape is accepted without a second model.
+      nested = value.get('supplier')
+      if isinstance(nested, dict):
+          for key, item in nested.items():
+              if isinstance(key, str) and key not in value:
+                  value[key] = item
+      _validate_supplier_request(value)
   return value
  except BridgeError:raise
  except (ValueError,TypeError,KeyError,AttributeError):raise BridgeError(422,'Invalid or active draft snapshot') from None
