@@ -865,6 +865,20 @@ function requestPanel(cfg) {
       const area = node('desc-' + language);
       if (area) area.innerHTML = cleanHtml(entry ? (entry.description || {})[language] || '' : '');
     }
+    // The offer's own fields, when this panel has them. received_at defaults to today on a
+    // new request: that is the one of them this page can honestly fill by itself.
+    if (cfg.type === 'supplier_request') {
+      for (const field of ['contact', 'products']) {
+        for (const language of ['ar', 'en']) {
+          const input = node(field + '-' + language);
+          if (input) input.value = entry ? String((entry[field] || {})[language] || '') : '';
+        }
+      }
+      for (const field of ['email', 'phone', 'whatsapp', 'website', 'source_platform']) {
+        set(field.replace('_', '-'), entry ? String(entry[field] || '') : '');
+      }
+      set('received-at', entry ? String(entry.received_at || '') : new Date().toISOString().slice(0, 10));
+    }
     if (node('editor-title')) {
       node('editor-title').textContent = entry
         ? 'Editing ' + entry.id + ' at revision ' + entry.revision
@@ -975,8 +989,9 @@ function requestPanel(cfg) {
           ' over ' + (data.bridge_route || 'the bridge route') +
           ' · the type is applied by the ' + (data.type_filtered_by || 'console') +
           ' (' + (data.type_source || 'no discriminator') + ')' +
-          (Number.isFinite(Number(other)) ? ' · ' + other + ' ' +
-            (cfg.type === 'supplier_request' ? 'RFQ' : 'supplier request') + '(s) also stored' : '') +
+          (typeof other === 'number' && Number.isFinite(other)
+            ? ' · ' + other + ' ' + (cfg.type === 'supplier_request' ? 'RFQ' : 'supplier request') + '(s) also stored'
+            : '') +
           (data.probe && data.probe.available === false
             ? ' · /api/ai/supplier-requests: ' + data.probe.status + ' ' + data.probe.error : '');
       }
@@ -1122,6 +1137,15 @@ function requestPanel(cfg) {
       body[field] = { ar: value(field + '-ar'), en: value(field + '-en') };
     }
     body.description = { ar: richHtml(id('desc-ar')), en: richHtml(id('desc-en')) };
+    if (cfg.type === 'supplier_request') {
+      for (const field of ['contact', 'products']) {
+        body[field] = { ar: value(field + '-ar'), en: value(field + '-en') };
+      }
+      for (const field of ['email', 'phone', 'whatsapp', 'website', 'source_platform']) {
+        body[field] = value(field.replace('_', '-'));
+      }
+      body.received_at = value('received-at');
+    }
     if (!body.id) delete body.id;
     try {
       const saved = await api(cfg.api, { method: 'POST', body });
@@ -1513,11 +1537,35 @@ function asList(value) {
 }
 
 /**
+ * The offer's own fields — the ones a supplier request carries and an RFQ does not.
+ *
+ * `ai_bridge/central.py:_validate_supplier_request` requires every one of them by name, so the
+ * panel asks for them instead of letting the bridge refuse the save after the fact. They are the
+ * supplier's details, which means no default is invented for anything but the date the console
+ * received the request.
+ */
+function offerFieldsHtml(p) {
+  const id = (name) => '"' + p + '-' + name + '"';
+  return '<div class="row"><input id=' + id('contact-ar') + ' dir="rtl" placeholder="جهة الاتصال (عربي)" size="34" aria-label="Contact Arabic">'
+    + '<input id=' + id('contact-en') + ' placeholder="contact person (english)" size="34" aria-label="Contact English"></div>'
+    + '<div class="row"><input id=' + id('products-ar') + ' dir="rtl" placeholder="المنتجات (عربي)" size="34" aria-label="Products Arabic">'
+    + '<input id=' + id('products-en') + ' placeholder="products (english)" size="34" aria-label="Products English"></div>'
+    + '<div class="row"><input id=' + id('email') + ' type="email" placeholder="supplier@example.com" size="28" aria-label="Supplier email">'
+    + '<input id=' + id('phone') + ' placeholder="+20 100 000 0000" size="18" aria-label="Supplier phone">'
+    + '<input id=' + id('whatsapp') + ' placeholder="whatsapp" size="18" aria-label="Supplier whatsapp"></div>'
+    + '<div class="row"><input id=' + id('website') + ' placeholder="https://supplier.example (optional)" size="34" aria-label="Supplier website">'
+    + '<input id=' + id('source-platform') + ' placeholder="source platform, e.g. made-eg" size="22" aria-label="Source platform">'
+    + '<label class="muted" for=' + id('received-at') + '>received</label>'
+    + '<input id=' + id('received-at') + ' type="date" aria-label="Received on"></div>';
+}
+
+/**
  * One request panel, rendered from the shared definition.
  *
  * `prefix` is the only thing that differs between the RFQ panel and the supplier-request panel,
  * which is the point: the structure, the controls and the ids are the same, so a test that runs
- * against one runs against the other, and a fix to one is a fix to both.
+ * against one runs against the other, and a fix to one is a fix to both. A supplier request adds
+ * its own offer fields (see `offerFieldsHtml`) because the bridge requires them.
  */
 function requestPanelHtml(cfg) {
   const p = cfg.prefix;
@@ -1566,6 +1614,7 @@ function requestPanelHtml(cfg) {
     + '<input id="' + p + '-sector-en" placeholder="sector (english)" size="34" aria-label="Sector English"></div>'
     + '<div class="row"><input id="' + p + '-location-ar" dir="rtl" placeholder="الموقع (عربي)" size="34" aria-label="Location Arabic">'
     + '<input id="' + p + '-location-en" placeholder="location (english)" size="34" aria-label="Location English"></div>'
+    + (cfg.type === 'supplier_request' ? offerFieldsHtml(p) : '')
     + '<label class="muted" for="' + p + '-desc-en">description (english) — rich text</label>'
     + '<div class="row toolbar" data-for="' + p + '-desc-en"><button type="button" data-cmd="bold">B</button>'
     + '<button type="button" data-cmd="italic">I</button>'

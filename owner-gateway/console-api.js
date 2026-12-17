@@ -449,10 +449,13 @@ function refusalOf(response, text) {
     || (raw ? raw.slice(0, 160) : 'bridge_refused')
     || ('HTTP ' + response.status);
   // 401/403 from the bridge is about *this Worker's* credential, not the owner's: it stays a
-  // 502 upstream failure, exactly as it did before this change.
+  // 502 upstream failure, exactly as it did before this change. The bridge's own number is kept
+  // alongside it so a probe can report what actually came back.
   const status = response.status === 401 || response.status === 403 ? 502 : response.status;
-  return new ModuleError(status, String(message).slice(0, 160),
+  const error = new ModuleError(status, String(message).slice(0, 160),
     String((data && (data.detail || '')) || '').slice(0, 160), data);
+  error.bridgeStatus = response.status;
+  return error;
 }
 
 /**
@@ -982,8 +985,17 @@ const RFQ_ID = /^[A-Za-z0-9-]{1,64}$/;
 const SECTOR_ID = /^sec-[a-f0-9]{8,32}$/;
 const RFQ_KINDS = ['supply', 'build', 'industry'];
 const RFQ_FILTER_STATUS = ['draft', 'pending_review', 'pending', 'approved', 'rejected', 'published', 'closed', 'archived'];
-/** What an owner session may approve from the console: the operations the bridge names. */
-const APPROVABLE = ['backup_create', 'delete_rfq', 'restore_rfq'];
+/**
+ * What an owner session may approve from the console: the operations the bridge names.
+ *
+ * Kept in step with `ai_bridge.backup_api.APPROVABLE_TOOLS` by name, because an approval is
+ * filed against - and spent by - one tool name. The mirrored `/api/ai/supplier-requests` family
+ * names its destructive pair `supplier_request_delete` / `supplier_request_restore`, so a
+ * console that only knows `delete_rfq` shows the requirement and then refuses to fill it.
+ * Publication stays out of both lists on purpose: the console decides deletions, not dispatches.
+ */
+const APPROVABLE = ['backup_create', 'delete_rfq', 'restore_rfq',
+  'supplier_request_delete', 'supplier_request_restore'];
 /** The query parameters the bridge's own listing understands. `target` stays as an alias. */
 const RFQ_QUERY_KEYS = ['q', 'status', 'platform', 'sector', 'from', 'to', 'collection', 'limit', 'offset'];
 const RFQ_COLLECTIONS = ['active', 'archived', 'deleted', 'any'];
@@ -1045,10 +1057,21 @@ export function safeRfq(row) {
     record_status: plain(record.status, 16) || 'draft',
     collection: ['active', 'archived', 'deleted'].includes(record.collection) ? record.collection : 'active',
     expiry: plain(record.expiry, 32),
+    // The offer's own fields: an RFQ row simply carries empty ones.
+    contact: bilingual(record.contact),
+    products: bilingual(record.products),
+    email: plain(record.email, 300),
+    phone: plain(record.phone, 40),
+    whatsapp: plain(record.whatsapp, 40),
+    website: plain(record.website, 300),
+    source_platform: plain(record.source_platform, 128),
+    received_at: plain(record.received_at, 32),
     target: plain(reporting.platformId, 64),
     // The dashboard's own field name for the same value: one row carries one platform.
     platform: plain(reporting.platformId, 64),
-    reference: plain(reporting.reference, 256),
+    // A supplier request's number is the record's own `reference` on the mirrored family the
+    // bridge numbers (`central.py:_numbered`); the RFQ side carries it in `reporting`.
+    reference: plain(reporting.reference, 256) || plain(record.reference, 256),
     targets: Array.isArray(source.targets) ? source.targets.filter((t) => typeof t === 'string').slice(0, 40) : [],
     approved: Boolean(source.approved_hash),
     offers: Array.isArray(record.offers) ? record.offers.length : 0,
@@ -1136,11 +1159,30 @@ function supplierRequestId() {
 }
 
 /**
+ * The bridge's own status, when it differs from the one this Worker relays.
+ *
+ * `refusalOf` renames a 401/403 into a 502, because a credential problem is this Worker's
+ * upstream failure and not the owner's request being wrong. The probe still reports what the
+ * bridge said, so "the service key was refused" is never confused with "the route is absent".
+ */
+function upstreamStatusOf(error) {
+  const upstream = Number(error && error.bridgeStatus);
+  return Number.isFinite(upstream) && upstream ? upstream : 0;
+}
+
+/**
  * Does this bridge publish the mirrored `/api/ai/supplier-requests…` family?
  *
- * One measured call, cached briefly per origin: the answer is a property of the bridge revision,
- * not of the request, and a panel that probed on every keystroke would be a load generator. The
- * probe result travels back to the page verbatim, so a `404 Not Found` is visible as such.
+ * One measured call, cached briefly per origin: the answer is a property of the bridge
+ * revision, not of the request, and a panel that probed on every keystroke would be a load
+ * generator. The probe result travels back to the page verbatim, so a 404 is visible as such.
+ *
+ * Exactly one status means "this bridge has no such route": `404 Not Found`, which a Starlette
+ * app answers in `text/plain` for a path it never registered. Every other non-2xx is a
+ * *measurement that could not be taken* — a refused service key (401/403), a malformed query
+ * (422), a broken bridge (5xx), an unreachable host (504) — and falling back on those would
+ * administer the shared register while claiming the mirrored one is absent. Those are carried
+ * as `family: 'unknown', fatal: true` and the callers refuse instead of guessing.
  */
 const FAMILY_CACHE = new Map();
 
@@ -1150,17 +1192,54 @@ export async function supplierRequestFamily(env, { refresh = false } = {}) {
   const cached = FAMILY_CACHE.get(key);
   if (!refresh && cached && Date.now() - cached.at < FAMILY_TTL_MS) return cached.value;
   const route = 'GET /api/ai/supplier-requests';
+  const probePath = '/api/ai/supplier-requests?limit=1';
   let value;
   try {
-    const data = await bridgeCall(env, '/api/ai/supplier-requests?limit=1', { origin });
-    value = { available: true, route, status: 200, error: '', total: Number(data && data.total) || 0 };
+    const data = await bridgeCall(env, probePath, { origin });
+    value = { available: true, family: 'mirrored', route, probe_path: probePath,
+      // The status the probe actually received, not the status it hoped for.
+      status: 200, bridge_status: 200, error: '', total: Number(data && data.total) || 0,
+      request_type: plain(data && data.request_type, 32) };
   } catch (error) {
-    value = { available: false, route,
-      status: Number(error && error.status) || 502,
-      error: String((error && (error.message || error)) || 'unreachable').slice(0, 160) };
+    const status = Number(error && error.status) || 502;
+    const message = String((error && (error.detail || error.message || error)) || 'unreachable').slice(0, 160);
+    if (status === 404) {
+      value = { available: false, family: 'shared', route, probe_path: probePath,
+        status, bridge_status: 404, error: message || 'Not Found', total: 0, request_type: '' };
+    } else {
+      value = { available: false, family: 'unknown', fatal: true, route, probe_path: probePath,
+        status, bridge_status: upstreamStatusOf(error) || status,
+        error: message || ('the probe answered ' + status), total: 0, request_type: '' };
+    }
   }
-  FAMILY_CACHE.set(key, { at: Date.now(), value });
+  // Only a settled answer is worth caching. A refused or unreachable bridge is re-probed on the
+  // next call: an error that ends up cached for a TTL is how a console keeps reporting a stale
+  // made-up family long after the bridge changed its mind.
+  if (value.fatal) FAMILY_CACHE.delete(key);
+  else FAMILY_CACHE.set(key, { at: Date.now(), value });
   return value;
+}
+
+/**
+ * The family one request type is administered on, or a refusal.
+ *
+ * RFQs live on the shared family and need no probe. A supplier request does, and a probe that
+ * could not be taken is an error rather than a fallback: the shared register is a different
+ * list with different rows, so serving it under a `shared` label after a 401 would be a
+ * confident lie about which bridge this console is talking to.
+ */
+async function requestFamily(env, type) {
+  if (type !== 'supplier_request') return null;
+  const family = await supplierRequestFamily(env);
+  if (family.fatal) {
+    throw new ModuleError(family.status, 'supplier_family_unavailable',
+      `${family.route} answered ${family.status}`
+      + (family.bridge_status && family.bridge_status !== family.status
+        ? ' (this bridge said ' + family.bridge_status + ')' : '')
+      + ': ' + family.error
+      + ' — a probe that did not answer is not a bridge without the route');
+  }
+  return family;
 }
 
 /** The bridge routes one type is administered through, on the family that actually answered. */
@@ -1257,7 +1336,7 @@ export function requestCensus(rows) {
 async function listRequestPage(env, url, type) {
   const params = url.searchParams;
   const { limit, offset } = pageBounds(params);
-  const family = type === 'supplier_request' ? await supplierRequestFamily(env) : null;
+  const family = await requestFamily(env, type);
   const mirrored = Boolean(family && family.available);
   const paths = requestPaths(type, mirrored);
   const filters = {
@@ -1321,7 +1400,7 @@ async function listRequestPage(env, url, type) {
 
 async function saveRequest(env, request, type) {
   const body = await requestBody(request);
-  const fields = rfqRecordFrom(body);
+  const fields = rfqRecordFrom(body, type);
   const revision = Number(body.revision);
   if (!Number.isInteger(revision) || revision < 0) {
     return reply({ error: 'invalid_revision', detail: 'revision must be a nonnegative integer' }, 422);
@@ -1333,14 +1412,17 @@ async function saveRequest(env, request, type) {
     return reply({ error: 'unknown_platform',
       detail: 'choose a publishing platform from the bridge registry', platforms: [target] }, 422);
   }
-  const family = type === 'supplier_request' ? await supplierRequestFamily(env) : null;
+  const family = await requestFamily(env, type);
   const mirrored = Boolean(family && family.available);
   const paths = requestPaths(type, mirrored);
   const id = fields.id || (type === 'supplier_request' ? supplierRequestId() : rfqId());
-  // A supplier request carries its own reference: on a bridge without `request_type` that
+  // A supplier request carries its own reference. On a bridge without `request_type` that
   // `SR-…` string is the only thing that keeps the row out of the RFQ list, so it is never
-  // blank when this console creates one.
-  const reference = fields.reference || (type === 'supplier_request' ? id : '');
+  // blank there. On the mirrored family the bridge owns the `SR-000001` series
+  // (`central.py:_numbered`) and refuses any other shape, so the console sends none and the
+  // number the bridge allocates is the one the page shows.
+  const reference = fields.reference
+    || (type === 'supplier_request' && !mirrored ? id : '');
   const record = {
     id,
     title: fields.title, company: fields.company, sector: fields.sector,
@@ -1350,6 +1432,14 @@ async function saveRequest(env, request, type) {
     reporting: { platformId: target, ...(reference ? { reference } : {}) },
     offers: [], activity: [],
   };
+  if (type === 'supplier_request') {
+    // The offer's own fields travel with the record on either family: the shared one stores
+    // them, the mirrored one requires them.
+    for (const field of ['contact', 'products', 'email', 'phone', 'whatsapp', 'website',
+      'source_platform', 'received_at', 'attachments']) {
+      if (fields[field] !== undefined) record[field] = fields[field];
+    }
+  }
   if (type === 'supplier_request' && mirrored) record.request_type = 'supplier_request';
   const saved = await bridgeCall(env, paths.draft, { method: 'POST', body: { record, revision } });
   const view = safeRfq(saved);
@@ -1432,7 +1522,7 @@ async function handleRequestRoutes(env, request, url, type, rest) {
     return reply({ error: 'invalid_request_id', detail: String(ident).slice(0, 64) }, 422);
   }
   const action = parts[1] || '';
-  const family = type === 'supplier_request' ? await supplierRequestFamily(env) : null;
+  const family = await requestFamily(env, type);
   const mirrored = Boolean(family && family.available);
   const paths = requestPaths(type, mirrored);
 
@@ -1510,8 +1600,60 @@ export function safeMail(row) {
 // the bridge's. `GET /v1/owner/rfq` forwards the query string and reports `filtered_by: bridge`.
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The fields a supplier request carries and an RFQ does not.
+ *
+ * `ai_bridge/central.py:_validate_supplier_request` is the contract the serving bridge enforces
+ * on this family, field by field: an offer has a contact person, what is offered, how to reach
+ * the supplier, which platform it arrived from and when. The console refuses a blank one here,
+ * by name, rather than letting the bridge say `supplier_request_contact_required` after a round
+ * trip — and it never fills a placeholder, because a made-up phone number is not a measurement.
+ */
+const SUPPLIER_PAIRS = ['contact', 'products'];
+const SUPPLIER_SCALARS = ['email', 'phone', 'whatsapp', 'website', 'source_platform', 'received_at'];
+const EMAIL_SHAPE = /^[^@\s]{1,64}@[^@\s.]+\.[^@\s.]+$/;
+
+/** The supplier-request half of a record, validated by its own field names. */
+function supplierFieldsFrom(source) {
+  const fields = {};
+  for (const field of SUPPLIER_PAIRS) {
+    const value = source[field];
+    if (!value || typeof value !== 'object') throw new ModuleError(422, 'field_required', field);
+    for (const language of ['ar', 'en']) {
+      const text = value[language];
+      if (typeof text !== 'string' || !text.trim()) {
+        throw new ModuleError(422, 'field_required', field + '.' + language);
+      }
+      if (text.length > 20000) throw new ModuleError(422, 'field_too_long', field + '.' + language);
+    }
+    fields[field] = bilingual(value);
+  }
+  for (const field of SUPPLIER_SCALARS) {
+    const text = plain(source[field], field === 'received_at' ? 32 : 300).trim();
+    // A website is the one optional contact field on the bridge's own contract.
+    if (!text && field === 'website') { fields.website = ''; continue; }
+    if (!text) throw new ModuleError(422, 'field_required', field);
+    fields[field] = text;
+  }
+  if (!EMAIL_SHAPE.test(fields.email)) throw new ModuleError(422, 'invalid_email', fields.email.slice(0, 64));
+  for (const field of ['phone', 'whatsapp']) {
+    if ((fields[field].match(/\d/g) || []).length < 4) {
+      throw new ModuleError(422, 'invalid_' + field, fields[field].slice(0, 40));
+    }
+  }
+  if (fields.website && !/^https?:\/\/\S{3,290}$/.test(fields.website)) {
+    throw new ModuleError(422, 'invalid_website', fields.website.slice(0, 64));
+  }
+  if (!DATE.test(fields.received_at.slice(0, 10))) {
+    throw new ModuleError(422, 'invalid_received_at', 'use YYYY-MM-DD');
+  }
+  // Nothing is attached from this page; the bridge stores the shape, not an omission.
+  fields.attachments = [];
+  return fields;
+}
+
 /** The record the bridge accepts, built only from the fields this console offers. */
-function rfqRecordFrom(body) {
+function rfqRecordFrom(body, type = 'rfq') {
   const source = body && typeof body === 'object' ? body : {};
   for (const field of ['title', 'company', 'sector', 'description', 'location']) {
     const value = source[field];
@@ -1535,6 +1677,7 @@ function rfqRecordFrom(body) {
     title: bilingual(source.title), company: bilingual(source.company), sector: bilingual(source.sector),
     description: bilingual(source.description), location: bilingual(source.location),
     kind, expiry, reference,
+    ...(type === 'supplier_request' ? supplierFieldsFrom(source) : {}),
   };
 }
 
