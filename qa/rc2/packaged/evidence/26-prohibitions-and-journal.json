@@ -1,0 +1,89 @@
+{
+  "prohibitions": {
+    "imports_send_or_publish": [],
+    "email_dispatch": false,
+    "external_publish": false,
+    "credential_restore": false,
+    "master_secret_restore": false,
+    "audit_delete": false,
+    "record_delete": false,
+    "soft_delete_marker": "collection=deleted",
+    "refused_tables": [
+      "accounts",
+      "approvals",
+      "backup_jobs",
+      "client_secrets",
+      "clients",
+      "controls",
+      "idempotency",
+      "login_attempts",
+      "oauth_clients",
+      "oauth_codes",
+      "oauth_tokens",
+      "oauth_tx",
+      "sessions",
+      "settings",
+      "transfer_tickets",
+      "transfer_usage"
+    ],
+    "forced_email_states": [
+      "draft",
+      "held",
+      "cancelled"
+    ]
+  },
+  "journal": [
+    {
+      "id": "3a1ff40c731bd894",
+      "started_at": "2026-12-17T12:09:27.506288+00:00",
+      "finished_at": "2026-12-17T12:09:27.697880+00:00",
+      "status": "complete",
+      "mode": "full",
+      "archive_sha256": "9fb54904609b13108267484cbd1a2f93fd72c957aa36ade92ecc09c014ce6522",
+      "counts": "{\"attachments\":24,\"dispatches\":148,\"emails\":12,\"quotations\":68,\"requests\":49,\"supplier_contacts\":7,\"suppliers\":20}",
+      "error": null
+    }
+  ],
+  "audit": [
+    {
+      "seq": 1,
+      "client": "bridge",
+      "tool": "authorization_mode",
+      "scope": "",
+      "ok": 1,
+      "detail": "local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them"
+    },
+    {
+      "seq": 2,
+      "client": "bridge",
+      "tool": "authorization_mode",
+      "scope": "",
+      "ok": 1,
+      "detail": "local_development: OWNER_GATEWAY_* unset, SQLite credentials are the authority in this process; production refuses to start without them"
+    },
+    {
+      "seq": 3,
+      "client": "cfb4c57f3cdb2f73",
+      "tool": "restore_preview",
+      "scope": "restore.preview",
+      "ok": 1,
+      "detail": "ok"
+    },
+    {
+      "seq": 4,
+      "client": "cfb4c57f3cdb2f73",
+      "tool": "restore_apply",
+      "scope": "restore.execute",
+      "ok": 1,
+      "detail": "ok"
+    },
+    {
+      "seq": 5,
+      "client": "restore",
+      "tool": "restore.execute",
+      "scope": "restore.execute",
+      "ok": 1,
+      "detail": "journal 3a1ff40c731bd894 {'requests': 49, 'suppliers': 20, 'supplier_contacts': 7, 'dispatches': 148, 'quotations': 68, 'emails': 12, 'attachments': 24} deletions 0"
+    }
+  ]
+}

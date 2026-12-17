@@ -1,0 +1,7 @@
+job bj-da7ff2d08568ad47 queued (full); waiting for the archive...
+   20%  select
+  100%  done
+downloaded 0.1 MB; verifying...
+archive verified: 90 files match checksums.sha256
+stored owner-backup-full-20261217T115912Z-bjda7ff2.zip.enc (encrypted), 0.1 MB
+done: C:\Users\lenovo\AppData\Local\Temp\rc2dr\C\backups\owner-backup-full-20261217T115912Z-bjda7ff2.zip.enc (75273 bytes, encrypted)

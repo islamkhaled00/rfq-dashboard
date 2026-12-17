@@ -1,0 +1,32 @@
+{
+  "counts": {
+    "attachment_bytes": 112128,
+    "attachments": 24,
+    "audit": 7,
+    "companies": 7,
+    "deleted_in_increment": 0,
+    "dispatches": 148,
+    "duplicates_merged": 0,
+    "emails": 12,
+    "publications": 5,
+    "quotations": 68,
+    "requests": 49,
+    "revisions": 49,
+    "selected_records": 49,
+    "soft_deleted": 1,
+    "supplier_contacts": 7,
+    "suppliers": 20
+  },
+  "kind": "full",
+  "selection": null,
+  "schema_version": 1,
+  "tables_excluded": null,
+  "created_at": 1797508752,
+  "notes": null
+}
+{
+  "deleted_members": 1,
+  "ids": [
+    "RFQ-0007"
+  ]
+}

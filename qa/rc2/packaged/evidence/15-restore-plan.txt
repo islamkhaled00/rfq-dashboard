@@ -1,0 +1,15 @@
+Restore plan for owner-backup-full-20261217T115912Z-bjda7ff2.zip.enc
+  1. Verified now: 90 files, sha256 ddd8d52a5c47d380...
+     class full, encrypted yes; counts {"attachment_bytes": 112128, "attachments": 24, "audit": 7, "companies": 7, "deleted_in_increment": 0, "dispatches": 148, "duplicates_merged": 0, "emails": 12, "publications": 5, "quotations": 68, "re
+  2. Keep this archive where it is; it is the only copy of these bytes.
+  3. On the engineer server, stop the bridge and the owner console:
+       schtasks /End /TN "RFQ Bridge"        (or stop the service you use)
+  4. Copy the live database aside before touching it:
+       copy rfq.sqlite3 rfq.sqlite3.before-restore-20261217T120004Z
+  5. Extract into a scratch folder and verify every file on Windows:
+       python tools/owner-backup/owner_backup.py verify "C:\Users\lenovo\AppData\Local\Temp\rc2dr\C\backups\owner-backup-full-20261217T115912Z-bjda7ff2.zip.enc"
+  6. Restore order: database first, then blobs/<xx>/<sha256> into the attachment
+     store, then start the bridge and compare counts with manifest.json.
+  7. Re-run `owner_backup.py verify` and open the dashboard; confirm the request
+     count and attachment count match the manifest before announcing recovery.
+  Full runbook: docs/rc2/OWNER_LOCAL_BACKUP.md and docs/rc2/*RESTORE* (engine side).
