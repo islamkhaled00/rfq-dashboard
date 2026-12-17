@@ -300,7 +300,7 @@ async function main() {
       new Request('http://gw.test/v1/owner/supplier-requests'), new URL('http://gw.test/v1/owner/supplier-requests'));
     const srBody = await srConsole.json();
     assert.equal(srConsole.status, 200, JSON.stringify(srBody).slice(0, 200));
-    assert.equal(srBody.bridge_family, 'shared');
+    assert.equal(srBody.bridge_family, 'mirrored');   // measured: the bridge serves the family
     assert.equal(srBody.probe.status, 200, 'the mirrored supplier-request family is served by this bridge');
     record('console GET /v1/owner/supplier-requests', '—', srConsole.status,
       'family ' + srBody.bridge_family + ', probe ' + srBody.probe.status + ', ' + srBody.total + ' row(s)');
@@ -310,7 +310,12 @@ async function main() {
         headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision: 0, target: 'made-eg',
           kind: 'supply', expiry: '2027-06-30', title: { ar: 'طلب', en: 'Pump request' },
           company: { ar: 'شركة', en: 'Alex Pumps' }, sector: { ar: 'مياه', en: 'Water' },
-          description: { ar: '<p>و</p>', en: '<p>d</p>' }, location: { ar: 'مصر', en: 'Egypt' } }) }),
+          description: { ar: '<p>و</p>', en: '<p>d</p>' }, location: { ar: 'مصر', en: 'Egypt' },
+          // RC.2.1 offer fields the bridge requires before it will number the request.
+          contact: { ar: 'منى عادل', en: 'Mona Adel' }, email: 'mona@alexpumps.example',
+          phone: '+201000000001', whatsapp: '+201000000001',
+          products: { ar: 'مضخات طرد مركزي', en: 'Centrifugal pumps' }, source_platform: 'made-eg',
+          received_at: '2026-12-17T09:00:00Z', attachments: [] }) }),
       new URL('http://gw.test/v1/owner/supplier-requests'));
     const srCreatedBody = await srCreated.json();
     assert.equal(srCreated.status, 201, JSON.stringify(srCreatedBody).slice(0, 200));
