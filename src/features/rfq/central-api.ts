@@ -1,5 +1,6 @@
 import type { RfqRecord } from './model'
 import { parseStoredRecords } from './request-lifecycle'
+import { centralPath, type RequestType } from './request-type'
 
 /**
  * Base URL of the AI bridge.
@@ -49,6 +50,30 @@ export async function centralApi<T>(path: string, body?: unknown): Promise<T> {
     throw Error(`${response.status}: ${data.error || 'Request failed'}`)
   return data as T
 }
+
+/**
+ * Register-aware central call.
+ *
+ * The RFQ register keeps the existing `/api/ai/central/...` paths untouched. Supplier
+ * requests mirror them under `/api/ai/central/supplier/...`, and the bridge delegates those
+ * service routes to the `supplier_request_*` tools (create/update/list/search) the same way
+ * the RFQ routes delegate to `create_rfq`/`update_rfq`/`list_rfqs`/`search_rfqs`.
+ */
+export function centralApiFor<T>(
+  type: RequestType,
+  path: string,
+  body?: unknown
+): Promise<T> {
+  return centralApi<T>(centralPath(type, path), body)
+}
+
+/** The register's request list, exactly as the owner service returns it. */
+export function listCentralFor(
+  type: RequestType
+): Promise<{ items: CentralEntry[] }> {
+  return centralApiFor<{ items: CentralEntry[] }>(type, 'requests')
+}
+
 export function controlledRecord(item: CentralEntry): RfqRecord {
   return parseStoredRecords(
     JSON.stringify([
@@ -71,12 +96,20 @@ export function controlledRecord(item: CentralEntry): RfqRecord {
   )[0]
 }
 export async function saveCentral(record: RfqRecord) {
-  const current = await centralApi<{ items: CentralEntry[] }>('requests')
+  return saveCentralFor('rfq', record)
+}
+
+/**
+ * Save a record in its own register: revision 0 creates, anything else updates. The
+ * optimistic-concurrency check is the same one the RFQ register uses.
+ */
+export async function saveCentralFor(type: RequestType, record: RfqRecord) {
+  const current = await listCentralFor(type)
   const old = current.items.find((x) => x.id === record.id)
   const base = record.control?.revision ?? 0
   if (old && old.revision !== base)
     throw Error('409: Server version changed. Reload and review before saving.')
-  return centralApi<CentralEntry>('draft', { record, revision: base })
+  return centralApiFor<CentralEntry>(type, 'draft', { record, revision: base })
 }
 
 export function mergeAcknowledgedRecord(

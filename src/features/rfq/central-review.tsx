@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import {
-  centralApi,
+  centralApiFor,
   eventLabel,
   type CentralEntry,
   type CentralEvent,
@@ -19,6 +19,7 @@ import { auditRows, exportAuditXlsx } from './central-export'
 import { useStrings } from './i18n'
 import type { Language, RfqRecord } from './model'
 import { reportPlatforms } from './reports/metadata'
+import type { RequestType } from './request-type'
 import { diffDocuments, diffHtml } from './revision-diff'
 
 export function CentralReview({
@@ -29,6 +30,7 @@ export function CentralReview({
   open,
   connected,
   openSnapshot,
+  requestType = 'rfq',
 }: {
   items: CentralEntry[]
   events: CentralEvent[]
@@ -37,6 +39,8 @@ export function CentralReview({
   open: (id: string) => void
   openSnapshot: (record: RfqRecord) => void
   connected: boolean
+  /** Which register's review queue this is; the calls go to its own service routes. */
+  requestType?: RequestType
 }) {
   const t = (a: string, b: string) => (lang === 'ar' ? a : b)
   const strings = useStrings(lang)
@@ -81,7 +85,7 @@ export function CentralReview({
     if (!confirm || busy) return
     setBusy(true)
     try {
-      await centralApi('review', {
+      await centralApiFor(requestType, 'review', {
         items: confirm,
         targets,
         decision: 'approve',
@@ -104,10 +108,14 @@ export function CentralReview({
   async function dispatch(item: CentralEntry) {
     setBusy(true)
     try {
-      const result = await centralApi<CentralEntry>('dispatch', {
-        id: item.id,
-        revision: item.revision,
-      })
+      const result = await centralApiFor<CentralEntry>(
+        requestType,
+        'dispatch',
+        {
+          id: item.id,
+          revision: item.revision,
+        }
+      )
       await refresh()
       setMessage(
         result.delivery.every((x) => !x.published)
@@ -334,7 +342,8 @@ export function CentralReview({
               variant='ghost'
               data-testid={`central-history-${item.id}`}
               onClick={() =>
-                void centralApi<{ items: CentralEntry[] }>(
+                void centralApiFor<{ items: CentralEntry[] }>(
+                  requestType,
                   'history/' + encodeURIComponent(item.id)
                 )
                   .then((d) => setHistory(d.items))

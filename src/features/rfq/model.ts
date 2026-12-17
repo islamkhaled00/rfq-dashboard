@@ -1,5 +1,6 @@
 import type { ReportingMetadata } from './reports/metadata'
 import type { EditorDocument } from './request-document-schema'
+import type { RequestType, SupplierRequestDetails } from './request-type'
 
 export type Language = 'ar' | 'en'
 export type Bilingual = { ar: string; en: string }
@@ -23,6 +24,10 @@ export type RfqRecord = {
   documents?: Partial<Record<Language, EditorDocument>>
   reference?: string
   reporting?: ReportingMetadata
+  /** Omitted on plain RFQs; `'supplier_request'` marks a supplier request. */
+  request_type?: RequestType
+  /** Supplier block, present on supplier requests. */
+  supplier?: SupplierRequestDetails
   id: string
   title: Bilingual
   company: Bilingual

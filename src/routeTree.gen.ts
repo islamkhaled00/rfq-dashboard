@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as SupplierRequestsRouteImport } from './routes/supplier-requests'
 import { Route as RfqRouteImport } from './routes/rfq'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
@@ -35,6 +36,11 @@ import { Route as AuthenticatedSettingsAppearanceRouteImport } from './routes/_a
 import { Route as AuthenticatedSettingsAccountRouteImport } from './routes/_authenticated/settings/account'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
 
+const SupplierRequestsRoute = SupplierRequestsRouteImport.update({
+  id: '/supplier-requests',
+  path: '/supplier-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RfqRoute = RfqRouteImport.update({
   id: '/rfq',
   path: '/rfq',
@@ -171,6 +177,7 @@ const AuthenticatedErrorsErrorRoute =
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/rfq': typeof RfqRoute
+  '/supplier-requests': typeof SupplierRequestsRoute
   '/settings': typeof AuthenticatedSettingsRouteRouteWithChildren
   '/forgot-password': typeof authForgotPasswordRoute
   '/otp': typeof authOtpRoute
@@ -196,6 +203,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/rfq': typeof RfqRoute
+  '/supplier-requests': typeof SupplierRequestsRoute
   '/forgot-password': typeof authForgotPasswordRoute
   '/otp': typeof authOtpRoute
   '/sign-in': typeof authSignInRoute
@@ -223,6 +231,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/rfq': typeof RfqRoute
+  '/supplier-requests': typeof SupplierRequestsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRouteRouteWithChildren
   '/(auth)/forgot-password': typeof authForgotPasswordRoute
   '/(auth)/otp': typeof authOtpRoute
@@ -252,6 +261,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/rfq'
+    | '/supplier-requests'
     | '/settings'
     | '/forgot-password'
     | '/otp'
@@ -277,6 +287,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/rfq'
+    | '/supplier-requests'
     | '/forgot-password'
     | '/otp'
     | '/sign-in'
@@ -303,6 +314,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_authenticated'
     | '/rfq'
+    | '/supplier-requests'
     | '/_authenticated/settings'
     | '/(auth)/forgot-password'
     | '/(auth)/otp'
@@ -331,6 +343,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   RfqRoute: typeof RfqRoute
+  SupplierRequestsRoute: typeof SupplierRequestsRoute
   authForgotPasswordRoute: typeof authForgotPasswordRoute
   authOtpRoute: typeof authOtpRoute
   authSignInRoute: typeof authSignInRoute
@@ -345,6 +358,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/supplier-requests': {
+      id: '/supplier-requests'
+      path: '/supplier-requests'
+      fullPath: '/supplier-requests'
+      preLoaderRoute: typeof SupplierRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rfq': {
       id: '/rfq'
       path: '/rfq'
@@ -574,6 +594,7 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   RfqRoute: RfqRoute,
+  SupplierRequestsRoute: SupplierRequestsRoute,
   authForgotPasswordRoute: authForgotPasswordRoute,
   authOtpRoute: authOtpRoute,
   authSignInRoute: authSignInRoute,

@@ -1,26 +1,35 @@
 import { useState } from 'react'
 import { Download, FileArchive, FileJson, FileSpreadsheet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import './export-center.css'
 import {
-  downloadMasterWorkbook,
-  masterRows,
-  MASTER_COLUMNS,
+  downloadRequestWorkbook,
+  reportColumns,
+  reportKinds,
+  reportRows,
+  type ReportKind,
 } from './master-export'
 import type { Language, RfqRecord } from './model'
 import { reportPlatforms } from './reports/metadata'
 import { buildZip, sha256Hex, type ZipEntry } from './zip'
-import './export-center.css'
 
 /**
  * Owner export centre: XLSX master report, CSV, JSON and a checksummed ZIP bundle.
  * Exports never mutate records and never invent a publication link or deadline.
+ *
+ * Three reports share the one workbook builder: the RFQ master (its twelve columns are
+ * unchanged), the supplier-request report, and a combined report whose Request Type filter
+ * narrows one register or the other.
  */
 export function ExportCenter({
   records,
+  otherRecords = [],
   links = {},
   lang,
 }: {
   records: RfqRecord[]
+  /** Records of the other register, when they have been loaded; empty stays empty. */
+  otherRecords?: RfqRecord[]
   links?: Record<string, string>
   lang: Language
 }) {
@@ -28,21 +37,34 @@ export function ExportCenter({
   const [platform, setPlatform] = useState('all')
   const [sector, setSector] = useState('all')
   const [status, setStatus] = useState('all')
+  const [report, setReport] = useState<ReportKind>('rfq')
+  const [requestType, setRequestType] = useState<
+    'all' | 'rfq' | 'supplier_request'
+  >('all')
   const [message, setMessage] = useState('')
 
+  const seen = new Set<string>()
+  const allRecords = [...records, ...otherRecords].filter((record) => {
+    if (seen.has(record.id)) return false
+    seen.add(record.id)
+    return true
+  })
   const sectors = [
     ...new Set(
-      records
+      allRecords
         .map((r) => r.sector?.[lang])
         .filter((name): name is string => !!name)
     ),
   ]
-  const filtered = records.filter(
+  const filtered = allRecords.filter(
     (r) =>
       (platform === 'all' || r.reporting?.platformId === platform) &&
       (sector === 'all' || r.sector?.[lang] === sector) &&
       (status === 'all' || r.status === status)
   )
+  const columns = reportColumns(report)
+  const rows = reportRows(report, filtered, lang, links, requestType)
+  const filename = reportKinds.find((entry) => entry.id === report)!.filename
 
   const save = (blob: Blob, name: string) => {
     const url = URL.createObjectURL(blob)
@@ -54,20 +76,19 @@ export function ExportCenter({
   }
 
   const exportCsv = () => {
-    const rows = masterRows(filtered, lang, links)
     const quote = (value: string) => `"${value.replace(/"/g, '""')}"`
-    const header = MASTER_COLUMNS.map(quote).join(',')
+    const header = columns.map(quote).join(',')
     const csv = [header, ...rows.map((row) => row.map(quote).join(','))].join(
       '\n'
     )
     save(
       new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }),
-      'RFQ_Master_Report.csv'
+      filename.replace(/\.xlsx$/, '.csv')
     )
     setMessage(
       t(
-        'نُزّل CSV بعدد ' + filtered.length + ' طلبًا.',
-        `CSV exported for ${filtered.length} request(s).`
+        'نُزّل CSV بعدد ' + rows.length + ' طلبًا.',
+        `CSV exported for ${rows.length} request(s).`
       )
     )
   }
@@ -163,6 +184,42 @@ export function ExportCenter({
       </div>
       <div className='rfq-export-filters'>
         <label>
+          {t('التقرير', 'Report')}
+          <select
+            data-testid='export-report'
+            value={report}
+            onChange={(e) => setReport(e.target.value as ReportKind)}
+          >
+            {reportKinds.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label[lang]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {report === 'combined' && (
+          <label>
+            {t('نوع الطلب', 'Request type')}
+            <select
+              data-testid='export-request-type'
+              value={requestType}
+              onChange={(e) =>
+                setRequestType(
+                  e.target.value as 'all' | 'rfq' | 'supplier_request'
+                )
+              }
+            >
+              <option value='all'>
+                {t('كل الأنواع', 'All request types')}
+              </option>
+              <option value='rfq'>{t('عروض أسعار', 'RFQ')}</option>
+              <option value='supplier_request'>
+                {t('طلبات الموردين', 'Supplier requests')}
+              </option>
+            </select>
+          </label>
+        )}
+        <label>
           {t('المنصة', 'Platform')}
           <select
             data-testid='export-platform'
@@ -209,20 +266,23 @@ export function ExportCenter({
           </select>
         </label>
         <span className='rfq-export-count' data-testid='export-count'>
-          {filtered.length} {t('طلبًا', 'request(s)')}
+          {rows.length} {t('طلبًا', 'request(s)')}
         </span>
       </div>
       <div className='rfq-export-actions'>
         <Button
           data-testid='export-xlsx'
           onClick={() =>
-            void downloadMasterWorkbook(filtered, lang, links).then((ok) =>
+            void downloadRequestWorkbook(
+              report,
+              filtered,
+              lang,
+              links,
+              requestType
+            ).then((ok) =>
               setMessage(
                 ok
-                  ? t(
-                      'نُزّل RFQ_Master_Report.xlsx.',
-                      'RFQ_Master_Report.xlsx downloaded.'
-                    )
+                  ? t(`${filename} نُزّل.`, `${filename} downloaded.`)
                   : t('تعذر إنشاء الملف.', 'Export failed.')
               )
             )
