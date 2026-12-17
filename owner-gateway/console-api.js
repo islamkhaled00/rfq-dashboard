@@ -431,10 +431,28 @@ async function mintApproval(env, claims) {
   return encoded + '.' + await signText(key, encoded);
 }
 
-async function readJson(response, limit = 262144) {
-  const text = await response.text();
-  if (text.length > limit) throw new ModuleError(502, 'bridge_response_too_large');
-  try { return JSON.parse(text); } catch { throw new ModuleError(502, 'bridge_invalid_response'); }
+/**
+ * A refusal that is not JSON still has to reach the page as itself.
+ *
+ * A Starlette route that was never registered answers `404 Not Found` in `text/plain`
+ * (`ai_bridge/server.py` builds the app from an explicit route list). Turning that into
+ * `bridge_invalid_response` would replace a measured fact — "this bridge has no such route" —
+ * with a sentence about parsing, so the body is parsed when it can be and quoted when it cannot.
+ */
+function refusalOf(response, text) {
+  const raw = String(text || '').trim();
+  let data = null;
+  if (raw) {
+    try { data = JSON.parse(raw); } catch { data = null; }
+  }
+  const message = (data && (data.error || data.detail))
+    || (raw ? raw.slice(0, 160) : 'bridge_refused')
+    || ('HTTP ' + response.status);
+  // 401/403 from the bridge is about *this Worker's* credential, not the owner's: it stays a
+  // 502 upstream failure, exactly as it did before this change.
+  const status = response.status === 401 || response.status === 403 ? 502 : response.status;
+  return new ModuleError(status, String(message).slice(0, 160),
+    String((data && (data.detail || '')) || '').slice(0, 160), data);
 }
 
 /**
@@ -476,13 +494,10 @@ export async function bridgeCall(env, path, { method = 'GET', body, timeoutMs = 
   } finally {
     clearTimeout(timer);
   }
-  const data = await readJson(response);
-  if (!response.ok) {
-    throw new ModuleError(response.status === 401 || response.status === 403 ? 502 : response.status,
-      String((data && (data.error || data.detail)) || 'bridge_refused').slice(0, 120),
-      String((data && (data.detail || '')) || '').slice(0, 120), data);
-  }
-  return data;
+  const text = await response.text();
+  if (text.length > 262144) throw new ModuleError(502, 'bridge_response_too_large');
+  if (!response.ok) throw refusalOf(response, text);
+  try { return text ? JSON.parse(text) : {}; } catch { throw new ModuleError(502, 'bridge_invalid_response'); }
 }
 
 async function assertCredentialUsable(env, origin) {
@@ -566,89 +581,15 @@ export async function handleConsoleModules(env, request, url) {
       return reply({ items, source: 'bridge', origin: await resolveBridgeOrigin(env), count: items.length });
     }
 
-    // ---- RFQ administration -------------------------------------------------------------
-    // Relay only: `GET /api/ai/central/requests` and `POST /api/ai/central/draft` are the bridge's
-    // own routes. A refusal is the bridge's own status and text.
-    if (path === '/v1/owner/rfq' && method === 'GET') {
-      // The bridge narrows, pages and counts; this Worker only shapes the rows for the page and
-      // says so (`filtered_by: bridge`). `total` is the bridge's count of matches *before* the
-      // window, so a page size can never be presented as a total.
-      const query = rfqQuery(url.searchParams);
-      const data = await bridgeCall(env, '/api/ai/central/requests' + (query ? '?' + query : ''));
-      const rows = (Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : [])).map(safeRfq);
-      return reply({
-        items: rows, total: Number(data.total) || rows.length, count: rows.length,
-        scanned: Number(data.scanned) || rows.length,
-        limit: Number(data.limit) || rows.length, offset: Number(data.offset) || 0,
-        page: Number(data.page) || 1, has_more: Boolean(data.has_more),
-        filtered_by: data.filtered_by || 'bridge',
-        filters: { q: data.q || '', platform: data.platform || '', status: data.status || '',
-          sector: data.sector || '', from: data.from || '', to: data.to || '' },
-        bridge_route: 'GET /api/ai/central/requests',
-        statuses: RFQ_FILTER_STATUS, kinds: RFQ_KINDS,
-        capabilities: { list: true, search: true, create: true, edit: true, delete: true,
-          restore: true, approvals: true, attachments: false, publish: false, email: false,
-          export: false },
-      });
-    }
-
-    if (path === '/v1/owner/rfq' && method === 'POST') {
-      const body = await requestBody(request);
-      const fields = rfqRecordFrom(body);
-      const revision = Number(body.revision);
-      if (!Number.isInteger(revision) || revision < 0) {
-        return reply({ error: 'invalid_revision', detail: 'revision must be a nonnegative integer' }, 422);
-      }
-      // Platform selection is checked against the bridge registry, never a local list.
-      const known = new Set((await knownPlatforms(env)).map((row) => row.id));
-      const target = plain(body.target, 64);
-      if (!known.has(target)) {
-        return reply({ error: 'unknown_platform', detail: 'choose a publishing platform from the bridge registry',
-          platforms: [target] }, 422);
-      }
-      const id = fields.id || rfqId();
-      const record = {
-        id,
-        title: fields.title, company: fields.company, sector: fields.sector,
-        description: fields.description, location: fields.location,
-        platform: fields.kind, status: 'draft', expiry: fields.expiry,
-        collection: 'active',
-        reporting: { platformId: target, ...(fields.reference ? { reference: fields.reference } : {}) },
-        offers: [], activity: [],
-      };
-      const saved = await bridgeCall(env, '/api/ai/central/draft', { method: 'POST', body: { record, revision } });
-      const view = safeRfq(saved);
-      await auditEvent(env, revision === 0 ? 'rfq.create' : 'rfq.edit', true,
-        `${view.id} r${revision}->r${view.revision} ${target}`);
-      return reply({ ...view, bridge_route: 'POST /api/ai/central/draft' }, revision === 0 ? 201 : 200);
-    }
-
-    const rfqMatch = path.match(/^\/v1\/owner\/rfq\/([^/]+)(?:\/(restore))?$/);
-    if (rfqMatch && !rfqMatch[2] && method === 'GET') {
-      // The detail view opens one stored row, exactly as the bridge keeps it.
-      const id = rfqMatch[1];
-      if (!RFQ_ID.test(id)) return reply({ error: 'invalid_rfq_id', detail: id.slice(0, 64) }, 422);
-      const data = await bridgeCall(env, '/api/ai/central/requests/' + encodeURIComponent(id));
-      return reply({ ...safeRfq(data), bridge_route: 'GET /api/ai/central/requests/{id}' });
-    }
-    if (rfqMatch && !rfqMatch[2] && method === 'DELETE') {
-      const id = rfqMatch[1];
-      if (!RFQ_ID.test(id)) return reply({ error: 'invalid_rfq_id', detail: id.slice(0, 64) }, 422);
-      // A real soft delete at the bridge. It owes the owner's single-use `delete_rfq` approval,
-      // so a 428 comes back with the exact requirement the page can approve and retry.
-      const data = await bridgeCall(env, '/api/ai/central/' + encodeURIComponent(id), { method: 'DELETE' });
-      await auditEvent(env, 'rfq.delete', true, `${id} -> ${data.collection || 'archived'}`);
-      return reply({ ...safeRfq(data), deleted: true, restorable: true,
-        bridge_route: 'DELETE /api/ai/central/{id}' });
-    }
-    if (rfqMatch && rfqMatch[2] === 'restore' && method === 'POST') {
-      const id = rfqMatch[1];
-      if (!RFQ_ID.test(id)) return reply({ error: 'invalid_rfq_id', detail: id.slice(0, 64) }, 422);
-      const data = await bridgeCall(env, '/api/ai/central/' + encodeURIComponent(id) + '/restore',
-        { method: 'POST', body: {} });
-      await auditEvent(env, 'rfq.restore', true, `${id} -> ${data.collection || 'active'}`);
-      return reply({ ...safeRfq(data), restored: true,
-        bridge_route: 'POST /api/ai/central/{id}/restore' });
+    // ---- request administration: RFQs and supplier requests, one implementation ----------
+    // Both panels are this same code with a different `type`. A supplier request is an RFQ
+    // record whose own `request_type` (or, on a bridge that stores no such field, its `SR-…`
+    // reference) says what it is, so the type travels with the row and not with the URL it was
+    // listed from: a supplier request can never be shown in the RFQ list, or the reverse.
+    const requestMatch = path.match(/^\/v1\/owner\/(rfq|supplier-requests)(\/.*)?$/);
+    if (requestMatch) {
+      return await handleRequestRoutes(env, request, url,
+        requestMatch[1] === 'rfq' ? 'rfq' : 'supplier_request', requestMatch[2] || '');
     }
 
     if (path === '/v1/owner/backups' && method === 'GET') {
@@ -1048,7 +989,7 @@ const RFQ_QUERY_KEYS = ['q', 'status', 'platform', 'sector', 'from', 'to', 'coll
 const RFQ_COLLECTIONS = ['active', 'archived', 'deleted', 'any'];
 
 /** The bridge's own query string, built from the console's. Nothing is filtered here. */
-function rfqQuery(params) {
+function rfqQuery(params, overrides = {}) {
   const out = new URLSearchParams();
   for (const key of RFQ_QUERY_KEYS) {
     let value = plain(params.get(key), key === 'q' ? 120 : 64).trim();
@@ -1058,6 +999,11 @@ function rfqQuery(params) {
     if ((key === 'from' || key === 'to') && !DATE.test(value)) continue;
     if (key === 'collection' && !RFQ_COLLECTIONS.includes(value)) continue;
     out.set(key, value);
+  }
+  // The census replaces the page window with its own; everything else travels untouched.
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === null || value === undefined) out.delete(key);
+    else out.set(key, String(value));
   }
   return out.toString();
 }
@@ -1081,8 +1027,13 @@ export function safeRfq(row) {
   const record = source.record && typeof source.record === 'object' ? source.record : {};
   const reporting = record.reporting && typeof record.reporting === 'object' ? record.reporting : {};
   const revision = Number(source.revision);
+  const typed = requestTypeOf(source);
   return {
     id: plain(record.id || source.id, 64),
+    // What the row is, and the field that said so: `request_type` when the bridge carries it,
+    // otherwise the `SR-…` reference it does store. The panels never guess from the list.
+    request_type: typed.type,
+    type_source: typed.source,
     revision: Number.isInteger(revision) && revision >= 0 ? revision : 0,
     status: plain(source.status, 32) || 'unknown',
     title: bilingual(record.title),
@@ -1109,6 +1060,443 @@ export function safeRfq(row) {
       status: plain(entry && entry.status, 32),
       published: Boolean(entry && entry.published),
     })) : [],
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// RC.2.1 — supplier requests
+//
+// The RC.2.1 brief says supplier requests are RFQ records carrying `request_type:
+// 'supplier_request'` and `SR-…` references, served by routes that mirror the RFQ ones under
+// `/api/ai/supplier-requests…`. Two of those three claims are measurable in this tree, and both
+// measurements shaped the code below (re-measured in docs/rc2/REMOTE_ADMIN_MATRIX.md §7):
+//
+//   * `GET /api/ai/supplier-requests` → `404 Not Found` in `text/plain`: the path is not in
+//     `ai_bridge/server.py`'s explicit route list. The mirrored family is therefore *probed*
+//     once per operation and used only when it answers; otherwise the console speaks the route
+//     family the bridge does publish (`/api/ai/central/…`), which stores the same records.
+//   * `POST /api/ai/central/draft` with `request_type` in the record → `422 Invalid or active
+//     draft snapshot`: `ai_bridge/central.py:validate_record` whitelists the record's fields. So
+//     `request_type` is only sent to a bridge that accepts it, and a row is otherwise typed from
+//     its `SR-…` reference — the field that bridge *does* store — with the evidence reported per
+//     row (`type_source`) and per answer.
+//
+// Neither fallback is a guess about intent: both are read off the record the bridge returns, and
+// the console says which one it used instead of pretending the other one exists.
+// ---------------------------------------------------------------------------------------------
+
+/** The two kinds of stored request this console administers. */
+const REQUEST_TITLES = { rfq: 'RFQ', supplier_request: 'supplier request' };
+/** The bridge's id alphabet (`central.validate_record`): `[A-Za-z0-9-]{1,64}`. */
+const REQUEST_ID = /^[A-Za-z0-9-]{1,64}$/;
+/** How a supplier request identifies itself on a bridge that stores no `request_type`. */
+const SUPPLIER_REFERENCE = /^SR-/i;
+/** The type census scans the shared store in bridge pages of this size (the bridge caps at 200). */
+const SCAN_PAGE = 200;
+const SCAN_MAX_ROWS = 4000;
+const SCAN_MAX_CALLS = Math.ceil(SCAN_MAX_ROWS / SCAN_PAGE);
+const FAMILY_TTL_MS = 30000;
+/**
+ * The route a *record-level* approve/reject would need. It is owner-session only on the bridge:
+ * a service call on it is refused, which is why the panels' review control is disabled and says
+ * so instead of posting into a wall.
+ */
+const REVIEW_ROUTE = 'POST /api/ai/central/review';
+
+/**
+ * What a stored row is, and the evidence for it — never inferred from the list it came from.
+ *
+ * `request_type` wins when the bridge carries it (the shape the RC.2.1 brief describes). Failing
+ * that, the `SR-…` reference the bridge does store decides. A row that declares a type this
+ * console does not administer is `other`: it appears in neither panel, so a future third kind of
+ * request cannot leak into the RFQ list the way an untyped default would let it.
+ */
+export function requestTypeOf(row) {
+  const source = row && typeof row === 'object' ? row : {};
+  const record = source.record && typeof source.record === 'object' ? source.record : {};
+  const declared = typeof record.request_type === 'string' ? record.request_type
+    : (typeof source.request_type === 'string' ? source.request_type : '');
+  if (declared === 'rfq' || declared === 'supplier_request') {
+    return { type: declared, source: 'request_type' };
+  }
+  const reporting = record.reporting && typeof record.reporting === 'object' ? record.reporting : {};
+  const reference = typeof reporting.reference === 'string' ? reporting.reference
+    : (typeof record.reference === 'string' ? record.reference : '');
+  if (SUPPLIER_REFERENCE.test(reference)) {
+    return { type: 'supplier_request', source: 'reference_prefix' };
+  }
+  if (declared) return { type: 'other', source: 'unrecognised_request_type' };
+  return { type: 'rfq', source: 'no_discriminator' };
+}
+
+/** A new supplier-request id, in the bridge's own alphabet. */
+function supplierRequestId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return 'SR-' + [...bytes].map((byte) => (byte % 36).toString(36)).join('').toUpperCase();
+}
+
+/**
+ * Does this bridge publish the mirrored `/api/ai/supplier-requests…` family?
+ *
+ * One measured call, cached briefly per origin: the answer is a property of the bridge revision,
+ * not of the request, and a panel that probed on every keystroke would be a load generator. The
+ * probe result travels back to the page verbatim, so a `404 Not Found` is visible as such.
+ */
+const FAMILY_CACHE = new Map();
+
+export async function supplierRequestFamily(env, { refresh = false } = {}) {
+  const origin = await resolveBridgeOrigin(env);
+  const key = 'supplier-requests@' + origin;
+  const cached = FAMILY_CACHE.get(key);
+  if (!refresh && cached && Date.now() - cached.at < FAMILY_TTL_MS) return cached.value;
+  const route = 'GET /api/ai/supplier-requests';
+  let value;
+  try {
+    const data = await bridgeCall(env, '/api/ai/supplier-requests?limit=1', { origin });
+    value = { available: true, route, status: 200, error: '', total: Number(data && data.total) || 0 };
+  } catch (error) {
+    value = { available: false, route,
+      status: Number(error && error.status) || 502,
+      error: String((error && (error.message || error)) || 'unreachable').slice(0, 160) };
+  }
+  FAMILY_CACHE.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/** The bridge routes one type is administered through, on the family that actually answered. */
+function requestPaths(type, mirrored) {
+  if (type === 'supplier_request' && mirrored) {
+    const base = '/api/ai/supplier-requests';
+    const one = (ident, action) => base + '/' + encodeURIComponent(ident) + (action ? '/' + action : '');
+    return { list: base, draft: base, detail: (ident) => one(ident), item: (ident) => one(ident),
+      restore: (ident) => one(ident, 'restore'), publish: (ident) => one(ident, 'publish'),
+      unpublish: (ident) => one(ident, 'unpublish'), review: (ident) => one(ident, 'review') };
+  }
+  return {
+    list: '/api/ai/central/requests', draft: '/api/ai/central/draft',
+    // The bridge publishes two shapes for one id: the detail view is a child of the collection
+    // (`GET /api/ai/central/requests/{id}`) and the delete is not (`DELETE /api/ai/central/{id}`,
+    // `ai_bridge/backup_api.py:114-121`). Keeping them apart is what stops a GET from being
+    // answered by a route that only exists for DELETE.
+    detail: (ident) => '/api/ai/central/requests/' + encodeURIComponent(ident),
+    item: (ident) => '/api/ai/central/' + encodeURIComponent(ident),
+    restore: (ident) => '/api/ai/central/' + encodeURIComponent(ident) + '/restore',
+    // Publishing is a property of the stored record, not of its type: the bridge publishes one
+    // route for both, and it re-reads the platform from the record it already holds.
+    publish: (ident) => '/api/ai/rfqs/' + encodeURIComponent(ident) + '/publish',
+    unpublish: (ident) => '/api/ai/rfqs/' + encodeURIComponent(ident) + '/unpublish',
+    review: () => REVIEW_ROUTE.replace('POST ', ''),
+  };
+}
+
+/** What each panel may do, from the family that answered — not from a wish list. */
+function requestCapabilities(type, mirrored) {
+  return {
+    list: true, search: true, create: true, edit: true, delete: true, restore: true,
+    approvals: true, publish: true, unpublish: true, email: true, attachments: false,
+    export: false,
+    // There is no service route for a record-level approve/reject on this bridge revision; the
+    // console's approve/reject control is the owner-approval gate on the destructive calls.
+    review: false, review_route: REVIEW_ROUTE,
+    review_blocker: 'the bridge publishes no owner-service route for a request review; '
+      + 'review decisions stay owner-session only',
+    family: mirrored ? 'mirrored /api/ai/supplier-requests' : 'shared /api/ai/central',
+    // Kept for the panels that have been reading these names since RC.2-D.
+    capabilities_note: type === 'supplier_request'
+      ? 'supplier requests are stored records, exactly like an RFQ: same guardrails, separate list'
+      : 'RFQ records only; a supplier request is never listed here',
+  };
+}
+
+function pageBounds(params) {
+  const rawLimit = Number(plain(params.get('limit'), 8)) || 20;
+  const rawOffset = plain(params.get('offset'), 8);
+  return {
+    limit: Math.max(1, Math.min(rawLimit, 200)),
+    offset: /^\d{1,6}$/.test(rawOffset) ? Number(rawOffset) : 0,
+  };
+}
+
+/**
+ * One bounded pass over the shared store, in bridge pages of 200.
+ *
+ * The type dimension is the one filter the bridge does not apply, so a typed list cannot be built
+ * from a single untargeted page: page 1 of the bridge may be entirely the other type. The scan is
+ * capped (`SCAN_MAX_ROWS`) and the answer says whether it was complete, so a large installation
+ * gets "at least this many" instead of a silent lie.
+ */
+async function requestIndex(env, list, params) {
+  const rows = [];
+  let offset = 0;
+  let calls = 0;
+  let complete = false;
+  while (calls < SCAN_MAX_CALLS) {
+    const query = rfqQuery(params, { limit: String(SCAN_PAGE), offset: String(offset) });
+    const data = await bridgeCall(env, list + (query ? '?' + query : ''));
+    calls += 1;
+    const items = Array.isArray(data) ? data
+      : (data && Array.isArray(data.items) ? data.items : []);
+    rows.push(...items);
+    offset += items.length;
+    if (!data || data.has_more !== true || !items.length) { complete = true; break; }
+    if (offset >= SCAN_MAX_ROWS) break;
+  }
+  return { rows, scanned: offset, complete, calls };
+}
+
+/** How many rows of each type a scanned set holds — the separate totals the panels report. */
+export function requestCensus(rows) {
+  const counts = { rfq: 0, supplier_request: 0, other: 0 };
+  for (const row of rows || []) {
+    const { type } = requestTypeOf(row);
+    counts[type] = (counts[type] || 0) + 1;
+  }
+  return counts;
+}
+
+async function listRequestPage(env, url, type) {
+  const params = url.searchParams;
+  const { limit, offset } = pageBounds(params);
+  const family = type === 'supplier_request' ? await supplierRequestFamily(env) : null;
+  const mirrored = Boolean(family && family.available);
+  const paths = requestPaths(type, mirrored);
+  const filters = {
+    q: plain(params.get('q'), 120), platform: plain(params.get('platform') || params.get('target'), 64),
+    status: plain(params.get('status'), 32), sector: plain(params.get('sector'), 64),
+    from: plain(params.get('from'), 10), to: plain(params.get('to'), 10),
+    collection: plain(params.get('collection'), 16),
+  };
+  const base = {
+    request_type: type, type_title: REQUEST_TITLES[type],
+    filters, statuses: RFQ_FILTER_STATUS, kinds: RFQ_KINDS,
+    capabilities: requestCapabilities(type, mirrored),
+    bridge_family: mirrored ? 'mirrored' : 'shared',
+    bridge_route: 'GET ' + paths.list,
+    probe: family,
+  };
+
+  if (mirrored) {
+    // The bridge filters by type itself, so its window and its total are the answer. The rows are
+    // still checked: a bridge that returned a row of the other type would be reported, not shown.
+    const query = rfqQuery(params);
+    const data = await bridgeCall(env, paths.list + (query ? '?' + query : ''));
+    const rows = (Array.isArray(data) ? data : (data && data.items) || []).map(safeRfq);
+    const typed = rows.filter((row) => row.request_type === type);
+    const total = Number(data.total);
+    return {
+      ...base, items: typed, total: Number.isFinite(total) ? total : typed.length,
+      count: typed.length, foreign: rows.length - typed.length, scanned: rows.length,
+      census_complete: true, census_calls: 1,
+      limit: Number(data.limit) || limit, offset: Number(data.offset) || offset,
+      page: Number(data.page) || Math.floor(offset / limit) + 1,
+      has_more: Boolean(data.has_more),
+      filtered_by: data.filtered_by || 'bridge', type_filtered_by: 'bridge',
+      type_source: 'request_type',
+      totals: { rfq: type === 'rfq' ? (Number.isFinite(total) ? total : typed.length) : null,
+        supplier_request: type === 'supplier_request' ? (Number.isFinite(total) ? total : typed.length) : null,
+        other: 0 },
+    };
+  }
+
+  const index = await requestIndex(env, paths.list, params);
+  const rows = index.rows.map(safeRfq);
+  const census = requestCensus(index.rows);
+  const typed = rows.filter((row) => row.request_type === type);
+  const window = typed.slice(offset, offset + limit);
+  const sources = [...new Set(typed.map((row) => row.type_source))];
+  return {
+    ...base, items: window, total: typed.length, count: window.length,
+    foreign: rows.length - typed.length, scanned: index.scanned,
+    census_complete: index.complete, census_calls: index.calls,
+    limit, offset, page: Math.floor(offset / limit) + 1,
+    has_more: offset + window.length < typed.length,
+    // `filtered_by` is about the bridge's own filters (q, status, platform, dates, collection);
+    // the type dimension is the one this Worker applies, and it says so instead of claiming it
+    // came from the bridge.
+    filtered_by: 'bridge', type_filtered_by: 'console',
+    type_source: sources.length === 1 ? sources[0] : (sources.length ? 'mixed' : 'none'),
+    totals: { ...census, all: census.rfq + census.supplier_request + census.other },
+  };
+}
+
+async function saveRequest(env, request, type) {
+  const body = await requestBody(request);
+  const fields = rfqRecordFrom(body);
+  const revision = Number(body.revision);
+  if (!Number.isInteger(revision) || revision < 0) {
+    return reply({ error: 'invalid_revision', detail: 'revision must be a nonnegative integer' }, 422);
+  }
+  // Platform selection is checked against the bridge registry, never a local list.
+  const known = new Set((await knownPlatforms(env)).map((row) => row.id));
+  const target = plain(body.target, 64);
+  if (!known.has(target)) {
+    return reply({ error: 'unknown_platform',
+      detail: 'choose a publishing platform from the bridge registry', platforms: [target] }, 422);
+  }
+  const family = type === 'supplier_request' ? await supplierRequestFamily(env) : null;
+  const mirrored = Boolean(family && family.available);
+  const paths = requestPaths(type, mirrored);
+  const id = fields.id || (type === 'supplier_request' ? supplierRequestId() : rfqId());
+  // A supplier request carries its own reference: on a bridge without `request_type` that
+  // `SR-…` string is the only thing that keeps the row out of the RFQ list, so it is never
+  // blank when this console creates one.
+  const reference = fields.reference || (type === 'supplier_request' ? id : '');
+  const record = {
+    id,
+    title: fields.title, company: fields.company, sector: fields.sector,
+    description: fields.description, location: fields.location,
+    platform: fields.kind, status: 'draft', expiry: fields.expiry,
+    collection: 'active',
+    reporting: { platformId: target, ...(reference ? { reference } : {}) },
+    offers: [], activity: [],
+  };
+  if (type === 'supplier_request' && mirrored) record.request_type = 'supplier_request';
+  const saved = await bridgeCall(env, paths.draft, { method: 'POST', body: { record, revision } });
+  const view = safeRfq(saved);
+  const action = type === 'rfq' ? 'rfq' : 'supplier_request';
+  await auditEvent(env, action + (revision === 0 ? '.create' : '.edit'), true,
+    `${view.id} r${revision}->r${view.revision} ${target}`);
+  return reply({ ...view, bridge_route: 'POST ' + paths.draft,
+    request_type: type, type_source: requestTypeOf(saved).source }, revision === 0 ? 201 : 200);
+}
+
+/** The email pipeline of one request: list, compose (optionally held), and act on one message. */
+async function requestEmails(env, request, ident, type, parts) {
+  const method = request.method;
+  const mailId = parts[2] ? decodeURIComponent(parts[2]) : '';
+  const mailAction = parts[3] || '';
+  if (!mailId && method === 'GET') {
+    const data = await bridgeCall(env, '/api/ai/emails?rfq=' + encodeURIComponent(ident));
+    return reply({ request_type: type, id: ident, items: (data.items || []).map(safeMail),
+      total: Number(data.total) || (data.items || []).length,
+      bridge_route: 'GET /api/ai/emails?rfq={id}' });
+  }
+  if (!mailId && method === 'POST') {
+    const body = await requestBody(request);
+    const subject = plain(body.subject, 200).trim();
+    const content = plain(body.body, 20000);
+    const recipients = Array.isArray(body.recipients)
+      ? body.recipients.filter((value) => typeof value === 'string' && value.includes('@')).slice(0, 50) : [];
+    if (!subject || !content.trim() || !recipients.length) {
+      return reply({ error: 'field_required', detail: 'subject, body and at least one recipient' }, 422);
+    }
+    const created = await bridgeCall(env, '/api/ai/emails', { method: 'POST', body: {
+      rfq_id: ident, subject, body: content, recipients,
+      cc: Array.isArray(body.cc) ? body.cc.filter((v) => typeof v === 'string').slice(0, 50) : [],
+      bcc: Array.isArray(body.bcc) ? body.bcc.filter((v) => typeof v === 'string').slice(0, 50) : [],
+    } });
+    // The bridge's pipeline is explicit (ai_bridge/mailer.py:ALLOWED): a new message is a
+    // `draft`, only a `pending_approval` row can be held, and a held row must be released before
+    // it can be queued. So composing is `create` then `submit`, and holding is a third, separate
+    // call. None of them sends anything.
+    const submitted = await bridgeCall(env,
+      '/api/ai/emails/' + encodeURIComponent(created.id) + '/submit', { method: 'POST', body: {} });
+    const held = body.hold === true
+      ? await bridgeCall(env, '/api/ai/emails/' + encodeURIComponent(created.id) + '/hold',
+        { method: 'POST', body: {} })
+      : submitted;
+    await auditEvent(env, 'mail.create', true, `${held.id} for ${ident} (${held.state || 'created'})`);
+    return reply({ ...safeMail(held), held: held.state === 'held' || body.hold === true,
+      bridge_route: 'POST /api/ai/emails' }, 201);
+  }
+  if (mailId && method === 'POST') {
+    if (!['submit', 'hold', 'release', 'approve', 'send', 'cancel'].includes(mailAction)) {
+      return reply({ error: 'unknown_mail_action', detail: String(mailAction).slice(0, 32),
+        allowed: ['submit', 'hold', 'release', 'approve', 'send', 'cancel'] }, 422);
+    }
+    // A message is only driven from the request that owns it: the bridge stores `rfq_id`, so the
+    // console checks it rather than trusting the URL the page was looking at.
+    const current = await bridgeCall(env, '/api/ai/emails/' + encodeURIComponent(mailId));
+    if (String(current.rfq_id || '') !== ident) {
+      return reply({ error: 'mail_not_in_request',
+        detail: `${mailId} belongs to ${String(current.rfq_id || 'no request').slice(0, 64)}` }, 409);
+    }
+    const updated = await bridgeCall(env,
+      '/api/ai/emails/' + encodeURIComponent(mailId) + '/' + mailAction, { method: 'POST', body: {} });
+    await auditEvent(env, 'mail.' + mailAction, true, `${mailId} -> ${updated.state || 'unknown'}`);
+    return reply({ ...safeMail(updated), bridge_route: 'POST /api/ai/emails/{id}/' + mailAction });
+  }
+  return reply({ error: 'method_not_allowed', detail: `${method} is not an email route` }, 405);
+}
+
+async function handleRequestRoutes(env, request, url, type, rest) {
+  const method = request.method;
+  if (!rest) {
+    if (method === 'GET') return reply(await listRequestPage(env, url, type));
+    if (method === 'POST') return await saveRequest(env, request, type);
+    return reply({ error: 'method_not_allowed', detail: `${method} on a request collection` }, 405);
+  }
+  const parts = rest.split('/').filter(Boolean);
+  const ident = parts[0] ? decodeURIComponent(parts[0]) : '';
+  if (!REQUEST_ID.test(ident)) {
+    return reply({ error: 'invalid_request_id', detail: String(ident).slice(0, 64) }, 422);
+  }
+  const action = parts[1] || '';
+  const family = type === 'supplier_request' ? await supplierRequestFamily(env) : null;
+  const mirrored = Boolean(family && family.available);
+  const paths = requestPaths(type, mirrored);
+
+  if (!action && method === 'GET') {
+    const data = await bridgeCall(env, paths.detail(ident));
+    return reply({ ...safeRfq(data), bridge_route: 'GET ' + paths.detail('{id}') });
+  }
+  if (!action && method === 'DELETE') {
+    // Destructive, so the operator types what is about to happen. The RFQ route keeps the
+    // contract it shipped with (owner approval + the page's two-step); the supplier-request
+    // route is new surface, so it also carries the phrase. Both owe the same `delete_rfq`
+    // approval at the bridge.
+    if (type === 'supplier_request') {
+      requireConfirm((await requestBody(request)).confirm, 'DELETE ' + ident);
+    }
+    const data = await bridgeCall(env, paths.item(ident), { method: 'DELETE' });
+    await auditEvent(env, (type === 'rfq' ? 'rfq' : 'supplier_request') + '.delete', true,
+      `${ident} -> ${data.collection || 'archived'}`);
+    return reply({ ...safeRfq(data), deleted: true, restorable: true,
+      bridge_route: 'DELETE ' + paths.item('{id}') });
+  }
+  if (action === 'restore' && method === 'POST') {
+    if (type === 'supplier_request') {
+      requireConfirm((await requestBody(request)).confirm, 'RESTORE ' + ident);
+    }
+    const data = await bridgeCall(env, paths.restore(ident), { method: 'POST', body: {} });
+    await auditEvent(env, (type === 'rfq' ? 'rfq' : 'supplier_request') + '.restore', true,
+      `${ident} -> ${data.collection || 'active'}`);
+    return reply({ ...safeRfq(data), restored: true,
+      bridge_route: 'POST ' + paths.restore('{id}') });
+  }
+  if ((action === 'publish' || action === 'unpublish') && method === 'POST') {
+    // Real publication, through the bridge's own route: it executes the stored revision and
+    // refuses with its own words when the record is not approved or no connector is registered.
+    const data = await bridgeCall(env, paths[action](ident), { method: 'POST', body: {} });
+    await auditEvent(env, (type === 'rfq' ? 'rfq' : 'supplier_request') + '.' + action, true,
+      `${ident} ${data.outcome || ''} ${data.platform || ''}`.trim());
+    return reply({ ...data, request_type: type, bridge_route: 'POST ' + paths[action]('{id}') });
+  }
+  if (action === 'review' && method === 'POST') {
+    // Measured, not assumed: `REVIEW_ROUTE` is owner-session only, so this is the bridge's own
+    // refusal rather than a fabricated success. Kept as a route (rather than absent) so the
+    // panel's disabled control has a real status to show.
+    const body = await requestBody(request);
+    const decision = body.decision === 'reject' ? 'reject' : 'approve';
+    const data = await bridgeCall(env, paths.review(ident) + (mirrored ? '' : '?id=' + encodeURIComponent(ident)),
+      { method: 'POST', body: { id: ident, decision } });
+    return reply({ ...data, request_type: type, decision,
+      bridge_route: 'POST ' + paths.review('{id}') });
+  }
+  if (action === 'emails') return await requestEmails(env, request, ident, type, parts);
+  return reply({ error: 'unknown_request_action', detail: String(action).slice(0, 32) }, 404);
+}
+
+/** One queued or held message, whitelisted: nothing the bridge did not report reaches the page. */
+export function safeMail(row) {
+  const source = row && typeof row === 'object' ? row : {};
+  return {
+    id: plain(source.id, 64), rfq_id: plain(source.rfq_id, 64),
+    state: plain(source.state, 32), subject: plain(source.subject, 200),
+    recipients: Array.isArray(source.recipients)
+      ? source.recipients.filter((v) => typeof v === 'string').slice(0, 50) : [],
+    created_at: plain(source.created_at, 40), sent_at: plain(source.sent_at, 40),
+    held_at: plain(source.held_at, 40),
   };
 }
 
