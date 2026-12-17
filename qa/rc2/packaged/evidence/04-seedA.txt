@@ -1,0 +1,154 @@
+{
+  "data_dir": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data",
+  "rfqs": 50,
+  "suppliers": 20,
+  "platforms": [
+    "made-eg",
+    "tenders-eg",
+    "made-sa",
+    "tenders-sa",
+    "made-ae"
+  ],
+  "attachment_bytes": {
+    "RFQ-0004:ar:0": {
+      "sha256": "0a4ce6df8d357ae926ab7c1c3f4e64b855c23572ed75709c0b77eb82d1ba83d4",
+      "size": 3968,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\0a\\0a4ce6df8d357ae926ab7c1c3f4e64b855c23572ed75709c0b77eb82d1ba83d4"
+    },
+    "RFQ-0004:en:1": {
+      "sha256": "a18d9afd6f7d081b56ad462da1f98869e1b048993d36c5d663f3882022186ff3",
+      "size": 3968,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\a1\\a18d9afd6f7d081b56ad462da1f98869e1b048993d36c5d663f3882022186ff3"
+    },
+    "RFQ-0008:ar:0": {
+      "sha256": "4f236f2e9d6dc892e17641d06eebc7e6574e277bf8ec5f44864cf29e6aa7983e",
+      "size": 4096,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\4f\\4f236f2e9d6dc892e17641d06eebc7e6574e277bf8ec5f44864cf29e6aa7983e"
+    },
+    "RFQ-0008:en:1": {
+      "sha256": "31191f876219dbd7d05f870f02fdf3b62371492602de62657550112e8a4494ce",
+      "size": 4096,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\31\\31191f876219dbd7d05f870f02fdf3b62371492602de62657550112e8a4494ce"
+    },
+    "RFQ-0012:ar:0": {
+      "sha256": "1e2471a421f10fe9a97d55bf34114c31c8f11a16bd44ee4c4831947790d7580d",
+      "size": 4224,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\1e\\1e2471a421f10fe9a97d55bf34114c31c8f11a16bd44ee4c4831947790d7580d"
+    },
+    "RFQ-0012:en:1": {
+      "sha256": "200c24aa61b40b92c7cc0f36ef42daf2769214ebd9f0b1476058d37edf38960f",
+      "size": 4224,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\20\\200c24aa61b40b92c7cc0f36ef42daf2769214ebd9f0b1476058d37edf38960f"
+    },
+    "RFQ-0016:ar:0": {
+      "sha256": "29f0d15931fdc0f5f13fd786bfdc9892329fb09a83289acf294abae12823641f",
+      "size": 4352,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\29\\29f0d15931fdc0f5f13fd786bfdc9892329fb09a83289acf294abae12823641f"
+    },
+    "RFQ-0016:en:1": {
+      "sha256": "ba82e6e0e85b6f14f53fcae7dc008022add3c43dc6981f20408db5b84701a8b0",
+      "size": 4352,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\ba\\ba82e6e0e85b6f14f53fcae7dc008022add3c43dc6981f20408db5b84701a8b0"
+    },
+    "RFQ-0020:ar:0": {
+      "sha256": "8a21d6be3c61155cc07adf34bc11d5b15ba661d2195d0a9e3c182c64814f756e",
+      "size": 4480,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\8a\\8a21d6be3c61155cc07adf34bc11d5b15ba661d2195d0a9e3c182c64814f756e"
+    },
+    "RFQ-0020:en:1": {
+      "sha256": "fda32236627a21b8bb8489b3d995ef4989774fb4ca55ce5e35e576b9bf52c434",
+      "size": 4480,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\fd\\fda32236627a21b8bb8489b3d995ef4989774fb4ca55ce5e35e576b9bf52c434"
+    },
+    "RFQ-0024:ar:0": {
+      "sha256": "0ae31a7258afba6e044cc04602ab22e5035415ad21fc2d4e4414b8097c3b7079",
+      "size": 4608,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\0a\\0ae31a7258afba6e044cc04602ab22e5035415ad21fc2d4e4414b8097c3b7079"
+    },
+    "RFQ-0024:en:1": {
+      "sha256": "b84fae36467929bd22b7b37a3ff12a8c880680d055d920fe659d1b5761031afe",
+      "size": 4608,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\b8\\b84fae36467929bd22b7b37a3ff12a8c880680d055d920fe659d1b5761031afe"
+    },
+    "RFQ-0028:ar:0": {
+      "sha256": "8c8a580baeebc1fba37bf03eb9e56d9e4f143394409bca98a96f1e9da4ddc012",
+      "size": 4736,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\8c\\8c8a580baeebc1fba37bf03eb9e56d9e4f143394409bca98a96f1e9da4ddc012"
+    },
+    "RFQ-0028:en:1": {
+      "sha256": "6dfec3df45f2d6c74ed9d640af715d5726571c3c1c5f3646af6c6f5841c17ba8",
+      "size": 4736,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\6d\\6dfec3df45f2d6c74ed9d640af715d5726571c3c1c5f3646af6c6f5841c17ba8"
+    },
+    "RFQ-0032:ar:0": {
+      "sha256": "0bf427418ddf51aabf844ca1d0f93ca4a2f0d875b9de385bfaf98eaf28ddac5e",
+      "size": 4864,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\0b\\0bf427418ddf51aabf844ca1d0f93ca4a2f0d875b9de385bfaf98eaf28ddac5e"
+    },
+    "RFQ-0032:en:1": {
+      "sha256": "f46e79d050a60a6e6f2a6bfcaf1bdd2bae5a32f44c0f57ed0dca98e4a7419a22",
+      "size": 4864,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\f4\\f46e79d050a60a6e6f2a6bfcaf1bdd2bae5a32f44c0f57ed0dca98e4a7419a22"
+    },
+    "RFQ-0036:ar:0": {
+      "sha256": "cecd5d260bd633efc4e84bb9ea3ccc3c6d936f7709aefcc6326ff27baf16f059",
+      "size": 4992,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\ce\\cecd5d260bd633efc4e84bb9ea3ccc3c6d936f7709aefcc6326ff27baf16f059"
+    },
+    "RFQ-0036:en:1": {
+      "sha256": "9efe68f184d05a8933a9cfd7788eb2474d3e2c446ac6c2ec5379166d61b25be9",
+      "size": 4992,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\9e\\9efe68f184d05a8933a9cfd7788eb2474d3e2c446ac6c2ec5379166d61b25be9"
+    },
+    "RFQ-0040:ar:0": {
+      "sha256": "e868debdd16b33370046d3a2e1cdbf02221de0459ff98d27e051f762c8afdb28",
+      "size": 5120,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\e8\\e868debdd16b33370046d3a2e1cdbf02221de0459ff98d27e051f762c8afdb28"
+    },
+    "RFQ-0040:en:1": {
+      "sha256": "d51793ff2cc704fd9fa863466db633a82deac6b96184a6b0ee1c5daefd1c0b5a",
+      "size": 5120,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\d5\\d51793ff2cc704fd9fa863466db633a82deac6b96184a6b0ee1c5daefd1c0b5a"
+    },
+    "RFQ-0044:ar:0": {
+      "sha256": "5419d417828f028e07e84dc2294c3490f1fa61dc4dcfbf9b1aa0a9a77574641d",
+      "size": 5248,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\54\\5419d417828f028e07e84dc2294c3490f1fa61dc4dcfbf9b1aa0a9a77574641d"
+    },
+    "RFQ-0044:en:1": {
+      "sha256": "4e1bd3f49d372479efc27dff0796ae0b1147e0490e6c4e1929303cf34cdcdd7c",
+      "size": 5248,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\4e\\4e1bd3f49d372479efc27dff0796ae0b1147e0490e6c4e1929303cf34cdcdd7c"
+    },
+    "RFQ-0048:ar:0": {
+      "sha256": "046b391f8db9048470c8fa59c65f2f80b81e633d79e7b2ae5c50107a32e4089b",
+      "size": 5376,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\04\\046b391f8db9048470c8fa59c65f2f80b81e633d79e7b2ae5c50107a32e4089b"
+    },
+    "RFQ-0048:en:1": {
+      "sha256": "ae6ae7bc740b8c0aa0b155229ef61490ffd6f59a90bd22646110b50a535d5a74",
+      "size": 5376,
+      "path": "C:\\Users\\lenovo\\AppData\\Local\\Temp\\rc2dr\\A\\data\\blobs\\ae\\ae6ae7bc740b8c0aa0b155229ef61490ffd6f59a90bd22646110b50a535d5a74"
+    }
+  },
+  "counts": {
+    "central_drafts": 50,
+    "central_versions": 50,
+    "central_events": 50,
+    "suppliers": 20,
+    "supplier_contacts": 7,
+    "dispatches": 151,
+    "quotations": 71,
+    "emails": 12,
+    "attachments": 24,
+    "audit": 1,
+    "platforms": 0,
+    "settings": 4,
+    "soft_deleted": 1,
+    "emails_by_state": {
+      "draft": 4,
+      "held": 4,
+      "sent": 4
+    }
+  }
+}

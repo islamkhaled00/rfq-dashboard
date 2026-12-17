@@ -1,0 +1,317 @@
+{
+  "ok": true,
+  "findings": [
+    {
+      "severity": "documentation-gap",
+      "code": "restore_drops_delivery_provenance",
+      "detail": "5 published external ids exist only in delivery[] on the source; restore clears delivery[] (ai_bridge/restore.py::_item), so after a disaster recovery the publication external id/url/publishedAt are not in the restored store. The record still carries reporting.platformId/reference, and the archive keeps publications.json. docs/BACKUP-API.md §4 says external publication ids \"travel inside each report's reporting metadata\"; in this dataset they lived in delivery[], so that sentence does not hold.",
+      "reproduction": "backup a record whose draft payload has delivery[].externalId, restore_apply it into a clean store, then read central_drafts: delivery == []"
+    }
+  ],
+  "records": {
+    "ids_equal": true,
+    "count_a": 50,
+    "count_b": 49,
+    "archive_carried": 49,
+    "body_mismatches": [],
+    "revision_mismatches": [],
+    "reporting_missing": [],
+    "collection_mismatches": [],
+    "status_forced_pending": [],
+    "status_values_on_b": {
+      "pending": 49
+    },
+    "targets_cleared": 49,
+    "approval_hash_cleared": 49,
+    "delivery_cleared": 49,
+    "status_downgraded": [
+      {
+        "id": "RFQ-0005",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0009",
+        "a": "published",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0010",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0015",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0018",
+        "a": "published",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0020",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0025",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0027",
+        "a": "published",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0030",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0035",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0036",
+        "a": "published",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0040",
+        "a": "approved",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0045",
+        "a": "published",
+        "b": "pending"
+      },
+      {
+        "id": "RFQ-0050",
+        "a": "approved",
+        "b": "pending"
+      }
+    ]
+  },
+  "relations": {
+    "dispatch_supplier_to_rfq": {
+      "rows_a_in_scope": 148,
+      "rows_b": 148,
+      "identical": true,
+      "only_in_a": [],
+      "only_in_b": []
+    },
+    "quotations_rfq_supplier": {
+      "rows_a_in_scope": 68,
+      "rows_b": 68,
+      "identical": true,
+      "only_in_a": [],
+      "only_in_b": []
+    },
+    "supplier_contacts": {
+      "rows_a_in_scope": 7,
+      "rows_b": 7,
+      "identical": true,
+      "only_in_a": [],
+      "only_in_b": []
+    },
+    "emails": {
+      "rows_a_in_scope": 12,
+      "rows_b": 12,
+      "identical": true,
+      "only_in_a": [],
+      "only_in_b": []
+    }
+  },
+  "publications": {
+    "reporting_platform_and_reference": {
+      "a": {
+        "RFQ-0001": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0001"
+        },
+        "RFQ-0002": {
+          "platformId": "made-sa",
+          "reference": "EXT-0002"
+        },
+        "RFQ-0003": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0003"
+        },
+        "RFQ-0004": {
+          "platformId": "made-ae",
+          "reference": "EXT-0004"
+        },
+        "RFQ-0005": {
+          "platformId": "made-eg",
+          "reference": "EXT-0005"
+        },
+        "RFQ-0006": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0006"
+        },
+        "RFQ-0008": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0008"
+        },
+        "RFQ-0009": {
+          "platformId": "made-ae",
+          "reference": "EXT-0009"
+        },
+        "RFQ-0010": {
+          "platformId": "made-eg",
+          "reference": "EXT-0010"
+        },
+        "RFQ-0011": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0011"
+        },
+        "RFQ-0012": {
+          "platformId": "made-sa",
+          "reference": "EXT-0012"
+        },
+        "RFQ-0013": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0013"
+        },
+        "RFQ-0014": {
+          "platformId": "made-ae",
+          "reference": "EXT-0014"
+        },
+        "RFQ-0015": {
+          "platformId": "made-eg",
+          "reference": "EXT-0015"
+        },
+        "RFQ-0016": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0016"
+        },
+        "RFQ-0017": {
+          "platformId": "made-sa",
+          "reference": "EXT-0017"
+        },
+        "RFQ-0018": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0018"
+        },
+        "RFQ-0019": {
+          "platformId": "made-ae",
+          "reference": "EXT-0019"
+        },
+        "RFQ-0020": {
+          "platformId": "made-eg",
+          "reference": "EXT-0020"
+        },
+        "RFQ-0021": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0021"
+        },
+        "RFQ-0022": {
+          "platformId": "made-sa",
+          "reference": "EXT-0022"
+        },
+        "RFQ-0023": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0023"
+        },
+        "RFQ-0024": {
+          "platformId": "made-ae",
+          "reference": "EXT-0024"
+        },
+        "RFQ-0025": {
+          "platformId": "made-eg",
+          "reference": "EXT-0025"
+        },
+        "RFQ-0026": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0026"
+        },
+        "RFQ-0027": {
+          "platformId": "made-sa",
+          "reference": "EXT-0027"
+        },
+        "RFQ-0028": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0028"
+        },
+        "RFQ-0029": {
+          "platformId": "made-ae",
+          "reference": "EXT-0029"
+        },
+        "RFQ-0030": {
+          "platformId": "made-eg",
+          "reference": "EXT-0030"
+        },
+        "RFQ-0031": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0031"
+        },
+        "RFQ-0032": {
+          "platformId": "made-sa",
+          "reference": "EXT-0032"
+        },
+        "RFQ-0033": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0033"
+        },
+        "RFQ-0034": {
+          "platformId": "made-ae",
+          "reference": "EXT-0034"
+        },
+        "RFQ-0035": {
+          "platformId": "made-eg",
+          "reference": "EXT-0035"
+        },
+        "RFQ-0036": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0036"
+        },
+        "RFQ-0037": {
+          "platformId": "made-sa",
+          "reference": "EXT-0037"
+        },
+        "RFQ-0038": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0038"
+        },
+        "RFQ-0039": {
+          "platformId": "made-ae",
+          "reference": "EXT-0039"
+        },
+        "RFQ-0040": {
+          "platformId": "made-eg",
+          "reference": "EXT-0040"
+        },
+        "RFQ-0041": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0041"
+        },
+        "RFQ-0042": {
+          "platformId": "made-sa",
+          "reference": "EXT-0042"
+        },
+        "RFQ-0043": {
+          "platformId": "tenders-sa",
+          "reference": "EXT-0043"
+        },
+        "RFQ-0044": {
+          "platformId": "made-ae",
+          "reference": "EXT-0044"
+        },
+        "RFQ-0045": {
+          "platformId": "made-eg",
+          "reference": "EXT-0045"
+        },
+        "RFQ-0046": {
+          "platformId": "tenders-eg",
+          "reference": "EXT-0046"
+        },
+        "RFQ-0047": {
+          "platformId": "made-sa",
+          "reference": "EXT-0047"
+        },
+ 

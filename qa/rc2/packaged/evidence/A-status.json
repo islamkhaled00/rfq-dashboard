@@ -1,0 +1,1 @@
+{"service":"rfq-ai-bridge","enabled":false,"authenticated":false,"endpoint":"http://127.0.0.1:8811/mcp","publish_connected":false,"central_api_version":19,"ui_origin":"http://127.0.0.1:8788","kill_switch":false,"authorization":{"mode":"local_development","url_configured":false,"secret_configured":false,"timeout_ms":1500,"app_env":"development","cache":"none"}}

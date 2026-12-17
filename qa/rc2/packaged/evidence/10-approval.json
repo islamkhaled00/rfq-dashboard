@@ -1,0 +1,26 @@
+{
+  "step": "approval",
+  "filed": {
+    "id": "J88b5hi9uMylI6iiUBcqBBFt",
+    "tool": "backup_create",
+    "target": "database",
+    "expires_in": 900,
+    "status": "pending",
+    "params": {
+      "kind": "full",
+      "platforms": [],
+      "attachments": true,
+      "date_field": null,
+      "preset": null,
+      "date_from": null,
+      "date_to": null,
+      "parent_id": null
+    }
+  },
+  "filed_http": 200,
+  "decision_http": 200,
+  "decided": {
+    "id": "J88b5hi9uMylI6iiUBcqBBFt",
+    "approved": true
+  }
+}

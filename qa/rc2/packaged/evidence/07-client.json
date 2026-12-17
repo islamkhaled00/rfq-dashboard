@@ -1,0 +1,23 @@
+{
+  "step": "create_client",
+  "status": 200,
+  "client": {
+    "id": "6b059de69427fba7",
+    "name": "owner-backup (drill)",
+    "kind": "owner",
+    "scopes": [
+      "backup.create",
+      "backup.download",
+      "backup.read",
+      "backup.verify",
+      "mcp.access",
+      "restore.execute",
+      "restore.preview"
+    ],
+    "platforms": [],
+    "platform_mode": "all",
+    "expires_at": null,
+    "rate_limit": 600,
+    "token": "<redacted>"
+  }
+}

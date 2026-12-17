@@ -1,0 +1,12 @@
+{
+  "alg": "AES-256-GCM",
+  "archive": "owner-backup-full-20261217T115912Z-bjda7ff2.zip.part",
+  "chunk": 4194304,
+  "frames": 1,
+  "nonce": "BveybAAAAAAAAAAA",
+  "plain_bytes": 74978,
+  "plain_sha256": "ddd8d52a5c47d380a508263359fd76e65f9f10bf03f9f0a50c132c736cd16e5c",
+  "v": 1,
+  "plaintext_sha256": "ddd8d52a5c47d380a508263359fd76e65f9f10bf03f9f0a50c132c736cd16e5c",
+  "plaintext_bytes": 74978
+}

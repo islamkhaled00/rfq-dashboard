@@ -1,0 +1,6 @@
+{
+  "step": "bootstrap",
+  "status": 303,
+  "cookie": "rfq_owner=<redacted>",
+  "redirected_to": "http://127.0.0.1:8788/rfq?view=ai"
+}

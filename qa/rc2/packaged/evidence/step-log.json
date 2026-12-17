@@ -1,0 +1,56 @@
+{
+  "drill": "RC.2 packaged disaster recovery, from the extracted release archives",
+  "date_utc": "2026-12-17",
+  "host": "Windows 10, git-bash, Python 3.14.9, cryptography 50.0.2",
+  "archives": {
+    "engineer": {
+      "file": "rc2-pack/dist/RFQ-Desk-Engineer-RC2.zip",
+      "sha256": "c78a071a99c5ecbf86734d372cee159e94883c7b1efa8015c961e34a8fb66a5c",
+      "matches_packaging_manifest": true,
+      "manifest": "rc2-pack/dist/rc2-packages.json",
+      "members": 532,
+      "members_verified": 531,
+      "members_note": "SHA256SUMS-engineer.txt lists 531 payload files; manifest.json is excluded by design (a file cannot carry its own digest)"
+    },
+    "owner_local_backup": {
+      "file": "rc2-pack/dist/RFQ-Owner-Local-Backup-RC2.zip",
+      "sha256": "aec49af197d825d73ee2309722fdb25f2e0df8aa3548799c4e5b41927ff41ac3",
+      "matches_packaging_manifest": true,
+      "members": 9,
+      "members_verified": 8
+    },
+    "outer_sha256_seconds": 0.137
+  },
+  "environments": {
+    "A": {"role": "source (engineered data)", "package": "temp/A/pkg", "data_dir": "temp/A/data", "port": 8811, "tables": 31},
+    "C": {"role": "owner machine", "package": "temp/C/tool", "backups": "temp/C/backups", "keys": "temp/C/keys"},
+    "B": {"role": "clean destination", "package": "temp/B/pkg", "data_dir": "temp/B/data", "port": 8812, "tables": 31}
+  },
+  "steps": [
+    {"n": 1, "what": "verify outer archive digests", "cmd": "sha256sum <engineer.zip> <owner-backup.zip>", "exit": 0, "ms": 137},
+    {"n": 2, "what": "extract engineer package into A", "cmd": "unzip -q RFQ-Desk-Engineer-RC2.zip -d A/pkg", "exit": 0, "ms": 890},
+    {"n": 3, "what": "verify every engineer member", "cmd": "sha256sum -c SHA256SUMS-engineer.txt", "exit": 0, "ms": 512, "result": "531/531 OK"},
+    {"n": 4, "what": "init DB in A", "cmd": "PYTHONPATH=A/pkg/app/backend python A/pkg/db/init-db.py --data-dir A/data --json", "exit": 0, "ms": 2177, "result": "31 tables, integrity ok"},
+    {"n": 5, "what": "seed synthetic data", "cmd": "PYTHONPATH=A/pkg/app/backend python qa/rc2/packaged/scripts/seed_env.py --data-dir A/data --rfqs 50 --suppliers 20 --platforms made-eg,tenders-eg,made-sa,tenders-sa,made-ae", "exit": 0, "ms": 1881, "result": "50 RFQs, 20 suppliers, 151 dispatches, 71 quotations, 12 emails, 24 attachments, 1 soft-deleted"},
+    {"n": 6, "what": "start bridge A (loopback, its own data dir)", "cmd": "PYTHONPATH=A/pkg/app/backend python -m ai_bridge --port 8811 --data-dir A/data --ui-origin http://127.0.0.1:8788", "exit": 0, "ms": null, "result": "/api/ai/status 200, enabled false"},
+    {"n": 7, "what": "redeem single-use owner bootstrap", "cmd": "python drill_api.py bootstrap --base http://127.0.0.1:8811 --data-dir A/data --out A/owner.cookie", "exit": 0, "ms": 407, "result": "303 + rfq_owner cookie"},
+    {"n": 8, "what": "create owner-kind all-platform client", "cmd": "python drill_api.py client --base http://127.0.0.1:8811 --cookie A/owner.cookie --out A/client.token", "exit": 0, "ms": 290, "result": "kind=owner, platform_mode=all, 7 scopes"},
+    {"n": 9, "what": "enable intake (ships disabled)", "cmd": "python drill_api.py http POST /api/ai/config --json {\"enabled\":true}", "exit": 0, "ms": 302},
+    {"n": 10, "what": "full backup refused without a grant", "cmd": "python drill_api.py call backup_create --json {\"kind\":\"full\",\"include_attachments\":true}", "exit": 1, "ms": 324, "result": "428 approval_required ... (request one for params 2aaef98dd5a3)"},
+    {"n": 11, "what": "file the approval as the client, decide it as the owner", "cmd": "python drill_api.py approve-backup --token A/client.token --cookie A/owner.cookie", "exit": 0, "ms": 284, "result": "filed 200, decision 200, id J88b5hi9uMylI6iiUBcqBBFt"},
+    {"n": 12, "what": "extract owner-backup package into C and verify members", "cmd": "unzip -q RFQ-Owner-Local-Backup-RC2.zip -d C/tool && sha256sum -c SHA256SUMS.txt", "exit": 0, "ms": 135, "result": "8/8 OK"},
+    {"n": 13, "what": "generate the AES-256-GCM key", "cmd": "python C/tool/owner_backup.py keygen --key-file C/keys/backup.key", "exit": 0, "ms": 239},
+    {"n": 14, "what": "backup -> download -> verify -> encrypt", "cmd": "OWNER_BACKUP_TOKEN=... python C/tool/owner_backup.py run --mode full --config C/config.json", "exit": 0, "ms": 5977, "result": "job bj-da7ff2d08568ad47, 90 members verified, owner-backup-full-20261217T115912Z-bjda7ff2.zip.enc 75273 bytes"},
+    {"n": 15, "what": "verify the encrypted archive", "cmd": "python C/tool/owner_backup.py verify <archive> --config C/config.json", "exit": 0, "ms": 268, "result": "OK, plaintext 74978 bytes, sha256 ddd8d52a..., 90 files, AES-256-GCM"},
+    {"n": 16, "what": "restore-plan (writes nothing)", "cmd": "python C/tool/owner_backup.py restore-plan <archive> --config C/config.json", "exit": 0, "ms": 293, "result": "7 ordered steps, counts from the manifest"},
+    {"n": 17, "what": "decrypt with the packaged module (no CLI subcommand exists)", "cmd": "PYTHONPATH=C/tool python -c 'import owner_backup as ob; ob.decrypt_file(src, dst, ob.load_key(key))'", "exit": 0, "ms": 397, "result": "74978 bytes, plaintext sha256 == header plain_sha256"},
+    {"n": 18, "what": "extract a second clean engineer package into B", "cmd": "unzip -q RFQ-Desk-Engineer-RC2.zip -d B/pkg && sha256sum -c SHA256SUMS-engineer.txt", "exit": 0, "ms": 1791, "result": "531/531 OK"},
+    {"n": 19, "what": "init a fresh DB in B", "cmd": "PYTHONPATH=B/pkg/app/backend python B/pkg/db/init-db.py --data-dir B/data --json", "exit": 0, "ms": 2493, "result": "31 tables, integrity ok"},
+    {"n": 20, "what": "start bridge B on another port and its own data dir", "cmd": "PYTHONPATH=B/pkg/app/backend python -m ai_bridge --port 8812 --data-dir B/data", "exit": 0, "ms": null},
+    {"n": 21, "what": "owner session + owner-kind client on B", "cmd": "python drill_api.py bootstrap/client --base http://127.0.0.1:8812", "exit": 0, "ms": 723, "result": "client cfb4c57f3cdb2f73, kind=owner, mode=all"},
+    {"n": 22, "what": "restore_preview", "cmd": "python drill_api.py call restore_preview --json {\"path\":<decrypted.zip>,\"mode\":\"full\"}", "exit": 0, "ms": 576, "result": "49 requests, 328 create, 0 conflicts, 4 email-state warnings"},
+    {"n": 23, "what": "restore_apply (restore.execute)", "cmd": "python drill_api.py call restore_apply --json {\"path\":...,\"confirm\":\"ddd8d52a...\",\"mode\":\"full\"}", "exit": 0, "ms": 791, "result": "journal 3a1ff40c731bd894, 328 writes, integrity ok, 0 orphans"},
+    {"n": 24, "what": "compare A / archive manifest / B, re-hash 24 blobs", "cmd": "python drill_api.py verify --data-dir A/data --data-dir-b B/data --seed A-seed.json --archive <decrypted.zip>", "exit": 0, "ms": 368, "result": "ok: true, 24/24 byte-identical, 0 send/publish audits"},
+    {"n": 25, "what": "restore-engine prohibitions + journal row", "cmd": "PYTHONPATH=B/pkg/app/backend python -c 'Restore(store).prohibitions()' + SELECT * FROM restore_journal", "exit": 0, "ms": 425}
+  ]
+}

@@ -1,0 +1,10 @@
+OK  owner-backup-full-20261217T115912Z-bjda7ff2.zip.enc
+    sha256    ddd8d52a5c47d380a508263359fd76e65f9f10bf03f9f0a50c132c736cd16e5c
+    bytes     74978
+    files     90 (every member matches checksums.sha256)
+    encrypted AES-256-GCM
+    kind      full
+    backup_id bk-20261217T115912Z-218e64e4
+    created_at_utc 2026-12-17T11:59:12Z
+    created_at 1797508752
+    platforms []

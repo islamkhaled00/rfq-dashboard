@@ -11,6 +11,22 @@ credential generation per client, `clients.token_jti`, plus Owner-Gateway enforc
 and getting back out of it safely. Bridge environment, OAuth checks, credential reissuance and the
 sign-off record are sections 9–13.
 
+> **For the RC.2 deployment itself, read `docs/rc2/RC2-PRODUCTION-UPGRADE.md` instead of this
+> file.** This document is the RC.1 *credential-model* migration and remains the reference for the
+> bookkeeping repair (section 8a) and the restore-revival reconciliation (section 8c). The RC.2
+> document is the **in-place** upgrade of the existing `rfq-owner-gateway` / `rfq-owner-control`
+> deployment: preflight, export, `d1 migrations apply`, deploy from the owner package, secret
+> preservation, verification matrix, rollback — and it corrects three things in
+> `owner-gateway/package/DEPLOYMENT.md` that this runbook inherits by reference:
+>
+> 1. `DEPLOYMENT.md` is a **fresh-install** guide. Its `wrangler d1 create` and
+>    `d1 execute --remote --file=schema.sql` steps must never be run against an existing database
+>    (they create a second database / apply an ALTER without creating `d1_migrations`).
+> 2. `npx wrangler deploy` on an existing Worker **deletes its plaintext vars** unless `--keep-vars`
+>    is passed (wrangler 4 behaviour). Secrets are not affected; vars are.
+> 3. `npx wrangler rollback` without a version id is not the rollback this plan records — §9a of the
+>    RC.2 document uses the positional `wrangler rollback <VERSION_ID>`.
+
 Everything below is written with placeholders. No command in this document was executed while
 writing it, and no real account, database, worker or secret identifier appears here. Replace every
 `<...>` token with the owner's own value at the time of the change, and never paste a secret into a

@@ -1,0 +1,1 @@
+tool_refused: {"content": [{"text": "Error executing tool backup_create: approval_required: backup_create on database needs an owner approval (request one for params 2aaef98dd5a3) (refused 428)", "type": "text"}], "isError": true}
