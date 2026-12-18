@@ -26,6 +26,12 @@ misread: a green binding test says *the approved payload is what reached the tra
 5. **A failure is reported, never invented.** A provider or connector that fails or does not
    answer leaves the row in `failed` / the call in `unknown`; nothing is retried automatically
    and no state is reported as `sent`/`published` unless the transport said so.
+6. **The result is written back into the record.** After an attempt that reached a connector, the
+   stored record's `delivery[]` carries one entry per platform (`platformId`, the connector's own
+   `status` verbatim, `published`, the stored `revision`, and `externalId`/`url`/`publishedAt`
+   only when the connector returned them, or the failure text). A pending answer stays pending:
+   `202 {"status": "pending"}` records no url and is never counted as published. A refusal before
+   the attempt (no approval, no capability, no connector) writes nothing at all.
 
 ## Not claimed
 

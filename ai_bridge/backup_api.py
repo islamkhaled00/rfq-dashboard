@@ -283,8 +283,16 @@ APPROVAL_AUTHORITIES = ('owner-session', 'owner-master')
 
 #: The operations an owner session may pre-approve from the console. Kept explicit: a new
 #: sensitive tool is not approvable from the console until it is named here.
+#:
+#: RC.2.1: a supplier-request publication is named here with its unpublish twin. The console
+#: could already *ask* for one through `/api/ai/supplier-requests/{id}/publish`, but the approval
+#: it refused with could not be filed anywhere, so the operation was unreachable - the approval
+#: the refusal described and the approval the console could file were different operations. The
+#: payload is never taken from the caller: the bridge rebuilds it from the stored record, so
+#: naming the tool here widens no authority beyond the record the owner is looking at.
 APPROVABLE_TOOLS = ('backup_create', 'delete_rfq', 'restore_rfq',
-                     'supplier_request_delete', 'supplier_request_restore')
+                    'supplier_request_delete', 'supplier_request_restore',
+                    'supplier_request_publish', 'supplier_request_unpublish')
 
 
 def configured_approval_key() -> str:

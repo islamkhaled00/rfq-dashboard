@@ -23,7 +23,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.responses import StreamingResponse  # RC.2-B: /backup/download streams the archive
 from starlette.routing import Route
-from .store import BridgeError, LIMIT, Store, Submission
+from .store import BridgeError, LIMIT, Store, Submission, encode, now
 from .backup_jobs import (BACKUP_SCOPES, BackupJobs, canonical_request,  # RC.2-B: backup jobs
                           is_owner_credential)
 from . import backup_api  # RC.2 integration: the owner console's REST surface (additive)
@@ -37,7 +37,7 @@ from .owngateway import OwnerGateway
 from .authn import Authn, SESSION_COOKIE, digest as session_digest
 from .platforms import Platforms
 from .oauth import OAuth, resolve_public_origin
-from .connectors import Connectors, Unavailable
+from .connectors import Connectors, Unavailable, delivery_entry
 from .mailer import Mailer
 from .directory import Directory
 from .spreadsheet import MASTER_COLUMNS, build_master_workbook, html_to_text, NOT_PROVIDED
@@ -888,17 +888,47 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         def by_id(body, target):
             return str(target), {'id': str(target)}
 
+        def publication(operation, kind):
+            """The publication intent, rebuilt from the STORED record - never from the body.
+
+            This is the canonical normalisation for a publication approval, and it is the same
+            builder the executor recomputes at execution time (:func:`publish_payload`): the
+            stored record id, its category, the platform its own metadata names, the operation,
+            the content revision digest and the attachment digests. `body` is ignored on purpose -
+            an approval may name a record, and the record decides everything else, so a console
+            cannot file consent for a payload that differs from the one dispatched.
+            """
+            def build(body, target):
+                ident = str(target or '').strip()
+                if not ident:
+                    raise BridgeError(422, 'invalid_rfq_id: the record to publish is named '
+                                           'by its id')
+                item = central.get(ident)
+                found = record_type(item.get('record') or {})
+                if found != kind:
+                    raise BridgeError(404, f'record_type_mismatch: {ident[:64]} is a {found} '
+                                           f'record, and {operation} of a {kind} is what was '
+                                           f'approved')
+                return ident, publish_payload(item.get('record') or {}, operation)
+            return build
+
         return {'backup_create': backup, 'delete_rfq': by_id, 'restore_rfq': by_id,
                 # RC.2.1: a supplier request owes its own approval - the tool that spends it
                 # names the operation, so the console files exactly what will be executed.
-                'supplier_request_delete': by_id, 'supplier_request_restore': by_id}
+                'supplier_request_delete': by_id, 'supplier_request_restore': by_id,
+                'supplier_request_publish': publication('publish', 'supplier_request'),
+                'supplier_request_unpublish': publication('unpublish', 'supplier_request')}
 
     #: route name -> (tool, target source) for the routes that answer a structured 428.
     APPROVAL_ROUTES = {'create': ('backup_create', 'database'),
                        'rfq_delete': ('delete_rfq', 'id'),
                        'rfq_restore': ('restore_rfq', 'id'),
                        'supplier_request_delete': ('supplier_request_delete', 'id'),
-                       'supplier_request_restore': ('supplier_request_restore', 'id')}
+                       'supplier_request_restore': ('supplier_request_restore', 'id'),
+                       # A supplier publication is refused with the exact intent it needs, so
+                       # the console can approve the operation itself - not a paraphrase.
+                       'supplier_request_publish': ('supplier_request_publish', 'id'),
+                       'supplier_request_unpublish': ('supplier_request_unpublish', 'id')}
 
     def service_sector_list(params, body, query):
         """GET /api/ai/sectors — sectors.read, from the resource, seeded from the requests."""
@@ -1458,6 +1488,63 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         scope.require_targets(targets, tool)
         return central.review([{'id': ident, 'revision': revision}], targets, 'approve')[0]
 
+    def record_delivery(ident, entry):
+        """Write one per-platform publication entry onto the stored record.
+
+        ``delivery[]`` is bookkeeping, not content: the entry is upserted by platform, and the
+        record's revision, content hash, status and approved hash are left exactly as they were.
+        That separation is deliberate - a publication has already obeyed the approval bound to
+        the content, so writing its result back must not invalidate that approval binding or bump
+        the revision a caller is holding. Nothing here is dispatched; this records an attempt that
+        already happened.
+        """
+        platform = str(entry.get('platformId') or '')
+        if not platform:
+            return None
+        with store.tx() as db:
+            row = db.execute('SELECT payload FROM central_drafts WHERE id=?', (ident,)).fetchone()
+            if not row:
+                return None
+            item = json.loads(row[0])
+            kept = [value for value in item.get('delivery') or []
+                    if not (isinstance(value, dict) and value.get('platformId') == platform)]
+            kept.append(entry)
+            item['delivery'] = kept[-32:]
+            db.execute('UPDATE central_drafts SET payload=? WHERE id=?', (encode(item), ident))
+            db.execute('INSERT INTO central_events(payload) VALUES (?)',
+                       (encode(dict(id=ident, action='publication_' + str(entry.get('status')),
+                                    revision=item.get('revision'), actor='owner', at=now())),))
+        return item
+
+    def publication_attempt(tool, record, kind=None):
+        """Run the one executor and write what the connector answered back into the record.
+
+        The approval is consumed inside the executor, before the transport is touched, so an
+        attempt that reaches a connector is recorded even when that connector refused or never
+        answered. A refusal *before* the attempt (missing approval, platform or capability) has no
+        entry: nothing was published, and ``delivery[]`` may not claim otherwise.
+        """
+        require(tool, 'enable_publish')
+        ident = record.get('id') if isinstance(record, dict) else record
+        ident = str(ident or '')
+        if not ident:
+            raise BridgeError(422, 'invalid_rfq_id: the record to publish is named by its id')
+        item = _require_type(central.get(ident), kind, tool)
+        zscope().require_record(item.get('record') or {}, tool)
+        revision = int(item.get('revision') or 0)
+        executor = publication_executor()
+        try:
+            result = executor.execute(approval_client() or {}, tool, ident)
+        except BridgeError as failure:
+            attempt = executor.calls[-1] if executor.calls else None
+            if attempt is not None and attempt.get('outcome') == 'unknown':
+                record_delivery(ident, delivery_entry(
+                    attempt['platform'], attempt['operation'], revision, error=str(failure)))
+            raise
+        record_delivery(ident, delivery_entry(result['platform'], result['operation'], revision,
+                                              result.get('response_status'), result.get('response')))
+        return result
+
     def _publication(tool, record, kind=None):
         """Publish/unpublish through the one executor; the stored record is the intent.
 
@@ -1466,19 +1553,11 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         category decides the capability the platform must declare and the collection the
         connector receives, so a supplier request is never dispatched as an RFQ.
         """
-        require(tool, 'enable_publish')
-        ident = str((record or {}).get('id') or '')
-        if not ident:
-            raise BridgeError(422, 'invalid_rfq_id: the record to publish is named by its id')
-        _require_type(central.get(ident), kind, tool)
-        zscope().require_record(_stored_record(ident), tool)
-        return publication_executor().execute(approval_client() or {}, tool, ident)
+        return publication_attempt(tool, (record or {}).get('id')
+                                  if isinstance(record, dict) else record, kind)
 
     def _unpublication(tool, ident, kind=None):
-        require(tool, 'enable_publish')
-        _require_type(central.get(ident), kind, tool)
-        zscope().require_record(_stored_record(ident), tool)
-        return publication_executor().execute(approval_client() or {}, tool, ident)
+        return publication_attempt(tool, ident, kind)
 
     def _request_list(tool, kind, platform='all', status='all', sector='', collection='',
                       q='', date_from='', date_to='', limit=50, offset=0):
@@ -2959,6 +3038,13 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                     'resume_email_sending': lambda: email_payload(target),
                     'publish_rfq': lambda: publish_payload(_stored_record(target), 'publish'),
                     'unpublish_rfq': lambda: publish_payload(_stored_record(target), 'unpublish'),
+                    # RC.2.1: the supplier names normalise to the intent the executor will
+                    # recompute, through the same table the console's own route uses - so the
+                    # approval filed here and the operation that spends it cannot disagree.
+                    'supplier_request_publish': lambda: approval_params()[
+                        'supplier_request_publish']({}, target)[1],
+                    'supplier_request_unpublish': lambda: approval_params()[
+                        'supplier_request_unpublish']({}, target)[1],
                 }
                 if tool in builders:
                     data['params'] = builders[tool]()

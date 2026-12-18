@@ -25,7 +25,7 @@ from urllib.parse import quote, urljoin
 from . import netguard
 from .attachments import Attachments
 from .authz import record_target
-from .store import BridgeError
+from .store import BridgeError, now
 
 #: Publication tools are named by the approval they consume; the tool decides the operation.
 #: A supplier request is published through the same executor and the same approval binding - only
@@ -50,6 +50,86 @@ def publication_capability(request_type, operation):
     """The capability this record category needs for this operation."""
     by_operation = CAPABILITY_BY_TYPE.get(request_type or 'rfq', CAPABILITY_BY_TYPE['rfq'])
     return by_operation.get(operation, operation)
+
+
+#: The publication answer's *own* vocabulary. A connector that answers with one of these has not
+#: finished publishing: the record entry keeps that status verbatim and stays pending, so
+#: ``get_published_links`` can never show a link the platform did not claim. The contract's own
+#: asynchronous form is ``202 {"status": "pending"}`` (``engineer/contracts/core-contracts.md``).
+PENDING_PUBLICATION_STATUSES = frozenset({'pending', 'queued', 'processing', 'in_progress',
+                                          'requested', 'scheduled'})
+
+#: Fields a delivery entry may carry, and the order they are written in. ``delivery[]`` is the
+#: per-platform publication provenance a stored draft keeps (``ai_bridge/central.py``,
+#: ``ai_bridge/restore.py``); the first six are the ones the archive round-trips.
+DELIVERY_ENTRY_FIELDS = ('platformId', 'status', 'published', 'revision',
+                         'externalId', 'url', 'publishedAt', 'error')
+
+
+def _answer_text(value, limit):
+    return value[:limit] if isinstance(value, str) and value.strip() else None
+
+
+def delivery_entry(platform_id, operation, revision, response_status=None, response=None,
+                   error=None):
+    """One per-platform provenance entry, built only from what the connector answered.
+
+    Written to the stored record after a publication attempt, so the record itself says where it
+    went and what the platform called it - the acceptance no longer has to seed it.
+
+    Nothing is invented:
+
+    * ``externalId`` appears only when the platform returned an id, ``url`` only when it returned
+      a url, and ``publishedAt`` only for a publication the answer says is live. A connector that
+      answers ``202 {"status": "pending"}`` leaves the entry ``pending`` and unpublished, which is
+      the contract's asynchronous case, not a completed one.
+    * ``status`` is the platform's own word, copied verbatim, whenever it reported one. When it
+      reported none, the only honest value is what this bridge observed: ``accepted`` for a 2xx,
+      ``refused`` for a non-2xx, ``failed`` when the exchange itself broke.
+    * ``error`` carries the failure text (the connector's error/detail on a refusal, the transport
+      failure otherwise) so a failed attempt is legible without the connector log.
+    """
+    body = response if isinstance(response, dict) else {}
+    http_status = int(response_status or 0)
+    reported = _answer_text(body.get('status'), 64)
+    transport_failed = error is not None and not http_status
+    if transport_failed:
+        status = reported or 'failed'
+    elif reported:
+        status = reported
+    elif 200 <= http_status < 300:
+        status = 'accepted'
+    else:
+        status = 'refused'
+    entry = {'platformId': str(platform_id), 'status': status, 'revision': int(revision or 0)}
+    flag = body.get('published')
+    if operation == 'unpublish':
+        published = False
+    elif isinstance(flag, bool):
+        published = flag
+    else:
+        published = (200 <= http_status < 300 and status not in PENDING_PUBLICATION_STATUSES
+                     and status not in ('refused', 'failed'))
+    entry['published'] = bool(published)
+    external = (_answer_text(body.get('externalId'), 256)
+                or _answer_text(body.get('external_id'), 256)
+                or _answer_text(body.get('id'), 256))
+    if external:
+        entry['externalId'] = external
+    if published and operation == 'publish':
+        url = _answer_text(body.get('url'), 2048)
+        if url:
+            entry['url'] = url
+        entry['publishedAt'] = (_answer_text(body.get('published_at'), 64)
+                               or _answer_text(body.get('publishedAt'), 64) or now())
+    failure = error
+    if failure is None and not 200 <= http_status < 300:
+        detail = _answer_text(body.get('detail'), 440)
+        named = _answer_text(body.get('error'), 120)
+        failure = f'{named}: {detail}' if named and detail else (named or detail)
+    if failure:
+        entry['error'] = str(failure)[:500]
+    return entry
 
 
 #: What this build guarantees about a publication, stated once and asserted by the tests.
