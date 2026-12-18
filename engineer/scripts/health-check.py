@@ -6,9 +6,10 @@
     python3 scripts/health-check.py --data-dir /srv/rfq-data
 
 Fails (exit 1) only on something that genuinely prevents the bridge from starting: a wrong
-Python version, a missing package file, a missing runtime dependency, an unusable data
-directory. A missing frontend build and an absent node/pnpm are warnings — the bridge is
-useful without them.
+Python version, a missing package file, a missing runtime dependency, a declared dependency that
+never arrived, an unresolvable Africa/Cairo zone (the backup filters bind to it), an unusable data
+directory. A missing frontend build and an absent node/pnpm are warnings — the bridge is useful
+without them.
 """
 from __future__ import annotations
 
@@ -37,6 +38,13 @@ EXPECTED_FILES = (
     'docs/INTEGRATION-BOUNDARY.md', 'generated/tools.json',
 )
 RUNTIME_MODULES = ('mcp', 'starlette', 'uvicorn', 'pydantic')
+#: The zone the backup foundation binds its date filters to. Windows and most CI images ship no
+#: IANA tz database, so this is checked as a dependency rather than assumed from the OS.
+TIMEZONE = 'Africa/Cairo'
+#: Declared under the manifest's "# tests only" heading: absent from a runtime interpreter is not
+#: a reason to refuse to start, so it is reported as a note instead of a failure.
+TEST_ONLY = ('httpx2', 'pypdf')
+
 SECRET_NAME = re.compile(r'(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|SIGNING_KEY|API_KEY)$')
 PLACEHOLDER = re.compile(
     r'(?i)^(?:<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|replace[-_ ].*|change[-_ ]?me|'
@@ -119,19 +127,64 @@ def check_dependencies(report):
                    ' — run scripts/install.sh (or point RFQ_PYTHON at a prepared interpreter)',
                    missing=missing)
         return
-    installed, drift = {}, []
+    installed, drift, absent, absent_tests = {}, [], [], []
     for name, expected in pinned_requirements(ROOT / 'app/requirements.txt').items():
         try:
             actual = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
+            (absent_tests if name in TEST_ONLY else absent).append(name)
             continue
         installed[name] = actual
         if expected and actual != expected:
             drift.append(f'{name} {actual} != pinned {expected}')
+    if absent:
+        # A declared dependency that never arrived is how the bridge used to die after a
+        # "successful" install: every import succeeded on the machine that built the wheelhouse
+        # and one importer failed on the machine that ran it.
+        report.add('dependencies', 'fail',
+                   'declared in app/requirements.txt but not installed: ' + ', '.join(absent) +
+                   ' — re-run scripts/install.sh; on an offline host the wheelhouse must carry '
+                   'every pinned wheel, not only the ones that machine already had',
+                   missing=absent, installed=installed)
+        return
+    if absent_tests:
+        report.add('test_dependencies', 'warn',
+                   'test-only packages absent: ' + ', '.join(absent_tests) +
+                   '; the bridge runs, the acceptance tests that use them do not')
     if drift:
         report.add('dependencies', 'warn', 'version drift: ' + '; '.join(drift), installed=installed)
     else:
         report.add('dependencies', 'ok', f'{len(installed)} pinned packages match', installed=installed)
+
+
+def check_timezone(report):
+    """The IANA zone the backup foundation binds to must resolve on this interpreter.
+
+    ``ai_bridge/backup.py`` raises RuntimeError at import time without it, which kills the whole
+    bridge (exit 1) rather than one route - so this is a start-up failure, checked here where it
+    can still name the fix.
+    """
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(TIMEZONE)
+        winter = datetime(2026, 1, 15, 12, tzinfo=zone).utcoffset()
+        summer = datetime(2026, 7, 15, 12, tzinfo=zone).utcoffset()
+    except Exception as failure:  # noqa: BLE001 - any failure here stops the bridge
+        try:
+            provider = importlib.metadata.version('tzdata')
+        except importlib.metadata.PackageNotFoundError:
+            provider = 'not installed'
+        report.add('timezone', 'fail',
+                   f'{TIMEZONE} does not resolve ({type(failure).__name__}: {failure}); '
+                   f'tzdata: {provider}. The bridge refuses to start without it — '
+                   'install tzdata from app/requirements.txt (Windows/CI images ship no IANA '
+                   'tz database) and re-run this check',
+                   timezone=TIMEZONE, tzdata=provider)
+        return
+    report.add('timezone', 'ok',
+               f'{TIMEZONE} resolves: {winter} in January, {summer} in July (Egypt observes DST)',
+               timezone=TIMEZONE)
 
 
 def check_data_dir(report, candidate):
@@ -247,6 +300,7 @@ def main():
     check_python(report)
     check_layout(report)
     check_dependencies(report)
+    check_timezone(report)
     env_values = read_env(ROOT / 'env/bridge.env')
     check_env(report)
     check_data_dir(report, args.data_dir or env_values.get('RFQ_DATA_DIR', ''))

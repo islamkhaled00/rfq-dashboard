@@ -624,9 +624,53 @@ def check_frontend_provenance(path):
     return 0
 
 
+#: Dependencies the package cannot start without, whatever the build host already has installed.
+#: ``tzdata`` is data, not code: nothing imports it, so an import scan cannot catch its absence -
+#: yet ``ai_bridge/backup.py`` refuses to load without the Africa/Cairo zone and the whole bridge
+#: exits 1. Windows ships no IANA database, which is where the omission was measured.
+REQUIRED_DECLARATIONS = ('tzdata',)
+
+
+def declared_dependencies():
+    """Refuse to ship a package whose manifests cannot install the zone data it binds to.
+
+    Two inventories travel with the engineer package (``app/requirements.txt``, which is the one
+    ``scripts/install.sh`` installs, and the bridge's own ``app/backend/ai_bridge/requirements.txt``)
+    and they must agree on an exact pin: an offline wheelhouse is built from a pin, so an unpinned
+    declaration is a wheel the operator cannot fetch.
+    """
+    problems, versions = [], {}
+    for label, source in (('app/requirements.txt', ROOT / 'requirements.txt'),
+                          ('app/backend/ai_bridge/requirements.txt',
+                           ROOT / 'ai_bridge' / 'requirements.txt')):
+        pins = {}
+        for raw in source.read_text(encoding='utf-8').splitlines():
+            text = raw.split('#', 1)[0].strip()
+            if not text:
+                continue
+            name, _, version = text.partition('==')
+            pins[name.strip().lower()] = version.strip()
+        for name in REQUIRED_DECLARATIONS:
+            if name not in pins:
+                problems.append(f'{label} does not declare {name}')
+            elif not pins[name]:
+                problems.append(f'{label} declares {name} without an exact pin, so an offline '
+                                f'wheelhouse cannot be built from it')
+            else:
+                versions.setdefault(name, {})[label] = pins[name]
+    for name, found in versions.items():
+        if len(set(found.values())) > 1:
+            problems.append(f'{name} pins disagree between manifests: ' +
+                            ', '.join(f'{label}={pin}' for label, pin in sorted(found.items())))
+    return problems
+
 
 def collect_engineer(commit):
     sys.path.insert(0, str(ROOT))
+    problems = declared_dependencies()
+    if problems:
+        raise SystemExit('[engineer] dependency declaration is incomplete:\n' +
+                         '\n'.join(f'  - {line}' for line in problems))
     files = {}
     # 1. everything under engineer/ — contracts, db, deploy, docs, env, examples, mock
     #    connector, scripts, contract test, INSTALL.md, ENGINEER_INTEGRATION_GUIDE.md.
@@ -869,6 +913,13 @@ def build_engineer(out_dir, source, deterministic=False):
               'schema_indexes': stats['indexes'], 'bridge_tools': stats['tools'],
               'bridge_scopes': stats['scopes'], 'migration_statements': stats['migrations']}
     checks = {
+        'zone_dependency': {
+            'passed': True,
+            'declared': list(REQUIRED_DECLARATIONS),
+            'manifests': ['app/requirements.txt', 'app/backend/ai_bridge/requirements.txt'],
+            'rule': 'a dependency that is data rather than code (the IANA zone database) must be '
+                    'declared with an exact pin; Africa/Cairo is what the backup filters bind to '
+                    'and it is absent from a stock Windows or CI image'},
         'owner_credential_confinement': {'passed': True,
                                          'rule': 'OWNER_TOKEN/SIGNING_KEY may only appear in documents '
                                                  'that name them as never-shipped, plus owngateway.py '

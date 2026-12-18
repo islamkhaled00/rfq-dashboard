@@ -1,0 +1,28 @@
+{
+  "base": "http://127.0.0.1:18797",
+  "codes": {
+    "200": 29,
+    "500": 1
+  },
+  "failures": [
+    {
+      "at": "17:01:13",
+      "body": "Internal Server Error",
+      "code": 500,
+      "id": "bj-78dd9c0799183ccc",
+      "ms": 11114.0,
+      "thread": 2
+    }
+  ],
+  "jobs": [
+    "bj-78dd9c0799183ccc"
+  ],
+  "latency_ms": {
+    "max": 14292.7,
+    "min": 1308.7,
+    "p50": 1943.9
+  },
+  "polls": 30,
+  "threads": 4,
+  "window_seconds": 26.9
+}

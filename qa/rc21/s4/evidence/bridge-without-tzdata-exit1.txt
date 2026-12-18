@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "E:\tmp\d2\final\app\backend\ai_bridge\__main__.py", line 26, in <module>
+    from .server import create_app
+  File "E:\tmp\d2\final\app\backend\ai_bridge\server.py", line 27, in <module>
+    from .backup_jobs import (BACKUP_SCOPES, BackupJobs, canonical_request,  # RC.2-B: backup jobs
+                              is_owner_credential)
+  File "E:\tmp\d2\final\app\backend\ai_bridge\backup_jobs.py", line 67, in <module>
+    from .backup import DATE_FIELDS, KINDS, PRESETS, TYPE_FILTERS
+  File "E:\tmp\d2\final\app\backend\ai_bridge\backup.py", line 61, in <module>
+    raise RuntimeError(
+        'backup date filtering needs the Africa/Cairo zone: install the `tzdata` package '
+        '(or the OS tz database) before enabling the backup foundation') from None
+RuntimeError: backup date filtering needs the Africa/Cairo zone: install the `tzdata` package (or the OS tz database) before enabling the backup foundation

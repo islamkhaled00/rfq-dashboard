@@ -86,6 +86,9 @@ bash scripts/install.sh --data-dir /srv/rfq-data
 #    Air-gapped or offline host, with a prepared wheelhouse:
 #    bash scripts/install.sh --offline --wheelhouse /media/wheels --data-dir /srv/rfq-data
 #
+#    Build that wheelhouse on a connected host, from the same manifest the install reads:
+#    python3 -m pip download -r app/requirements.txt -d /media/wheels
+#
 #    Host that already has the pinned dependencies in a Python of your choice:
 #    RFQ_PYTHON=/opt/rfq/bin/python bash scripts/install.sh --skip-deps --data-dir /srv/rfq-data
 
@@ -97,6 +100,29 @@ python3 scripts/smoke-test.py              # starts the bridge, asserts the cont
 `install.sh` never installs into the system interpreter: it creates `.venv` unless you pass
 `--no-venv`. It writes `env/bridge.env` with mode `600` and refuses to overwrite an
 existing one.
+
+### Dependencies are declared, installed, then proven
+
+`app/requirements.txt` is the whole runtime inventory and `scripts/install.sh` installs that file
+and nothing else. When pip finishes — or when `--skip-deps` reused an interpreter — the install runs
+one verification pass and refuses to continue unless every declared distribution is present,
+`Africa/Cairo` resolves and the bridge package imports.
+
+`tzdata` is in that inventory deliberately. Windows and most CI images ship no IANA time-zone
+database, so `zoneinfo.ZoneInfo("Africa/Cairo")` raises there; the backup date filters and the
+manifest display strings bind to that zone, so the backup foundation refuses to load without it and
+the whole bridge exits 1. Declaring the wheel makes the zone a dependency of this package instead of
+an accident of the host.
+
+Two exit codes mean two different fixes:
+
+| Exit | Meaning | Fix |
+|---|---|---|
+| `3` | pip itself failed: no matching wheel, no network, broken venv | repair the index, the wheelhouse or the venv, then re-run |
+| `4` | a declared dependency is not installed, or `Africa/Cairo` does not resolve, or the bridge package does not import | put the wheel the message names into the wheelhouse, or re-run without `--offline` |
+
+Nothing is retried silently: the install stops at the first missing dependency and names it, its
+manifest and the command that produces a complete wheelhouse.
 
 ### The frontend is already built
 
@@ -166,6 +192,7 @@ owner session or a client bearer token, and that is the correct answer.
 | checksums | `sha256sum -c SHA256SUMS-engineer.txt` | all `OK` |
 | package re-check | `python3 scripts/verify-package.py` | `verified: N files` |
 | environment | `python3 scripts/health-check.py` | exit 0, `"status": "ok"` |
+| zone data | `python3 scripts/health-check.py --json` | `"check": "timezone", "status": "ok"` |
 | runtime contract | `python3 scripts/smoke-test.py` | exit 0, `"passed": true` |
 | schema | `python3 db/init-db.py --check --data-dir /srv/rfq-data` | 31 tables, `integrity ok` |
 | UI assets | `test -f app/frontend/dist/index.html` | present in the archive (no build needed) |

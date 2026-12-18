@@ -1,0 +1,72 @@
+package root : E:/tmp/d2/final
+python       : /c/Users/lenovo/AppData/Local/hermes/tools/python-3.14.9+20261021-win32-x64/python3 (3.14.9)
+creating virtual environment: .venv
+dependencies : offline install from E:/tmp/d2/wheels
+Looking in links: e:/tmp/d2/wheels
+Processing E:\tmp\d2\wheels\mcp-2.3.0-py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\starlette-1.9.0-py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 7))
+Processing E:\tmp\d2\wheels\uvicorn-0.54.0-py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 8))
+Processing E:\tmp\d2\wheels\openpyxl-3.1.5-py2.py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 9))
+Processing E:\tmp\d2\wheels\reportlab-5.1.3-py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 10))
+Processing E:\tmp\d2\wheels\arabic_reshaper-3.1.0-py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 11))
+Processing E:\tmp\d2\wheels\python_bidi-0.6.12-cp314-cp314-win_amd64.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 12))
+Processing E:\tmp\d2\wheels\tzdata-2026.6-py2.py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 17))
+Processing E:\tmp\d2\wheels\httpx2-2.15.1-py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 20))
+Processing E:\tmp\d2\wheels\pypdf-7.3.1-py3-none-any.whl (from -r E:/tmp/d2/final/app/requirements.txt (line 21))
+Processing E:\tmp\d2\wheels\anyio-4.16.0-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\jsonschema-4.26.0-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\mcp_types-2.3.0-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\opentelemetry_api-1.46.2-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\pydantic-2.14.4-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\pyjwt-2.15.1-py3-none-any.whl (from pyjwt[crypto]>=2.10.1->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\python_multipart-0.0.36-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\pywin32-312-cp314-cp314-win_amd64.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\sse_starlette-4.0.1-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\typing_extensions-4.16.0-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\typing_inspection-0.4.5-py3-none-any.whl (from mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\click-8.5.1-py3-none-any.whl (from uvicorn==0.54.0->-r E:/tmp/d2/final/app/requirements.txt (line 8))
+Processing E:\tmp\d2\wheels\h11-0.16.0-py3-none-any.whl (from uvicorn==0.54.0->-r E:/tmp/d2/final/app/requirements.txt (line 8))
+Processing E:\tmp\d2\wheels\et_xmlfile-2.0.0-py3-none-any.whl (from openpyxl==3.1.5->-r E:/tmp/d2/final/app/requirements.txt (line 9))
+Processing E:\tmp\d2\wheels\pillow-13.0.0-cp314-cp314-win_amd64.whl (from reportlab==5.1.3->-r E:/tmp/d2/final/app/requirements.txt (line 10))
+Processing E:\tmp\d2\wheels\charset_normalizer-3.5.3-cp314-cp314-win_amd64.whl (from reportlab==5.1.3->-r E:/tmp/d2/final/app/requirements.txt (line 10))
+Processing E:\tmp\d2\wheels\httpcore2-2.15.1-py3-none-any.whl (from httpx2==2.15.1->-r E:/tmp/d2/final/app/requirements.txt (line 20))
+Processing E:\tmp\d2\wheels\idna-3.22-py3-none-any.whl (from httpx2==2.15.1->-r E:/tmp/d2/final/app/requirements.txt (line 20))
+Processing E:\tmp\d2\wheels\truststore-0.10.5-py3-none-any.whl (from httpx2==2.15.1->-r E:/tmp/d2/final/app/requirements.txt (line 20))
+Processing E:\tmp\d2\wheels\attrs-26.1.0-py3-none-any.whl (from jsonschema>=4.20.0->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\jsonschema_specifications-2025.9.1-py3-none-any.whl (from jsonschema>=4.20.0->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\referencing-0.37.0-py3-none-any.whl (from jsonschema>=4.20.0->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\rpds_py-2026.9.1-cp314-cp314-win_amd64.whl (from jsonschema>=4.20.0->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\annotated_types-0.8.0-py3-none-any.whl (from pydantic>=2.12.0->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\pydantic_core-2.50.5-cp314-cp314-win_amd64.whl (from pydantic>=2.12.0->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\cryptography-51.0.1-cp311-abi3-win_amd64.whl (from pyjwt[crypto]>=2.10.1->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\cffi-2.1.1-cp314-cp314-win_amd64.whl (from cryptography>=3.4.0->pyjwt[crypto]>=2.10.1->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Processing E:\tmp\d2\wheels\pycparser-3.12-py3-none-any.whl (from cffi>=2.0.0->cryptography>=3.4.0->pyjwt[crypto]>=2.10.1->mcp==2.3.0->-r E:/tmp/d2/final/app/requirements.txt (line 6))
+Installing collected packages: tzdata, typing-extensions, truststore, rpds-py, pywin32, python-multipart, python-bidi, pypdf, pyjwt, pycparser, pillow, idna, h11, et-xmlfile, click, charset-normalizer, attrs, arabic-reshaper, annotated-types, uvicorn, typing-inspection, reportlab, referencing, pydantic-core, opentelemetry-api, openpyxl, httpcore2, cffi, anyio, starlette, pydantic, jsonschema-specifications, httpx2, cryptography, sse-starlette, mcp-types, jsonschema, mcp
+
+Successfully installed annotated-types-0.8.0 anyio-4.16.0 arabic-reshaper-3.1.0 attrs-26.1.0 cffi-2.1.1 charset-normalizer-3.5.3 click-8.5.1 cryptography-51.0.1 et-xmlfile-2.0.0 h11-0.16.0 httpcore2-2.15.1 httpx2-2.15.1 idna-3.22 jsonschema-4.26.0 jsonschema-specifications-2025.9.1 mcp-2.3.0 mcp-types-2.3.0 openpyxl-3.1.5 opentelemetry-api-1.46.2 pillow-13.0.0 pycparser-3.12 pydantic-2.14.4 pydantic-core-2.50.5 pyjwt-2.15.1 pypdf-7.3.1 python-bidi-0.6.12 python-multipart-0.0.36 pywin32-312 referencing-0.37.0 reportlab-5.1.3 rpds-py-2026.9.1 sse-starlette-4.0.1 starlette-1.9.0 truststore-0.10.5 typing-extensions-4.16.0 typing-inspection-0.4.5 tzdata-2026.6 uvicorn-0.54.0
+dependencies : 10 declared, all present; Africa/Cairo resolves and the bridge package imports
+environment  : wrote E:/tmp/d2/final/env/bridge.env (mode 600) from the template
+data dir     : E:/tmp/d2/final-data
+verifying install
+RFQ Desk engineer package — health check (ok)
+  root   E:\tmp\d2\final
+  python 3.14.9
+  [ ok ] python_version       3.14.9
+  [ ok ] layout               24 expected files present
+  [ ok ] dependencies         10 pinned packages match
+  [ ok ] timezone             Africa/Cairo resolves: 2:00:00 in January, 3:00:00 in July (Egypt observes DST)
+  [ ok ] env_template         7 variables, placeholders only
+  [ ok ] env_file             env/bridge.env present (0o666)
+  [ ok ] data_dir             E:\tmp\d2\final-data writable; store not created yet (the bridge does that)
+  [ ok ] frontend_build       built UI present (80 asset files)
+  [ ok ] frontend_toolchain   node and pnpm found
+
+Next steps
+  1. build the UI (needs node 20+ and pnpm):  bash scripts/build-frontend.sh
+  2. start the bridge:                        bash scripts/start-bridge.sh
+  3. run the contract smoke test:             E:/tmp/d2/final/.venv/Scripts/python.exe scripts/smoke-test.py
+  4. open the single-use owner link written to:
+       E:/tmp/d2/final-data/owner-access.html
+     (valid 15 minutes, consumed on first use, never share the code)
+  5. read docs/OPERATIONS.md before exposing anything beyond loopback
+INSTALL_EXIT=0

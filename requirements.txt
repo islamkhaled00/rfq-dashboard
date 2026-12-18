@@ -10,6 +10,11 @@ openpyxl==3.1.5      # server-side Excel master report (export_excel)
 reportlab==5.1.3     # server-side PDF report (export_pdf)
 arabic-reshaper==3.1.0
 python-bidi==0.6.12
+# Africa/Cairo bounds the backup date filters and the display strings. Windows and most CI images
+# ship no IANA tz database, so the zone is a declared dependency and not an OS assumption: without
+# this wheel `zoneinfo.ZoneInfo('Africa/Cairo')` raises and the bridge refuses to start.
+# scripts/install.sh and scripts/health-check.py both verify the zone resolves.
+tzdata==2026.6
 
 # tests only
 httpx2==2.15.1

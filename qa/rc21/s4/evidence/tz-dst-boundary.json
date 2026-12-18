@@ -1,0 +1,145 @@
+{
+  "cases": [
+    {
+      "archive_updated_at": "2026-04-23T21:30:00+00:00",
+      "canonical_utc": "2026-04-23T21:30:00+00:00",
+      "case": "spring-eve",
+      "day_from_canonical": "2026-04-23",
+      "expected_day": "2026-04-23",
+      "expected_requests": 1,
+      "fold": 0,
+      "in_expected_day": true,
+      "local_offset": "2:00:00",
+      "manifest_requests": 1,
+      "neighbour_days": {
+        "2026-04-22": false,
+        "2026-04-24": false
+      },
+      "note": "last ordinary day before the spring jump",
+      "passed": true,
+      "stored_utc_after": "2026-04-23T21:30:00+00:00",
+      "stored_utc_before": "2026-04-23T21:30:00+00:00",
+      "wall_clock": "2026-04-23 23:30"
+    },
+    {
+      "archive_updated_at": "2026-04-24T20:30:00+00:00",
+      "canonical_utc": "2026-04-24T20:30:00+00:00",
+      "case": "spring-day",
+      "day_from_canonical": "2026-04-24",
+      "expected_day": "2026-04-24",
+      "expected_requests": 1,
+      "fold": 0,
+      "in_expected_day": true,
+      "local_offset": "3:00:00",
+      "manifest_requests": 1,
+      "neighbour_days": {
+        "2026-04-23": false,
+        "2026-04-25": false
+      },
+      "note": "DST-start day itself (23-hour day)",
+      "passed": true,
+      "stored_utc_after": "2026-04-24T20:30:00+00:00",
+      "stored_utc_before": "2026-04-24T20:30:00+00:00",
+      "wall_clock": "2026-04-24 23:30"
+    },
+    {
+      "archive_updated_at": "2026-04-24T21:30:00+00:00",
+      "canonical_utc": "2026-04-24T21:30:00+00:00",
+      "case": "spring-next-midnight",
+      "day_from_canonical": "2026-04-25",
+      "expected_day": "2026-04-25",
+      "expected_requests": 1,
+      "fold": 0,
+      "in_expected_day": true,
+      "local_offset": "3:00:00",
+      "manifest_requests": 1,
+      "neighbour_days": {
+        "2026-04-24": false,
+        "2026-04-26": false
+      },
+      "note": "a fixed +02:00 implementation would file this under 2026-04-24",
+      "passed": true,
+      "stored_utc_after": "2026-04-24T21:30:00+00:00",
+      "stored_utc_before": "2026-04-24T21:30:00+00:00",
+      "wall_clock": "2026-04-25 00:30"
+    },
+    {
+      "archive_updated_at": "2026-10-29T20:30:00+00:00",
+      "canonical_utc": "2026-10-29T20:30:00+00:00",
+      "case": "autumn-day-first-pass",
+      "day_from_canonical": "2026-10-29",
+      "expected_day": "2026-10-29",
+      "expected_requests": 1,
+      "fold": 0,
+      "in_expected_day": true,
+      "local_offset": "3:00:00",
+      "manifest_requests": 1,
+      "neighbour_days": {
+        "2026-10-28": false,
+        "2026-10-30": false
+      },
+      "note": "DST-end day, first pass of the repeated hour (25-hour day)",
+      "passed": true,
+      "stored_utc_after": "2026-10-29T20:30:00+00:00",
+      "stored_utc_before": "2026-10-29T20:30:00+00:00",
+      "wall_clock": "2026-10-29 23:30"
+    },
+    {
+      "archive_updated_at": "2026-10-29T21:30:00+00:00",
+      "canonical_utc": "2026-10-29T21:30:00+00:00",
+      "case": "autumn-day-second-pass",
+      "day_from_canonical": "2026-10-29",
+      "expected_day": "2026-10-29",
+      "expected_requests": 2,
+      "fold": 1,
+      "in_expected_day": true,
+      "local_offset": "2:00:00",
+      "manifest_requests": 2,
+      "neighbour_days": {
+        "2026-10-28": false,
+        "2026-10-30": false
+      },
+      "note": "DST-end day, second pass of the repeated hour",
+      "passed": true,
+      "stored_utc_after": "2026-10-29T21:30:00+00:00",
+      "stored_utc_before": "2026-10-29T21:30:00+00:00",
+      "wall_clock": "2026-10-29 23:30"
+    },
+    {
+      "archive_updated_at": "2026-10-29T22:30:00+00:00",
+      "canonical_utc": "2026-10-29T22:30:00+00:00",
+      "case": "autumn-next-midnight",
+      "day_from_canonical": "2026-10-30",
+      "expected_day": "2026-10-30",
+      "expected_requests": 1,
+      "fold": 0,
+      "in_expected_day": true,
+      "local_offset": "2:00:00",
+      "manifest_requests": 1,
+      "neighbour_days": {
+        "2026-10-29": false,
+        "2026-10-31": false
+      },
+      "note": "first hour of the day after the jump back",
+      "passed": true,
+      "stored_utc_after": "2026-10-29T22:30:00+00:00",
+      "stored_utc_before": "2026-10-29T22:30:00+00:00",
+      "wall_clock": "2026-10-30 00:30"
+    }
+  ],
+  "failures": [],
+  "passed": true,
+  "transitions": [
+    [
+      "2026-04-23T22:00:00+00:00",
+      "2:00:00",
+      "3:00:00"
+    ],
+    [
+      "2026-10-29T21:00:00+00:00",
+      "3:00:00",
+      "2:00:00"
+    ]
+  ],
+  "zone": "Africa/Cairo"
+}
