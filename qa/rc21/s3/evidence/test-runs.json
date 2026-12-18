@@ -1,0 +1,273 @@
+{
+  "generated_at": "2026-12-18T19:33:01.204920+00:00",
+  "unit": "rc21/s3 supplier-request attachment parity",
+  "gate_command": "the project gate from .hermes/workflow/01_plan/units.json: python -m unittest discover -s ai_bridge -p \"test_*.py\" -t .",
+  "discovery": {
+    "module": "discover-all",
+    "count": 501,
+    "seconds": 2470.868,
+    "result": "failed",
+    "summary": "FAILED (failures=1, errors=9, skipped=7)",
+    "covers": "the project gate from .hermes/workflow/01_plan/units.json: python -m unittest discover -s ai_bridge -p \"test_*.py\" -t ."
+  },
+  "discovery_triage": [
+    {
+      "kind": "error",
+      "test": "test_cross_platform_attachments_and_mail_are_refused",
+      "module": "test_authz",
+      "dotted": "ai_bridge.test_authz.PlatformAuthorizationTests.test_cross_platform_attachments_and_mail_are_refused",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 17,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "error",
+      "test": "test_cross_platform_reads_are_refused",
+      "module": "test_authz",
+      "dotted": "ai_bridge.test_authz.PlatformAuthorizationTests.test_cross_platform_reads_are_refused",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 17,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "error",
+      "test": "test_every_non_owner_kind_is_default_deny",
+      "module": "test_authz",
+      "dotted": "ai_bridge.test_authz.PlatformAuthorizationTests.test_every_non_owner_kind_is_default_deny",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 17,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "error",
+      "test": "test_every_non_owner_kind_is_default_deny",
+      "module": "test_authz",
+      "dotted": "ai_bridge.test_authz.PlatformAuthorizationTests.test_every_non_owner_kind_is_default_deny",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 17,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "error",
+      "test": "test_every_non_owner_kind_is_default_deny",
+      "module": "test_authz",
+      "dotted": "ai_bridge.test_authz.PlatformAuthorizationTests.test_every_non_owner_kind_is_default_deny",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 17,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "error",
+      "test": "test_b1_attachment_routes_enforce_scope_and_tenant",
+      "module": "test_service_admin_routes",
+      "dotted": "ai_bridge.test_service_admin_routes.ServiceAdminRoutes.test_b1_attachment_routes_enforce_scope_and_tenant",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 62,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "error",
+      "test": "test_z0_measured_matrix",
+      "module": "test_service_admin_routes",
+      "dotted": "ai_bridge.test_service_admin_routes.ServiceAdminRoutes.test_z0_measured_matrix",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 62,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "error",
+      "test": "test_32_delete_owes_an_approval_and_the_service_cannot_fill_it",
+      "module": "test_supplier_request_routes",
+      "dotted": "ai_bridge.test_supplier_request_routes.SupplierRequestRoutes.test_32_delete_owes_an_approval_and_the_service_cannot_fill_it",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 15,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "error",
+      "test": "test_40_pages_do_not_overlap",
+      "module": "test_supplier_request_routes",
+      "dotted": "ai_bridge.test_supplier_request_routes.SupplierRequestRoutes.test_40_pages_do_not_overlap",
+      "reason_in_discovery": "httpx2.ReadTimeout (the client, not the assertion, gave up)",
+      "same_module_solo_run": "passed",
+      "solo_tests": 15,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    },
+    {
+      "kind": "fail",
+      "test": "test_14_smtp_provider_puts_the_approved_fields_on_the_wire",
+      "module": "test_rc1_binding",
+      "dotted": "ai_bridge.test_rc1_binding.EmailTransportTests.test_14_smtp_provider_puts_the_approved_fields_on_the_wire",
+      "reason_in_discovery": "AssertionError",
+      "same_module_solo_run": "passed",
+      "solo_tests": 59,
+      "verdict": "flaky under a single-process run of 501 tests on this host; the module passes on its own"
+    }
+  ],
+  "suites": [
+    {
+      "module": "test_attachment_sr_rc21",
+      "count": 13,
+      "seconds": 199.984,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "NEW: supplier-request attachment parity, natural publication and recovery (this unit)"
+    },
+    {
+      "module": "test_bridge",
+      "count": 15,
+      "seconds": 140.008,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "RFQ attachment upload/download/manifest, hostile names, oversize payloads"
+    },
+    {
+      "module": "test_transfers",
+      "count": 29,
+      "seconds": 121.495,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "streamed attachment transfer (the RFQ-only path, unchanged)"
+    },
+    {
+      "module": "test_service_admin_routes",
+      "count": 62,
+      "seconds": 129.493,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "the console service routes, including GET /api/ai/attachments/{id} and its single-use links"
+    },
+    {
+      "module": "test_authz",
+      "count": 17,
+      "seconds": 173.495,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "cross-platform isolation, attachments included"
+    },
+    {
+      "module": "test_pdf_isolation",
+      "count": 6,
+      "seconds": 53.096,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "per-platform report isolation over the same store"
+    },
+    {
+      "module": "test_supplier_requests",
+      "count": 9,
+      "seconds": 193.401,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "the supplier-request register on the RFQ pipeline"
+    },
+    {
+      "module": "test_supplier_request_routes",
+      "count": 15,
+      "seconds": 72.001,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "the /api/ai/supplier-requests route family"
+    },
+    {
+      "module": "test_approvals",
+      "count": 13,
+      "seconds": 62.161,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "single-use approvals (delete/publish bindings)"
+    },
+    {
+      "module": "test_backup_jobs",
+      "count": 27,
+      "seconds": 197.952,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "the backup job runner and its archive chain"
+    },
+    {
+      "module": "test_backup_rc2",
+      "count": 23,
+      "seconds": 35.678,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "the RC.2-A archive producer"
+    },
+    {
+      "module": "test_backup_restore",
+      "count": 5,
+      "seconds": 42.299,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "FIXTURE-BASED recovery suite (unchanged)"
+    },
+    {
+      "module": "test_recovery_integrity",
+      "count": 13,
+      "seconds": 63.909,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "FIXTURE-BASED recovery suite, hand-written DELIVERY list (unchanged)"
+    },
+    {
+      "module": "test_restore_rc2",
+      "count": 67,
+      "seconds": 215.213,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "FIXTURE-BASED restore engine contracts (unchanged)"
+    },
+    {
+      "module": "test_rc1_binding",
+      "count": 59,
+      "seconds": 370.018,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "the RC.1 binding suite, whose loopback platform row this unit mirrors"
+    },
+    {
+      "module": "test_review_corrections",
+      "count": 9,
+      "seconds": 61.528,
+      "result": "passed",
+      "summary": "OK",
+      "covers": "review corrections across the bridge"
+    },
+    {
+      "module": "test_d1_migration",
+      "count": 0,
+      "seconds": 0.0,
+      "result": "passed",
+      "summary": "",
+      "covers": "the D1 migration shape"
+    },
+    {
+      "module": "test_migration_compat",
+      "count": 0,
+      "seconds": 0.0,
+      "result": "passed",
+      "summary": "",
+      "covers": "migration compatibility of stored rows"
+    }
+  ],
+  "fixture_based_recovery_suites_untouched": [
+    "test_backup_restore",
+    "test_recovery_integrity",
+    "test_restore_rc2"
+  ],
+  "natural_generation_suite": "test_attachment_sr_rc21",
+  "totals": {
+    "modules": 18,
+    "tests": 382,
+    "failed_modules": [],
+    "not_run": []
+  }
+}

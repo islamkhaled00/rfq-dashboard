@@ -87,7 +87,7 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from .attachments import Attachments, DIGEST, LANGUAGES, SLOTS, validate_name, validate_type
+from .attachments import (Attachments, DIGEST, valid_key, validate_name, validate_type)
 from .authz import canonical_target, record_target
 from .central import Central, PLATFORMS, validate_record
 from .directory import Directory, PRIVATE, SHARED
@@ -1532,8 +1532,7 @@ class Restore:
             'dispatches': _ids(chosen_dispatches),
             'attachments': sorted(f"{row['rfq_id']}/{row['language']}/{row['slot']}"
                                   for row in chosen_attachments
-                                  if row.get('language') in LANGUAGES
-                                  and row.get('slot') in SLOTS),
+                                  if valid_key(row.get('language'), row.get('slot'))),
         }
         work = {'records': records, 'rows': entries, 'dependencies': dependencies,
                 'missing_attachments': missing, 'tables': table_plan}
@@ -1619,7 +1618,7 @@ class Restore:
             rfq_id = row.get('rfq_id')
             language = row.get('language')
             slot = row.get('slot')
-            if language not in LANGUAGES or slot not in SLOTS:
+            if not valid_key(language, slot):
                 conflicts.append({'code': 'restore_invalid_attachment', 'severity': 'error',
                                   'rfq_id': rfq_id,
                                   'detail': f'language {language!r} / slot {slot!r} is invalid'})

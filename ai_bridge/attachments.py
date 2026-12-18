@@ -17,6 +17,15 @@ from .store import BridgeError
 MAX_BYTES = 10 * 1024 * 1024
 SLOTS = (0, 1, 2)
 LANGUAGES = ('ar', 'en')
+#: A supplier request carries one flat, *ordered* attachment list and no document language, so
+#: its items are stored under their own namespace: the register tag ``sr`` as the language and
+#: the item's position in the record's own list as the slot. The tag is a namespace, not a
+#: language claim - an RFQ's ``ar``/``en`` slots are untouched, and the two can never collide.
+SUPPLIER_LANGUAGE = 'sr'
+#: The bound is ``central.MAX_SUPPLIER_ATTACHMENTS``; it is repeated here because the byte store
+#: must refuse an out-of-range ordinal before the record layer is reached, and a test asserts the
+#: two numbers agree so they cannot drift.
+SUPPLIER_SLOTS = tuple(range(20))
 RESERVED = {'CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7',
             'COM8', 'COM9', 'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'}
 UNSAFE = re.compile(r'[<>:"|?*\x00-\x1f]')
@@ -53,6 +62,32 @@ def validate_type(content_type):
     return value
 
 
+def slots_for(language):
+    """The ordinals one language namespace accepts: three document slots, or an ordered list."""
+    return SUPPLIER_SLOTS if language == SUPPLIER_LANGUAGE else SLOTS
+
+
+def valid_key(language, slot):
+    """Is ``(language, slot)`` a key this build stores bytes under?
+
+    One predicate for both registers, so the byte store, the restore engine and the archive
+    reader cannot disagree about which rows are addressable.
+    """
+    return (isinstance(language, str)
+            and language in LANGUAGES + (SUPPLIER_LANGUAGE,)
+            and type(slot) is int
+            and slot in slots_for(language))
+
+
+def check_key(language, slot):
+    """Refuse a key this build cannot store, by the name of the part that is wrong."""
+    if not isinstance(language, str) or language not in LANGUAGES + (SUPPLIER_LANGUAGE,):
+        raise BridgeError(422, 'invalid_language')
+    if type(slot) is not int or slot not in slots_for(language):
+        raise BridgeError(422, 'invalid_slot')
+    return language, slot
+
+
 class Attachments:
     def __init__(self, store):
         self.store = store
@@ -86,10 +121,7 @@ class Attachments:
     def save(self, rfq_id, language, slot, name, blob, content_type=None, expected_sha256=None):
         if not isinstance(rfq_id, str) or not rfq_id or len(rfq_id) > 64:
             raise BridgeError(422, 'invalid_rfq_id')
-        if language not in LANGUAGES:
-            raise BridgeError(422, 'invalid_language')
-        if type(slot) is not int or slot not in SLOTS:
-            raise BridgeError(422, 'invalid_slot')
+        check_key(language, slot)
         name = validate_name(name)
         content_type = validate_type(content_type)
         if not isinstance(blob, (bytes, bytearray)):
@@ -119,10 +151,7 @@ class Attachments:
         """
         if not isinstance(rfq_id, str) or not rfq_id or len(rfq_id) > 64:
             raise BridgeError(422, 'invalid_rfq_id')
-        if language not in LANGUAGES:
-            raise BridgeError(422, 'invalid_language')
-        if type(slot) is not int or slot not in SLOTS:
-            raise BridgeError(422, 'invalid_slot')
+        check_key(language, slot)
         name = validate_name(name)
         content_type = validate_type(content_type)
         if not DIGEST.fullmatch(digest or ''):

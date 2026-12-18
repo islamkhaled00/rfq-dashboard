@@ -1,0 +1,21 @@
+{
+  "unit": "rc21/s3 — supplier-request attachment parity",
+  "dependency": "publication persistence into the stored record",
+  "state_in_this_tree": "absent",
+  "measured": {
+    "how": "a live publish through supplier_request_publish, against a real loopback connector that answered 200 with an external id, url and status",
+    "connector_answered": true,
+    "stored_item_delivery_immediately_after_publish": [],
+    "only_writer_of_delivery_in_this_tree": "Central.dispatch (the not-connected path), from the record's own approved targets",
+    "evidence": "qa/rc21/s3/evidence/attachment-parity.json → publication.delivery_after_publish_before_dispatch, publication.delivery_persisted_by_publish"
+  },
+  "blocker_verbatim": "A live publish returns the connector's answer (external id, url, status) but no code path writes it into the stored item's delivery[]; only Central.dispatch (the not-connected path) writes that list. The drill therefore records the publisher's answer and the naturally generated delivery[] separately, and asserts the first is not the second.",
+  "owner": "the publication-persistence session (RC.2.1 G-series), not this unit",
+  "what_this_unit_proves_anyway": [
+    "the publication intent is built from the stored record: revision_sha256 is recomputed from the stored record's canonical JSON and the attachment set is read from the attachment rows, both asserted against what the connector actually received",
+    "the attachment set a live publish carries is the stored supplier-request attachment set: two files, addressed language='sr' slots 0 and 1, named and digested exactly as stored",
+    "delivery[] is never injected by a test: this unit writes no delivery list, and the only list its records carry is the one Central.dispatch derived from the record's own targets, computed in the test from those targets rather than written out as a literal",
+    "delivery[] and the attachment bytes both survive backup and restore into a clean installation, field for field",
+    "as an owner-kind credential the executor reports no approval_id (the bridge's existing owner exemption); filing a publish approval from the console for the service identity is not possible in this tree because supplier_request_publish is absent from backup_api.APPROVABLE_TOOLS — also the publication-approval session's unit"
+  ]
+}

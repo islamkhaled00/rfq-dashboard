@@ -42,7 +42,7 @@ from .mailer import Mailer
 from .directory import Directory
 from .spreadsheet import MASTER_COLUMNS, build_master_workbook, html_to_text, NOT_PROVIDED
 from .pdf_report import build_pdf_report
-from .attachments import Attachments
+from .attachments import (Attachments, LANGUAGES, SLOTS, SUPPLIER_LANGUAGE, SUPPLIER_SLOTS)
 from .transfers import Transfers
 from .approvals import Approvals, SENSITIVE as SENSITIVE_OPERATIONS, params_digest
 import contextvars
@@ -174,6 +174,55 @@ def valid_ui_origin(ui_origin, allow_https=None):
         host = (origin.hostname or '').strip('.')
         return bool(allow_https and host) and bool(origin.port or True)
     return False
+
+
+def attachment_manifest(record):
+    """Every attachment a record declares, as ``(language, slot, entry)`` triples.
+
+    Both registers declare their attachments in the record itself; only the shape differs. An
+    RFQ carries them per document language in ``documents.<lang>.attachmentManifest``, with the
+    slot written into each entry. A supplier request carries one flat, ordered list, so the
+    entry's position *is* its slot and the register tag ``sr`` is its namespace. One reader, so
+    the two shapes cannot be read differently by two callers.
+    """
+    if record_type(record) == 'supplier_request':
+        return [(SUPPLIER_LANGUAGE, index, entry)
+                for index, entry in enumerate(record.get('attachments') or [])
+                if isinstance(entry, dict)]
+    found = []
+    for language, document in (record.get('documents') or {}).items():
+        manifest = document.get('attachmentManifest') if isinstance(document, dict) else None
+        for entry in manifest or []:
+            if isinstance(entry, dict):
+                found.append((language, entry.get('slot'), entry))
+    return found
+
+
+def attachment_key(record, language, slot):
+    """The store key a caller's ``(language, slot)`` addresses on this record.
+
+    An RFQ addresses one slot of its own document manifest. A supplier request has no language
+    dimension, so every language label names the same ordinal in the ``sr`` namespace - the key
+    the listing reports back, so a client round-trips exactly what it was shown. An ordinal the
+    register cannot hold, or a language this build does not store, is refused by name before any
+    byte is touched, and a supplier request can never address an RFQ's ``ar``/``en`` slot.
+    """
+    if record_type(record) == 'supplier_request':
+        named = '' if language is None else language
+        if named not in ('', SUPPLIER_LANGUAGE) and named not in LANGUAGES:
+            raise BridgeError(422, f"invalid_language: a supplier request's attachments are "
+                                   f"addressed as language='{SUPPLIER_LANGUAGE}' and "
+                                   f'slot=<position in the record>')
+        if type(slot) is not int or slot not in SUPPLIER_SLOTS:
+            raise BridgeError(422, f'invalid_slot: a supplier request stores at most '
+                                   f'{len(SUPPLIER_SLOTS)} attachments, addressed 0 to '
+                                   f'{SUPPLIER_SLOTS[-1]}')
+        return SUPPLIER_LANGUAGE, slot
+    if language not in LANGUAGES:
+        raise BridgeError(422, 'invalid_language')
+    if type(slot) is not int or slot not in SLOTS:
+        raise BridgeError(422, 'invalid_slot')
+    return language, slot
 
 
 def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
@@ -967,6 +1016,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         if type(slot) is not int:
             raise BridgeError(422, 'invalid_request: slot must be an integer')
         language = str(body.get('language') or '')
+        language, slot = attachment_key(_stored_or_empty(rfq_id), language, slot)
         meta = attachments_store.get(rfq_id, language, slot)
         issued = service_api.links.issue('attachment', {
             'r': rfq_id, 'l': language, 's': slot, 'd': meta['sha256'],
@@ -1606,6 +1656,21 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
     def _stored_record(ident):
         return central.get(ident).get('record') or {}
 
+    def _stored_or_empty(ident):
+        """The stored record, or ``{}`` when this bridge holds no row for it.
+
+        Used where "no such record" is already answered by the next lookup (an attachment read
+        answers 404 itself), so an id that is not a draft keeps the behaviour it had before the
+        key became category-dependent. Only a *missing* row is absorbed; any other failure is
+        raised, because a store that cannot be read is not an RFQ.
+        """
+        try:
+            return _stored_record(ident)
+        except BridgeError as failure:
+            if failure.status != 404:
+                raise
+            return {}
+
     def email_payload(ident):
         """Everything that defines *this* email send, canonicalised for the approval digest.
 
@@ -1823,32 +1888,31 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
 
     @tool()
     def get_attachments(id: str) -> dict:
-        """Attachment manifests plus the bytes this bridge actually stores for the request."""
+        """Attachment manifests plus the bytes this bridge actually stores for the request.
+
+        One listing for both registers: every declared attachment (an RFQ's per-language
+        document manifest, a supplier request's ordered list) with the stored row that holds its
+        bytes when there is one, so ``bytes_stored`` is a measurement rather than a category
+        claim. A stored row the record does not declare is still reported, marked
+        ``manifest: False``, instead of being hidden from the caller who owns it.
+        """
         require('get_attachments')
         record = central.get(id).get('record') or {}
         zscope().require_record(record, 'get_attachments')
-        if record_type(record) == 'supplier_request':
-            # A supplier request carries the attachments it arrived with as record metadata; this
-            # build stores no bytes for them, and says so rather than reporting a stored file.
-            items = [{'rfq_id': id, **entry, 'bytes_stored': False, 'stored': None,
-                      'manifest': True} for entry in record.get('attachments') or []
-                     if isinstance(entry, dict)]
-            return {'items': items, 'total': len(items), 'stored_total': 0,
-                    'request_type': 'supplier_request'}
         stored = {(row['language'], row['slot']): row for row in attachments_store.list(id)}
         items = []
-        for language, doc in (record.get('documents') or {}).items():
-            for entry in doc.get('attachmentManifest', []):
-                row = stored.pop((language, entry.get('slot')), None)
-                items.append({'rfq_id': id, 'language': language, **entry,
-                              'bytes_stored': bool(row), 'stored': row})
+        for language, slot, entry in attachment_manifest(record):
+            row = stored.pop((language, slot), None)
+            items.append({'rfq_id': id, 'language': language, 'slot': slot, **entry,
+                          'bytes_stored': bool(row), 'stored': row, 'manifest': True})
         for row in stored.values():
             items.append({'rfq_id': id, 'language': row['language'], 'slot': row['slot'],
                           'name': row['name'], 'size': row['size'], 'type': row['type'],
                           'sha256': row['sha256'], 'bytes_stored': True, 'stored': row,
                           'manifest': False})
         return {'items': items, 'total': len(items),
-                'stored_total': sum(1 for item in items if item['bytes_stored'])}
+                'stored_total': sum(1 for item in items if item['bytes_stored']),
+                'request_type': record_type(record)}
 
     @tool()
     def upload_attachment(rfq_id: str, language: str, slot: int, name: str,
@@ -1856,30 +1920,41 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                           sha256: str | None = None) -> dict:
         """Store one attachment's bytes (base64) for a request; the digest is verified, nothing faked."""
         require('upload_attachment', 'enable_edit')
-        zscope().require_record(central.get(rfq_id).get('record') or {}, 'upload_attachment')
+        record = central.get(rfq_id).get('record') or {}
+        zscope().require_record(record, 'upload_attachment')
+        # The record's own category decides the key: an RFQ a document slot, a supplier request
+        # the position in its ordered list. Refused by name before any byte is decoded.
+        language, slot = attachment_key(record, language, slot)
         try:
             blob = base64.b64decode(content_base64, validate=True)
         except (binascii.Error, ValueError, TypeError):
             raise BridgeError(422, 'invalid_base64_payload') from None
-        record = attachments_store.save(rfq_id, language, slot, name, blob, content_type, sha256)
-        return {'format': 'binary', 'stored': record, 'bytes': len(blob),
-                'sha256': record['sha256'], 'bytes_stored': True}
+        stored = attachments_store.save(rfq_id, language, slot, name, blob, content_type, sha256)
+        return {'format': 'binary', 'stored': stored, 'bytes': len(blob),
+                'sha256': stored['sha256'], 'bytes_stored': True}
 
     @tool()
     def download_attachment(rfq_id: str, language: str, slot: int) -> dict:
         """Return the stored bytes as base64 after re-verifying their SHA-256."""
         require('download_attachment')
         zscope().require_rfq(rfq_id, 'download_attachment')
-        record, blob = attachments_store.read(rfq_id, language, slot)
-        return {'format': 'binary', 'attachment': record, 'bytes': len(blob),
+        # Same key resolution as the upload: a supplier request's ordinal lives in its own
+        # namespace, so one record's bytes can never be addressed through another's id and an
+        # RFQ's ar/en slot can never be reclaimed by a supplier request. A record this bridge
+        # does not hold keeps the pre-existing behaviour (the lookup itself answers 404).
+        record = _stored_or_empty(rfq_id)
+        language, slot = attachment_key(record, language, slot)
+        stored, blob = attachments_store.read(rfq_id, language, slot)
+        return {'format': 'binary', 'attachment': stored, 'bytes': len(blob),
                 'content_base64': base64.b64encode(blob).decode('ascii'),
-                'sha256': record['sha256']}
+                'sha256': stored['sha256'], 'request_type': record_type(record)}
 
     @tool()
     def delete_attachment(rfq_id: str, language: str, slot: int) -> dict:
         """Delete one stored attachment; the blob is removed only when nothing else references it."""
         require('delete_attachment', 'enable_delete')
         zscope().require_rfq(rfq_id, 'delete_attachment')
+        language, slot = attachment_key(_stored_or_empty(rfq_id), language, slot)
         # Same policy as the HTTP route: a client needs a single-use owner approval bound to
         # this exact attachment (language, slot and the digest that is stored now).
         approvals.consume(CURRENT.get() or {}, 'delete_attachment', rfq_id,
