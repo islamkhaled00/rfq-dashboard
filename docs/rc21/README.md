@@ -33,6 +33,12 @@ the **built output** with the **source tree it was built from**.
 * `--frontend-provenance ARCHIVE` re-runs the whole guard against a finished zip or an extracted
   directory, so a recipient can check what they actually received.
 
+Local tool output under `src/` is neither packaged nor hashed: vitest writes failure screenshots
+to `src/context/__screenshots__/`, and once one existed the guard refused a package that was in fact
+current (321 packaged source files against 319 at build time). The plugin and the builder share one
+rule for that, and the digest is unchanged by it — which is how a change to hashing mechanics should
+look.
+
 Line endings are canonicalised idempotently in both implementations. That is not cosmetic: vite's
 `index.html` contains `\r\r\n`, the archiver's `normalise()` collapses it to `\r\n`, and a single
 CRLF→LF pass applied to both sides then disagrees with itself — the first version of this guard
