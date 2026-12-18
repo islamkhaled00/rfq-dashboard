@@ -1863,6 +1863,13 @@ def main():
                         help='build or verify a single package')
     parser.add_argument('--deterministic', action='store_true',
                         help='pin the build timestamp to the source commit date')
+    # A corrective release must not overwrite the archives of the release it corrects, so the
+    # label is an argument rather than a constant: `--release RC2.1` writes RC2.1 filenames and
+    # leaves every RC.2 archive exactly where it was.
+    parser.add_argument('--release', dest='release', default=None,
+                        help='release label used in the archive names (default: RC.2)')
+    parser.add_argument('--version-label', dest='version_label', default=None,
+                        help='version string recorded in VERSION.json (default: v19-rc2)')
     parser.add_argument('--self-test-scan', action='store_true',
                         help='prove the secret scanner still catches real shapes, then exit')
     parser.add_argument('--verify', choices=['engineer', 'owner-cloudflare', 'owner-local-backup',
@@ -1873,6 +1880,17 @@ def main():
                         help='re-run the stale-build guard against a package zip or an extracted '
                              'package directory, then exit')
     args = parser.parse_args()
+
+    global RELEASE, VERSION
+    if args.release:
+        label = args.release if args.release.startswith('RC') else 'RC' + args.release
+        RELEASE = label.replace('RC', 'RC.', 1) if not label.startswith('RC.') else label
+        # The archive names live in PACKAGES, so the label has to reach them: a corrective release
+        # must produce its own filenames and leave the release it corrects untouched next to it.
+        for spec in PACKAGES.values():
+            spec['name'] = spec['name'].replace('-RC2', '-' + label)
+    if args.version_label:
+        VERSION = args.version_label
 
     if args.frontend_provenance:
         return check_frontend_provenance(args.frontend_provenance)
