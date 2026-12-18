@@ -410,6 +410,16 @@ def dist_keep(relative):
     return not BUILD_ARTIFACT.match(Path(relative).name)
 
 
+#: Directories under `src/` that are local tool output, not UI source: Python caches and vitest's
+#: failure screenshots (`.gitignore` already excludes them). They must be neither packaged nor
+#: hashed, or a test failing on the build machine would change the fingerprint the guard compares.
+LOCAL_ONLY_DIRECTORIES = {'__pycache__', '__screenshots__'}
+
+
+def ui_source_keep(relative):
+    return not LOCAL_ONLY_DIRECTORIES.intersection(relative.split('/'))
+
+
 # --------------------------------------------------------------------------------------
 # Frontend provenance — refuse to package a dist that is not the build of this source
 # --------------------------------------------------------------------------------------
@@ -454,7 +464,8 @@ def fingerprint_digest(entries):
 def payload_source_digest(payload):
     """The UI source exactly as the archive ships it, keyed relative to ``app/frontend``."""
     entries = {name[len('app/frontend/'):]: blob for name, blob in payload.items()
-               if name.startswith('app/frontend/src/')}
+               if name.startswith('app/frontend/src/')
+               and not LOCAL_ONLY_DIRECTORIES.intersection(name.split('/'))}
     index = payload.get('app/frontend/index.html')
     if index is not None:
         entries['index.html'] = index
@@ -630,7 +641,7 @@ def collect_engineer(commit):
     # 3. dependency inventories
     files['app/requirements.txt'] = (ROOT / 'requirements.txt').read_bytes()
     # 4. frontend source, then the real build output (absent or truncated is a hard failure)
-    add_tree(files, ROOT / 'src', 'app/frontend/src')
+    add_tree(files, ROOT / 'src', 'app/frontend/src', include=ui_source_keep)
     add_tree(files, ROOT / 'public', 'app/frontend/public')
     for name in FRONTEND_ROOT_FILES:
         path = ROOT / name

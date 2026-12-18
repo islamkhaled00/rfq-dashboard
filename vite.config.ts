@@ -34,6 +34,9 @@ import {
  *
  * The digest format itself lives in `src/lib/build-fingerprint.ts`, which is unit-tested.
  */
+/** Directories under `src/` that are local tool output rather than UI source. */
+const LOCAL_ONLY_DIRECTORIES = new Set(['__pycache__', '__screenshots__'])
+
 function listFiles(root: string, prefix = ''): string[] {
   const found: string[] = []
   for (const entry of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) =>
@@ -41,7 +44,10 @@ function listFiles(root: string, prefix = ''): string[] {
   )) {
     const relative = prefix ? `${prefix}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
-      if (entry.name === '__pycache__') continue
+      // Local tool output, never UI source: Python caches, and vitest's failure screenshots,
+      // which are written under src/ and would otherwise change the source digest every time a
+      // test fails on this machine.
+      if (LOCAL_ONLY_DIRECTORIES.has(entry.name)) continue
       found.push(...listFiles(path.join(root, entry.name), relative))
     } else if (entry.isFile()) {
       found.push(relative)
