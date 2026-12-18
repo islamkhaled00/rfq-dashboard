@@ -1,0 +1,2 @@
+lock held from 16:34:00 for 14.0s
+lock released after 14.0s

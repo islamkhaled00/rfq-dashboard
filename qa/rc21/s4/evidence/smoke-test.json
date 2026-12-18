@@ -1,0 +1,78 @@
+{
+  "package_root": "E:\\tmp\\d2\\final",
+  "interpreter": "E:\\tmp\\d2\\final\\.venv\\Scripts\\python.exe",
+  "passed": true,
+  "failures": [],
+  "steps": [
+    {
+      "step": "bridge_started",
+      "passed": true,
+      "detail": "listening on 127.0.0.1:65214",
+      "command": [
+        "-m",
+        "ai_bridge",
+        "--port",
+        "65214",
+        "--data-dir",
+        "E:\\HermesWorkspace\\Temp\\rfq-smoke-1mgz438g",
+        "--ui-origin",
+        "http://127.0.0.1:8788"
+      ]
+    },
+    {
+      "step": "status_endpoint",
+      "passed": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "step": "status_contract",
+      "passed": true,
+      "detail": "frozen v19 status shape"
+    },
+    {
+      "step": "status_endpoint_url",
+      "passed": true,
+      "detail": "http://127.0.0.1:65214/mcp"
+    },
+    {
+      "step": "host_guard",
+      "passed": true,
+      "detail": "forged Host answered 403",
+      "body": "{\"error\":\"Invalid Host\"}"
+    },
+    {
+      "step": "unknown_route_closed",
+      "passed": true,
+      "detail": "unknown route answered 404"
+    },
+    {
+      "step": "owner_bootstrap_file",
+      "passed": true,
+      "detail": "E:\\HermesWorkspace\\Temp\\rfq-smoke-1mgz438g\\owner-access.html"
+    },
+    {
+      "step": "store_created",
+      "passed": true,
+      "detail": "33 tables in rfq.sqlite3"
+    },
+    {
+      "step": "intake_disabled_by_default",
+      "passed": true,
+      "detail": "settings.enabled=false"
+    },
+    {
+      "step": "clean_exit",
+      "passed": true,
+      "detail": "exit code 1"
+    },
+    {
+      "step": "bootstrap_not_logged",
+      "passed": true,
+      "detail": "startup output contains no bootstrap code"
+    }
+  ],
+  "data_dir_kept": null,
+  "bootstrap_code_logged": false,
+  "synthetic_data_only": true,
+  "external_connections": false
+}

@@ -1,0 +1,27 @@
+{
+  "base": "http://127.0.0.1:18798",
+  "codes": {
+    "200": 119
+  },
+  "failures": [],
+  "jobs": [
+    "bj-d9afac6aac21b5d7",
+    "bj-9f027bf061049bda",
+    "bj-65f6c2c78da292de",
+    "bj-08284d0b4f2cd2d6",
+    "bj-f4352e2e05eb1b3d",
+    "bj-3a642307411f91a3",
+    "bj-5f70718853bf5f91",
+    "bj-6bdfcf036219638a",
+    "bj-8916c63c605b9e55",
+    "bj-de578b92e5126989"
+  ],
+  "latency_ms": {
+    "max": 17006.0,
+    "min": 4998.4,
+    "p50": 10842.5
+  },
+  "polls": 119,
+  "threads": 20,
+  "window_seconds": 68.1
+}

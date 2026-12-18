@@ -3,5 +3,6 @@ mcp==2.3.0
 starlette
 uvicorn
 # Pydantic and httpx2 are provided by the official MCP SDK dependency graph.
-# Africa/Cairo display bounds need an IANA database; Windows ships none, so pin the wheel.
-tzdata
+# Africa/Cairo display bounds need an IANA database; Windows ships none, so the wheel is declared
+# and pinned here as well as in app/requirements.txt (the manifest scripts/install.sh installs).
+tzdata==2026.6

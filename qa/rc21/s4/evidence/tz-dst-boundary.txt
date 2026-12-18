@@ -1,0 +1,17 @@
+zone            : Africa/Cairo (key Africa/Cairo)
+zone source     : tzdata wheel 2026.6; operating-system tz path none
+2026 transitions: 2 found
+  2026-04-23T22:00:00+00:00  2:00:00 -> 3:00:00
+  2026-10-29T21:00:00+00:00  3:00:00 -> 2:00:00
+cairo day       : 2026-04-24 is 23 hours long
+cairo day       : 2026-10-29 is 25 hours long
+cairo day       : 2026-04-23 is 24 hours long
+cairo day       : 2026-10-30 is 24 hours long
+[PASS] spring-eve             2026-04-23 23:30 (fold 0) -> 2026-04-23T21:30:00+00:00 -> 2026-04-23 in=True neighbours={'2026-04-22': False, '2026-04-24': False}
+[PASS] spring-day             2026-04-24 23:30 (fold 0) -> 2026-04-24T20:30:00+00:00 -> 2026-04-24 in=True neighbours={'2026-04-23': False, '2026-04-25': False}
+[PASS] spring-next-midnight   2026-04-25 00:30 (fold 0) -> 2026-04-24T21:30:00+00:00 -> 2026-04-25 in=True neighbours={'2026-04-24': False, '2026-04-26': False}
+[PASS] autumn-day-first-pass  2026-10-29 23:30 (fold 0) -> 2026-10-29T20:30:00+00:00 -> 2026-10-29 in=True neighbours={'2026-10-28': False, '2026-10-30': False}
+[PASS] autumn-day-second-pass 2026-10-29 23:30 (fold 1) -> 2026-10-29T21:30:00+00:00 -> 2026-10-29 in=True neighbours={'2026-10-28': False, '2026-10-30': False}
+[PASS] autumn-next-midnight   2026-10-30 00:30 (fold 0) -> 2026-10-29T22:30:00+00:00 -> 2026-10-30 in=True neighbours={'2026-10-29': False, '2026-10-31': False}
+
+6/6 cases passed

@@ -1,0 +1,5 @@
+# direct proof: a read through Store.tx() while another connection holds the write lock
+# 2026-12-18T14:59:57Z
+read raised sqlite3.OperationalError: database is locked after 11.0s
+lock held from 16:59:57 for 13.0s
+lock released after 13.0s
