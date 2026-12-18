@@ -1,0 +1,271 @@
+{
+  "generated_at": "2026-12-18T19:28:06.088983+00:00",
+  "unit": "rc21/s3 supplier-request attachment parity",
+  "ident": "S3-DRILL-1",
+  "synthetic": true,
+  "network": "loopback only (two bridges + one connector); no production, no Cloudflare, no provider",
+  "attachment_round_trip": {
+    "request_type": "supplier_request",
+    "stored_total": 2,
+    "items": [
+      {
+        "language": "sr",
+        "slot": 0,
+        "name": "offer.pdf",
+        "manifest": true,
+        "bytes_stored": true,
+        "sha256": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41"
+      },
+      {
+        "language": "sr",
+        "slot": 1,
+        "name": "boq.bin",
+        "manifest": true,
+        "bytes_stored": true,
+        "sha256": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd"
+      }
+    ],
+    "sha_served": [
+      "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+      "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd"
+    ],
+    "bytes_identical": [
+      true,
+      true
+    ]
+  },
+  "publication": {
+    "reached_connector": 1,
+    "connector_path": "/v1/supplier-requests/S3-DRILL-1/publish",
+    "connector_authorization_is_dev_token": true,
+    "connector_received_request_type": "supplier_request",
+    "connector_received_attachments": [
+      {
+        "language": "sr",
+        "name": "offer.pdf",
+        "sha256": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+        "slot": 0
+      },
+      {
+        "language": "sr",
+        "name": "boq.bin",
+        "sha256": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd",
+        "slot": 1
+      }
+    ],
+    "outcome": "accepted",
+    "response_status": 200,
+    "response": {
+      "external_id": "MADE-EG-S3-DRILL-1",
+      "status": "published",
+      "url": "https://made-eg.example/supplier-requests/S3-DRILL-1",
+      "published_at": "2026-05-02T09:15:00Z"
+    },
+    "delivery_semantics": {
+      "external_delivery": "at_most_one_attempt_per_approval",
+      "exactly_once_external_delivery": false,
+      "automatic_retry_after_unknown_outcome": false,
+      "approval_consumed_before_transport": true,
+      "documented_in": "engineer/mock_connector/DELIVERY-GUARANTEES.md"
+    },
+    "delivery_after_publish_before_dispatch": [],
+    "delivery_persisted_by_publish": false,
+    "delivery_written_by": "Central.dispatch, from the record's own approved targets",
+    "delivery_origin": "application",
+    "fixture_injected_delivery": false,
+    "delivery": [
+      {
+        "error": "Engineer connector and platform permission not configured",
+        "platformId": "made-eg",
+        "published": false,
+        "status": "not_connected"
+      }
+    ],
+    "targets": [
+      "made-eg"
+    ]
+  },
+  "before_restore": {
+    "archive": {
+      "path_name": "bk-20261218T192822Z-0b43bdb5.zip",
+      "sha256": "00875cb8dddaad27a3b4da194286bf14a55b68da899cd621614ef6711532ee2f",
+      "bytes": 15150
+    },
+    "blob_sha256_on_disk": {
+      "offer.pdf": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+      "boq.bin": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd"
+    },
+    "stored_rows": [
+      {
+        "rfq_id": "S3-DRILL-1",
+        "language": "sr",
+        "slot": 0,
+        "name": "offer.pdf",
+        "size": 24,
+        "type": "application/pdf",
+        "sha256": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+        "created_at": "2026-12-18T19:28:13Z"
+      },
+      {
+        "rfq_id": "S3-DRILL-1",
+        "language": "sr",
+        "slot": 1,
+        "name": "boq.bin",
+        "size": 256,
+        "type": "application/octet-stream",
+        "sha256": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd",
+        "created_at": "2026-12-18T19:28:15Z"
+      }
+    ],
+    "record_delivery": [
+      {
+        "error": "Engineer connector and platform permission not configured",
+        "platformId": "made-eg",
+        "published": false,
+        "status": "not_connected"
+      }
+    ],
+    "archive_members": [
+      {
+        "member": "attachments/S3-DRILL-1/sr-0-offer.pdf",
+        "sha256": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+        "bytes": 24
+      },
+      {
+        "member": "attachments/S3-DRILL-1/sr-1-boq.bin",
+        "sha256": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd",
+        "bytes": 256
+      }
+    ]
+  },
+  "after_restore": {
+    "restore_status": "complete",
+    "prohibitions": {
+      "imports_send_or_publish": [],
+      "email_dispatch": false,
+      "external_publish": false,
+      "credential_restore": false,
+      "master_secret_restore": false,
+      "audit_delete": false,
+      "record_delete": false,
+      "soft_delete_marker": "collection=deleted",
+      "refused_tables": [
+        "accounts",
+        "approvals",
+        "backup_jobs",
+        "client_secrets",
+        "clients",
+        "controls",
+        "idempotency",
+        "login_attempts",
+        "oauth_clients",
+        "oauth_codes",
+        "oauth_tokens",
+        "oauth_tx",
+        "sessions",
+        "settings",
+        "transfer_tickets",
+        "transfer_usage"
+      ],
+      "forced_email_states": [
+        "draft",
+        "held",
+        "cancelled"
+      ]
+    },
+    "blob_sha256_on_disk": {
+      "offer.pdf": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+      "boq.bin": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd"
+    },
+    "stored_rows": [
+      {
+        "rfq_id": "S3-DRILL-1",
+        "language": "sr",
+        "slot": 0,
+        "name": "offer.pdf",
+        "size": 24,
+        "type": "application/pdf",
+        "sha256": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+        "created_at": "2026-12-18T19:28:13Z"
+      },
+      {
+        "rfq_id": "S3-DRILL-1",
+        "language": "sr",
+        "slot": 1,
+        "name": "boq.bin",
+        "size": 256,
+        "type": "application/octet-stream",
+        "sha256": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd",
+        "created_at": "2026-12-18T19:28:15Z"
+      }
+    ],
+    "record_delivery": [
+      {
+        "error": "Engineer connector and platform permission not configured",
+        "platformId": "made-eg",
+        "published": false,
+        "status": "not_connected"
+      }
+    ],
+    "declared_manifest": [
+      {
+        "name": "offer.pdf",
+        "sha256": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+        "size": 24,
+        "type": "application/pdf"
+      },
+      {
+        "name": "boq.bin",
+        "sha256": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd",
+        "size": 256,
+        "type": "application/octet-stream"
+      }
+    ],
+    "request_type": "supplier_request",
+    "reference": "SR-000001"
+  },
+  "identity": {
+    "sha256_before_restore": {
+      "offer.pdf": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+      "boq.bin": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd"
+    },
+    "sha256_after_restore": {
+      "offer.pdf": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+      "boq.bin": "f293431454db5f9b55ced8985434823dd82f752374512bce6e3f42846e1c1afd"
+    },
+    "all_identical": true,
+    "delivery_identical": true,
+    "declared_manifest_identical": true
+  },
+  "replacement_server": {
+    "base": "http://127.0.0.1:61881",
+    "listing_stored_total": 2,
+    "listing_request_type": "supplier_request",
+    "download_sha256": "c4991842b488e343c6a292e12c00383c0faea78641056b1edd2055a86b2dcc41",
+    "download_bytes": 24,
+    "bytes_identical_to_source": true
+  },
+  "isolation": {
+    "cross_platform_refused": true,
+    "refusal": "Error executing tool download_attachment: platform_denied: download_attachment targets a record on platform \"made-eg\" (refused 403)"
+  },
+  "separation": {
+    "natural_generation_test": "ai_bridge/test_attachment_sr_rc21.py::test_10/test_11/test_12",
+    "fixture_based_recovery_suites": [
+      "ai_bridge/test_backup_restore.py",
+      "ai_bridge/test_recovery_integrity.py",
+      "ai_bridge/test_restore_rc2.py"
+    ],
+    "this_record_origin": "supplier_request_create + upload_attachment + supplier_request_approve + supplier_request_publish + Central.dispatch, all through the application",
+    "fixture_records_in_this_drill": 0,
+    "delivery_written_by_a_fixture": false
+  },
+  "dependencies": [
+    {
+      "name": "publication persistence into the stored record",
+      "present_in_this_tree": false,
+      "detail": "A live publish returns the connector's answer (external id, url, status) but no code path writes it into the stored item's delivery[]; only Central.dispatch (the not-connected path) writes that list. The drill therefore records the publisher's answer and the naturally generated delivery[] separately, and asserts the first is not the second.",
+      "owner": "the publication-persistence session (G-series), not this unit"
+    }
+  ]
+}
