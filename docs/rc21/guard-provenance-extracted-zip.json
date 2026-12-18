@@ -1,0 +1,35 @@
+{
+  "archive": "dist/RFQ-Desk-Engineer-RC2.zip",
+  "passed": true,
+  "frontend": {
+    "guard": "tools/build-rc2-packages.py::frontend_provenance",
+    "fingerprint": "app/frontend/dist/build-fingerprint.json",
+    "ui": "rc2.1",
+    "source_digest": "b943f3d3ceb147c0ad383ac9d2bbaf9ee1a477fa916910046d15437acc4deb4d",
+    "source_files": 318,
+    "bundle_digest": "f510fea0f6b1ecb84ddc1a66be5bc466e181909dfed5dc6f05c17800db623fc6",
+    "bundle_files": 108,
+    "markers": [
+      {
+        "name": "supplier-requests-en-label",
+        "needle": "Supplier Requests",
+        "present": true
+      },
+      {
+        "name": "supplier-requests-ar-label",
+        "needle": "طلبات الموردين",
+        "present": true
+      },
+      {
+        "name": "supplier-requests-route",
+        "needle": "/supplier-requests",
+        "present": true
+      },
+      {
+        "name": "supplier-request-tool",
+        "needle": "supplier_request_list",
+        "present": true
+      }
+    ]
+  }
+}

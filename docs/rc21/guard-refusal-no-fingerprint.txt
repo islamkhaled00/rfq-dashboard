@@ -1,0 +1,11 @@
+warning: the worktree has uncommitted changes; each archive is stamped with HEAD and its per-file hashes are the provenance, not the commit alone
+refusing to build: the packaged frontend carries no build fingerprint (app/frontend/dist/build-fingerprint.json is absent).
+
+That file is written by `vite build` (vite.config.ts → rc21-build-fingerprint) and
+records both the digest of the UI source and the digest of the emitted bundle. Its
+absence means dist/ came from an older toolchain than this tree — exactly the RC.2
+defect, where the shipped dist predated the Supplier Requests section while
+VERSION.json claimed the frontend had been validated. This archive is not built.
+
+Rebuild the frontend from this source, then rerun the builder:
+  ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build

@@ -410,6 +410,210 @@ def dist_keep(relative):
     return not BUILD_ARTIFACT.match(Path(relative).name)
 
 
+# --------------------------------------------------------------------------------------
+# Frontend provenance — refuse to package a dist that is not the build of this source
+# --------------------------------------------------------------------------------------
+#: Written by `vite build` (vite.config.ts → rc21-build-fingerprint). It carries the digest of
+#: the UI source that produced the output and the digest of the output itself, so this builder
+#: can recompute both from the *packaged* payload and prove the two belong together. A source
+#: grep cannot do that: RC.2 shipped a dist older than its own `src/`, so the served dashboard
+#: had no Supplier Requests section while VERSION.json claimed the frontend was validated.
+FINGERPRINT_FILE = 'build-fingerprint.json'
+FINGERPRINT_SCHEMA = 1
+FINGERPRINT_UI = 'rc2.1'
+#: Byte-for-byte the same rule as `vite.config.ts`. Text is hashed with LF endings because
+#: ``normalise`` rewrites CRLF on the way into the archive; normalising both sides keeps a
+#: Windows checkout and an extracted package comparable.
+FINGERPRINT_TEXT_SUFFIXES = ('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.html',
+                             '.json', '.svg', '.md', '.txt')
+
+
+def _fingerprint_bytes(relative, blob):
+    if not relative.lower().endswith(FINGERPRINT_TEXT_SUFFIXES):
+        return blob
+    if b'\x00' in blob or b'\r' not in blob:
+        return blob
+    # Canonicalise line endings idempotently: a run of carriage returns before a newline, and
+    # a lone carriage return, both become one newline. vite writes `\r\r\n` in index.html and
+    # ``normalise`` collapses that to `\r\n` on the way into the archive, so a single CRLF
+    # replacement applied twice would disagree with itself; this rule cannot.
+    return re.sub(rb'\r', b'\n', re.sub(rb'\r+\n', b'\n', blob))
+
+
+def fingerprint_digest(entries):
+    """``<path>\\t<sha256>\\n`` per file, sorted, then sha256 of that list.
+
+    Identical to the plugin's implementation, so a mismatch means the content differs rather
+    than the two writers disagreeing about formatting.
+    """
+    listing = ''.join(f'{name}\t{hashlib.sha256(_fingerprint_bytes(name, blob)).hexdigest()}\n'
+                      for name, blob in sorted(entries.items()))
+    return hashlib.sha256(listing.encode('utf-8')).hexdigest()
+
+
+def payload_source_digest(payload):
+    """The UI source exactly as the archive ships it, keyed relative to ``app/frontend``."""
+    entries = {name[len('app/frontend/'):]: blob for name, blob in payload.items()
+               if name.startswith('app/frontend/src/')}
+    index = payload.get('app/frontend/index.html')
+    if index is not None:
+        entries['index.html'] = index
+    return entries
+
+
+def payload_bundle_digest(payload):
+    """The served bundle exactly as the archive ships it, keyed relative to ``dist``."""
+    prefix = FRONTEND_DIST_PREFIX + '/'
+    entries = {}
+    for name, blob in payload.items():
+        if not name.startswith(prefix):
+            continue
+        relative = name[len(prefix):]
+        if relative == FINGERPRINT_FILE or BUILD_ARTIFACT.match(Path(relative).name):
+            continue
+        entries[relative] = blob
+    return entries
+
+
+REBUILD_HINT = (
+    'Rebuild the frontend from this source, then rerun the builder:\n'
+    '  ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build')
+
+
+def frontend_provenance(payload):
+    """Prove the packaged ``dist`` was built from the packaged ``src``, or refuse to build.
+
+    Four independent assertions, each recomputed from the packaged payload rather than trusted
+    from the fingerprint file:
+
+    1. the fingerprint exists at all (an older dist has none);
+    2. it declares the RC.2.1 UI and a schema this builder understands;
+    3. its source digest equals the digest of the ``app/frontend/src`` the archive ships;
+    4. its bundle digest equals the digest of the ``app/frontend/dist`` the archive ships;
+    5. every RC.2.1 marker is really present in the packaged javascript.
+
+    A stale dist fails (1); a dist built from other source — or a stale fingerprint copied over
+    a fresh build — fails (3) or (4); a dist that is internally consistent but predates the
+    supplier-request UI fails (5).
+    """
+    dist_prefix = FRONTEND_DIST_PREFIX + '/'
+    fingerprint_path = dist_prefix + FINGERPRINT_FILE
+    blob = payload.get(fingerprint_path)
+    if blob is None:
+        raise SystemExit(
+            f'refusing to build: the packaged frontend carries no build fingerprint '
+            f'({fingerprint_path} is absent).\n'
+            '\n'
+            'That file is written by `vite build` (vite.config.ts → rc21-build-fingerprint) and\n'
+            'records both the digest of the UI source and the digest of the emitted bundle. Its\n'
+            'absence means dist/ came from an older toolchain than this tree — exactly the RC.2\n'
+            'defect, where the shipped dist predated the Supplier Requests section while\n'
+            'VERSION.json claimed the frontend had been validated. This archive is not built.\n'
+            '\n' + REBUILD_HINT)
+
+    try:
+        fingerprint = json.loads(blob.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as failure:
+        raise SystemExit(f'refusing to build: {fingerprint_path} is not valid JSON '
+                         f'({failure}).\n{REBUILD_HINT}')
+
+    problems = []
+    if fingerprint.get('schema') != FINGERPRINT_SCHEMA:
+        problems.append(f'{fingerprint_path}: schema {fingerprint.get("schema")!r}, this builder '
+                        f'understands {FINGERPRINT_SCHEMA}')
+    if fingerprint.get('ui') != FINGERPRINT_UI:
+        problems.append(f'{fingerprint_path}: ui {fingerprint.get("ui")!r}, expected '
+                        f'{FINGERPRINT_UI!r} — the archives carry the RC.2.1 UI')
+
+    source_entries = payload_source_digest(payload)
+    shipped_source = fingerprint.get('source') or {}
+    source_actual = fingerprint_digest(source_entries)
+    if source_actual != shipped_source.get('digest'):
+        problems.append(
+            'the packaged frontend dist was not built from the packaged frontend source:\n'
+            f'    fingerprint source digest  {shipped_source.get("digest")}\n'
+            f'    packaged   source digest  {source_actual}\n'
+            f'    ({len(source_entries)} source files: app/frontend/src plus index.html)\n'
+            '    Either dist/ is older than src/ (the RC.2 defect), or src/ changed after the\n'
+            '    last build. Both mean the served dashboard is not this source.')
+
+    bundle_entries = payload_bundle_digest(payload)
+    shipped_bundle = fingerprint.get('bundle') or {}
+    bundle_actual = fingerprint_digest(bundle_entries)
+    if bundle_actual != shipped_bundle.get('digest'):
+        problems.append(
+            'the packaged dist is not the bundle the fingerprint describes:\n'
+            f'    fingerprint bundle digest  {shipped_bundle.get("digest")}\n'
+            f'    packaged   bundle digest  {bundle_actual}\n'
+            f'    ({len(bundle_entries)} files under {dist_prefix})')
+
+    served = b'\n'.join(chunk for name, chunk in sorted(payload.items())
+                        if name.startswith(dist_prefix)
+                        and name.endswith(('.js', '.css', '.html')))
+    markers = fingerprint.get('markers') or []
+    if not markers:
+        problems.append(f'{fingerprint_path}: records no UI markers')
+    for marker in markers:
+        needle = marker.get('needle') or ''
+        present = needle.encode('utf-8') in served
+        if not present:
+            problems.append(f'RC.2.1 marker {marker.get("name")} ({needle!r}) is absent from the '
+                            'packaged javascript — this dist predates the supplier-request UI')
+
+    if problems:
+        detail = '\n'.join(f'  - {problem}' for problem in problems)
+        raise SystemExit(
+            'refusing to build: the packaged frontend cannot be proven to be this source, so the\n'
+            'archive would ship a dashboard nobody built from the tree beside it.\n'
+            f'{detail}\n'
+            f'\nIf fingerprint and source really belong together, the fingerprint is stale —\n'
+            f'{REBUILD_HINT}')
+
+    return {
+        'guard': 'tools/build-rc2-packages.py::frontend_provenance',
+        'fingerprint': fingerprint_path,
+        'ui': fingerprint['ui'],
+        'source_digest': source_actual,
+        'source_files': len(source_entries),
+        'bundle_digest': bundle_actual,
+        'bundle_files': len(bundle_entries),
+        'markers': [{'name': marker.get('name'), 'needle': marker.get('needle'), 'present': True}
+                    for marker in markers],
+    }
+
+
+def payload_from_path(path):
+    """A ``{archive path: bytes}`` map from an extracted package directory or a package zip.
+
+    The same view ``frontend_provenance`` sees while building, so the guard can be re-run
+    against what a recipient actually received — the only state that matters.
+    """
+    path = Path(path)
+    payload = {}
+    if path.is_file() and path.suffix.lower() == '.zip':
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                if not info.is_dir():
+                    payload[info.filename] = archive.read(info)
+        return payload
+    if not path.is_dir():
+        raise SystemExit(f'{path} is neither a package zip nor an extracted package directory')
+    for candidate in sorted(path.rglob('*')):
+        if candidate.is_file():
+            payload[candidate.relative_to(path).as_posix()] = candidate.read_bytes()
+    return payload
+
+
+def check_frontend_provenance(path):
+    """``--frontend-provenance``: re-run the stale-build guard against a finished archive."""
+    payload = payload_from_path(path)
+    result = frontend_provenance(payload)
+    print(json.dumps({'archive': str(path), 'passed': True, 'frontend': result},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
+
 def collect_engineer(commit):
     sys.path.insert(0, str(ROOT))
     files = {}
@@ -632,6 +836,11 @@ def build_engineer(out_dir, source, deterministic=False):
     payload, stats = collect_engineer(source['commit'])
     require(payload, ENGINEER_REQUIRED, 'engineer')
 
+    # Before anything else: the dist in this payload must be the build of the src beside it.
+    # A stale frontend is not a packaging detail — it is a dashboard nobody built, shipped with
+    # a VERSION.json that says otherwise, which is what RC.2 did.
+    provenance = frontend_provenance(payload)
+
     breaches = owner_secret_confinement(payload)
     if breaches:
         raise SystemExit('[engineer] owner-credential boundary breach:\n' +
@@ -656,7 +865,7 @@ def build_engineer(out_dir, source, deterministic=False):
         'backup_api_documentation': {'passed': True,
                                      'routes_checked': 'ai_bridge/backup_api.py::_ROUTES',
                                      'tools_checked': 'backup_*/restore_*/download_backup'},
-        'frontend': {'validated': True, **stats['frontend']},
+        'frontend': {'validated': True, **stats['frontend'], 'provenance': provenance},
         'migrations': {'mode': 'in-process', 'statements': stats['migrations'],
                        'snapshot': 'db/schema.sql', 'inventory': 'db/MIGRATIONS.md',
                        'note': 'idempotent DDL applied at startup; no numbered SQL chain exists '
@@ -1598,8 +1807,13 @@ def main():
                                              'all', 'interop'], default=None)
     parser.add_argument('--keep', action='store_true', help='keep the temporary worktrees')
     parser.add_argument('--evidence', default=str(DIST / 'rc2-verification.json'))
+    parser.add_argument('--frontend-provenance', metavar='ARCHIVE',
+                        help='re-run the stale-build guard against a package zip or an extracted '
+                             'package directory, then exit')
     args = parser.parse_args()
 
+    if args.frontend_provenance:
+        return check_frontend_provenance(args.frontend_provenance)
     if args.self_test_scan:
         result = RC1.self_test_scan()
         return 0 if result['passed'] else 1

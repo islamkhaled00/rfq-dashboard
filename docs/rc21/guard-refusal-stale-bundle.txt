@@ -1,0 +1,15 @@
+warning: the worktree has uncommitted changes; each archive is stamped with HEAD and its per-file hashes are the provenance, not the commit alone
+refusing to build: the packaged frontend cannot be proven to be this source, so the
+archive would ship a dashboard nobody built from the tree beside it.
+  - the packaged dist is not the bundle the fingerprint describes:
+    fingerprint bundle digest  f510fea0f6b1ecb84ddc1a66be5bc466e181909dfed5dc6f05c17800db623fc6
+    packaged   bundle digest  f9636a8a553bb6c72ef8bbbf18f6bb5c485a43300905c36d7f6500d6ea526d28
+    (106 files under app/frontend/dist/)
+  - RC.2.1 marker supplier-requests-en-label ('Supplier Requests') is absent from the packaged javascript — this dist predates the supplier-request UI
+  - RC.2.1 marker supplier-requests-ar-label ('طلبات الموردين') is absent from the packaged javascript — this dist predates the supplier-request UI
+  - RC.2.1 marker supplier-requests-route ('/supplier-requests') is absent from the packaged javascript — this dist predates the supplier-request UI
+  - RC.2.1 marker supplier-request-tool ('supplier_request_list') is absent from the packaged javascript — this dist predates the supplier-request UI
+
+If fingerprint and source really belong together, the fingerprint is stale —
+Rebuild the frontend from this source, then rerun the builder:
+  ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build
