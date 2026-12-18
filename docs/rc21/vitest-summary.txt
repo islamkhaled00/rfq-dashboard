@@ -1,0 +1,35 @@
+RC.2.1 Session 1 — test gate
+
+tsc -b
+  exit 0, no diagnostics.
+
+vitest run --browser.headless  (this worktree, rc21/s1 + the session's uncommitted changes)
+  Test Files  103 suites reported, 98 passed, 5 failed   (vitest counts one suite per instance)
+  Tests       267 total, 265 passed, 2 failed
+  Duration    61s
+
+New tests added by this session
+  src/lib/build-fingerprint.test.ts                 8/8 passed
+  src/features/rfq/master-export-workbook.test.ts   5/5 passed
+
+The five failing suites are all pre-existing and outside this session's diff:
+
+  owner-gateway/worker.test.mjs            "Failed to import test file" (worker/edge runtime, browser mode)
+  owner-gateway/worker.runtime.test.mjs    same
+  src/context/search-provider.test.tsx     2 failing tests: command palette opens / navigates (shadcn shell
+                                           template, expects nav item 'Tasks'; the RFQ shell has different nav)
+  src/features/rfq/reports/exports.test.ts "Module \"node:fs\" has been externalized for browser
+                                           compatibility" — that file imports node:fs and runs under the browser
+                                           provider
+
+Pre-existence proved, not assumed: `src/features/rfq/reports/exports.test.ts` fails identically in a
+worktree at be4fb86 — the commit before the RC.2.1 supplier-request feature, i.e. before anything in
+this session existed:
+
+  cd ../rc21-stale && ./node_modules/.bin/vitest run src/features/rfq/reports/exports.test.ts --browser.headless
+  -> Error: Failed to import test file ... reports/exports.test.ts
+     Caused by: Module "node:fs" has been externalized for browser compatibility.
+     Test Files  1 failed (1)  Tests  no tests
+
+None of the four touch a file this session modified; the session's only change to existing source is
+src/features/rfq/master-export.ts (date cells), covered by the new workbook test.

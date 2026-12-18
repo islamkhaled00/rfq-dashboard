@@ -220,8 +220,13 @@ type SheetOptions = {
   linkColumn?: number
   /** 1-based column that wraps, if the report has a long text column. */
   wrapColumn?: number
+  /** 1-based columns holding a deadline; written as Excel date values, never as text. */
+  dateColumns?: readonly number[]
   rightToLeft: boolean
 }
+
+/** A plain ISO day, the only shape converted to a date cell; anything else stays text. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 /**
  * One writer for every request report: exact column order, header style, filters, frozen
@@ -254,6 +259,17 @@ async function writeRequestSheet(
       if (value !== NOT_PROVIDED) {
         linkCell.value = { text: value, hyperlink: value }
         linkCell.font = { color: { argb: 'FF0B5394' }, underline: true }
+      }
+    }
+    // A deadline the record really carries is written as a date value, not as text, so the
+    // sheet sorts and filters by time instead of alphabetically. `Not provided` stays text;
+    // the rows themselves keep their strings so CSV and JSON exports stay byte-stable.
+    for (const column of options.dateColumns ?? []) {
+      const cell = added.getCell(column)
+      const value = row[column - 1]
+      if (typeof value === 'string' && ISO_DATE.test(value)) {
+        cell.value = new Date(`${value}T00:00:00.000Z`)
+        cell.numFmt = 'yyyy-mm-dd'
       }
     }
     if (wrapColumn) {
@@ -301,6 +317,7 @@ export async function buildRequestWorkbook(
     rows: reportRows(kind, records, lang, links, type),
     linkColumn: kind === 'rfq' ? 2 : kind === 'combined' ? 3 : undefined,
     wrapColumn: kind === 'supplier' ? 8 : kind === 'combined' ? 8 : 7,
+    dateColumns: kind === 'supplier' ? [12] : kind === 'combined' ? [5] : [4],
     rightToLeft: lang === 'ar',
   })
   return (await book.xlsx.writeBuffer()) as ArrayBuffer

@@ -5,9 +5,9 @@
     "guard": "tools/build-rc2-packages.py::frontend_provenance",
     "fingerprint": "app/frontend/dist/build-fingerprint.json",
     "ui": "rc2.1",
-    "source_digest": "b943f3d3ceb147c0ad383ac9d2bbaf9ee1a477fa916910046d15437acc4deb4d",
-    "source_files": 318,
-    "bundle_digest": "f510fea0f6b1ecb84ddc1a66be5bc466e181909dfed5dc6f05c17800db623fc6",
+    "source_digest": "f2c1f9e587d8b53e1d38ebe3f6ad437ca61b0553966c8ce0e48a6da7e8aac5ae",
+    "source_files": 319,
+    "bundle_digest": "f186e3345ec1d144cc4989cdf80a5fb19bbc0eeefd31350b7594e9933fdac977",
     "bundle_files": 108,
     "markers": [
       {

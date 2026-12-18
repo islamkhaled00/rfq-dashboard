@@ -1,0 +1,269 @@
+{
+  "folder": "docs\\rc21\\excel",
+  "results": [
+    {
+      "check": "rfq/columns-exact-12-in-order",
+      "passed": true,
+      "detail": {
+        "header": [
+          "Name",
+          "Link",
+          "RFQ-number",
+          "RFQ last date",
+          "Country",
+          "Sector",
+          "Description",
+          "Received Date",
+          "Email Status",
+          "Suppliers Count",
+          "Quotations Count",
+          "Attachments"
+        ]
+      }
+    },
+    {
+      "check": "rfq/row-count",
+      "passed": true,
+      "detail": {
+        "rows": 8
+      }
+    },
+    {
+      "check": "rfq/rtl-sheet",
+      "passed": true,
+      "detail": {
+        "rightToLeft": true
+      }
+    },
+    {
+      "check": "rfq/arabic-intact",
+      "passed": true,
+      "detail": {
+        "titles": [
+          "توريد مضخات مياه صناعية",
+          "معدات سلامة لموقع إنشاءات",
+          "تجهيزات مكتبية لمقر إداري",
+          "خدمات صيانة خطوط الإنتاج",
+          "توريد لوحات توزيع كهربائية",
+          "مواد تعبئة وتغليف",
+          "معدات مناولة للمستودع",
+          "أعمال تهيئة مستودع"
+        ]
+      }
+    },
+    {
+      "check": "rfq/known-title-roundtrip",
+      "passed": true,
+      "detail": {
+        "titles": [
+          "توريد مضخات مياه صناعية",
+          "معدات سلامة لموقع إنشاءات",
+          "تجهيزات مكتبية لمقر إداري",
+          "خدمات صيانة خطوط الإنتاج",
+          "توريد لوحات توزيع كهربائية",
+          "مواد تعبئة وتغليف",
+          "معدات مناولة للمستودع",
+          "أعمال تهيئة مستودع"
+        ]
+      }
+    },
+    {
+      "check": "rfq/attachment-reference-present",
+      "passed": true,
+      "detail": {
+        "attachments": [
+          "h104-pump-datasheet.pdf",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided"
+        ]
+      }
+    },
+    {
+      "check": "rfq/never-invents-received-or-email",
+      "passed": true,
+      "detail": {
+        "values": [
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided"
+        ]
+      }
+    },
+    {
+      "check": "rfq/deadline-parseable",
+      "passed": true,
+      "detail": {
+        "values": [
+          "2026-12-20 00:00:00",
+          "2026-12-20 00:00:00",
+          "2026-12-20 00:00:00",
+          "2026-12-20 00:00:00",
+          "2026-12-20 00:00:00",
+          "2026-12-20 00:00:00",
+          "2026-12-20 00:00:00",
+          "2026-12-20 00:00:00"
+        ]
+      }
+    },
+    {
+      "check": "rfq/deadline-is-excel-date-type",
+      "passed": true,
+      "detail": {
+        "types": [
+          "datetime"
+        ],
+        "note": "stored as ISO text, parseable but not an Excel date value"
+      }
+    },
+    {
+      "check": "rfq/hyperlink-where-url-exists",
+      "passed": true,
+      "detail": {
+        "urls": [],
+        "hyperlinked": 0,
+        "note": "no record carries a publication URL in this environment, so the Link column reads \"Not provided\" and carries no hyperlink; nothing is invented"
+      }
+    },
+    {
+      "check": "supplier/own-column-set",
+      "passed": true,
+      "detail": {
+        "header": [
+          "Company",
+          "Contact person",
+          "Email",
+          "Phone",
+          "WhatsApp",
+          "Country",
+          "Website",
+          "Products / services",
+          "Related RFQ",
+          "Reference",
+          "Status",
+          "Deadline"
+        ]
+      }
+    },
+    {
+      "check": "supplier/row-count",
+      "passed": true,
+      "detail": {
+        "rows": 1
+      }
+    },
+    {
+      "check": "supplier/arabic-intact",
+      "passed": true,
+      "detail": {
+        "company": "شركة النيل للمضخات الصناعية"
+      }
+    },
+    {
+      "check": "supplier/arabic-products-intact",
+      "passed": true,
+      "detail": {
+        "products": "مضخات مياه صناعية، قطع غيار"
+      }
+    },
+    {
+      "check": "supplier/website-text-present",
+      "passed": true,
+      "detail": {
+        "website": "https://nile-pumps.example/rfq",
+        "note": "the supplier sheet defines no link column, so the URL is text, not a hyperlink"
+      }
+    },
+    {
+      "check": "supplier/phone-not-mangled",
+      "passed": false,
+      "detail": {
+        "phone": "'+20 100 555 0101",
+        "note": "safeCell prefixes a leading apostrophe onto anything starting with '+', so the phone and WhatsApp cells read \"'+20 ...\""
+      }
+    },
+    {
+      "check": "supplier/deadline-parseable",
+      "passed": true,
+      "detail": {
+        "deadline": "2027-03-31 00:00:00"
+      }
+    },
+    {
+      "check": "combined/request-type-plus-12",
+      "passed": true,
+      "detail": {
+        "header": [
+          "Request Type",
+          "Name",
+          "Link",
+          "RFQ-number",
+          "RFQ last date",
+          "Country",
+          "Sector",
+          "Description",
+          "Received Date",
+          "Email Status",
+          "Suppliers Count",
+          "Quotations Count",
+          "Attachments"
+        ]
+      }
+    },
+    {
+      "check": "combined/request-type-populated",
+      "passed": true,
+      "detail": {
+        "types": [
+          "طلب عرض سعر"
+        ]
+      }
+    },
+    {
+      "check": "combined/row-count",
+      "passed": true,
+      "detail": {
+        "rows": 8
+      }
+    },
+    {
+      "check": "combined/attachment-reference-present",
+      "passed": true,
+      "detail": {
+        "attachments": [
+          "h104-pump-datasheet.pdf",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided",
+          "Not provided"
+        ]
+      }
+    }
+  ],
+  "passed": false,
+  "counts": {
+    "checks": 21,
+    "passed": 20,
+    "failed": 1
+  }
+}

@@ -1,0 +1,97 @@
+dist build: 108 bundle files, 5765887 bytes, digest f186e3345ec1d144cc4989cdf80a5fb19bbc0eeefd31350b7594e9933fdac977
+
+JS/CSS chunks in dist/assets:
+  _authenticated-PaBpwbM0.js
+  _error-CnCHJE6U.js
+  401-w8qbL4PX.js
+  403-DHTebVRz.js
+  404-DltXsB9K.js
+  500-qxtl8C5u.js
+  503-G5YXn1SE.js
+  account-CctobGYb.js
+  alert-dialog-AduhCv37.js
+  appearance-DtJWrT_r.js
+  apps-CefZ5nev.js
+  auth-layout-BlL72Rhx.js
+  badge-C--ebDEp.js
+  brand-icons-DO9uti-3.js
+  button-YI7b8ZVZ.js
+  card-BY3LILwP.js
+  chats-C3Cho9zZ.js
+  checkbox-Bvz9oybz.js
+  command-DIughtv0.js
+  content-section-Bu5n_opi.js
+  dialog-DJZLa0Mv.js
+  display-BYu6T9vw.js
+  en-BeZuR7QR.js
+  exceljs.min-DqQavNEx.js
+  forbidden-DzZsCg8E.js
+  forgot-password-BAzCb7Ds.js
+  format-CexGPs8e.js
+  form-CTCIG_Rg.js
+  help-center-8lV5gVA7.js
+  html2canvas-P2PH8bad.js
+  index.es-zKPRUKfO.js
+  index-DhtUDewL.js
+  index-Ok5rElMI.css
+  input-CSOKdLAo.js
+  jspdf.es.min-CqbhGJEl.js
+  label-BbO2jFny.js
+  logo-DJ2a3kMr.js
+  main-Kbar3xs7.js
+  maintenance-error-Dpa4hU4d.js
+  notifications-U5tV6DoB.js
+  otp-CmFZzmbz.js
+  password-input-DeaK933i.js
+  popover-Cwfxw9JE.js
+  preload-helper-Czpn1I53.js
+  purify.es-jg6xvWd7.js
+  radio-group-DiM_DXsf.js
+  request-lifecycle-Bf0-RlbP.js
+  request-lifecycle-Da0S8sZv.css
+  request-pages-cMW5soka.js
+  request-pages-qGeqfhq0.css
+  rfq-nPcGU6y3.js
+  rolldown-runtime-aKtaBQYM.js
+  route-B5U2T5i1.js
+  route-CEub9D-U.js
+  search-provider-B0c3xOiy.js
+  select-BAOwsDk4.js
+  separator-COcV2DsZ.js
+  settings-BH4CCrrR.js
+  show-submitted-data-BYax9UT-.js
+  sign-in-2-CG6zhp1k.js
+  sign-in-BOu07YBI.js
+  sign-in-JzD6jorz.css
+  sign-up-BIskmijz.js
+  supplier-requests-HqfQBWzb.js
+  switch-DZs9FPp5.js
+  table-DGljcuGm.js
+  tasks-C-mCD4vm.js
+  textarea-D4W78ZjL.js
+  theme-provider-DNcYeka1.js
+  theme-switch-Bwhjgjdo.js
+  typeof-B5XbjTb1.js
+  unauthorized-error-CyD_CDZy.js
+  user-auth-form-Bd01dCFh.js
+  users-_idERKoy.js
+  vendor-react-CCpY0vxT.js
+  vendor-router-DGmnEqSw.js
+  vendor-schema-BAXH5cwn.js
+  vendor-ui-MulW0iTz.js
+
+grep proof (bundle contains the RC.2.1 controller strings):
+  needle: Supplier Requests
+    dist/assets/request-lifecycle-Bf0-RlbP.js
+    dist/assets/request-pages-cMW5soka.js
+  needle: طلبات الموردين
+    dist/assets/request-lifecycle-Bf0-RlbP.js
+    dist/assets/request-pages-cMW5soka.js
+    dist/assets/search-provider-B0c3xOiy.js
+  needle: /supplier-requests
+    dist/assets/index-DhtUDewL.js
+    dist/assets/request-lifecycle-Bf0-RlbP.js
+    dist/assets/request-pages-cMW5soka.js
+    dist/assets/search-provider-B0c3xOiy.js
+  needle: supplier_request_list
+    dist/assets/request-lifecycle-Bf0-RlbP.js

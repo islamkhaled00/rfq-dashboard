@@ -1,0 +1,220 @@
+{
+  "run": "RC.2.1 packaged frontend acceptance, driven over CDP against the extracted Engineer ZIP",
+  "server": "package's own scripts/serve-ui.py --port 8791 (loopback, SPA fallback)",
+  "browser": "Chrome headless (--remote-debugging-port), hand-written WebSocket CDP client, no Playwright",
+  "bundle_served": [
+    "index-DhtUDewL.js",
+    "index-Ok5rElMI.css",
+    "request-pages-cMW5soka.js",
+    "request-pages-qGeqfhq0.css"
+  ],
+  "steps": [
+    {
+      "step": "rfq-page-ar",
+      "path": "/rfq",
+      "rows": 8,
+      "columns": 10,
+      "headers": [
+        "",
+        "الطلب / الرقم المرجعي",
+        "المنصة",
+        "الحالة",
+        "الموردون",
+        "عروض الأسعار",
+        "المرفقات",
+        "رابط النشر",
+        "البريد",
+        "الإجراءات"
+      ],
+      "dir": "rtl",
+      "lang": "ar",
+      "create_label": "طلب RFQ جديد",
+      "range": "1–8 / 8",
+      "screenshot": "docs/rc21/browser/01-rfq-ar.png"
+    },
+    {
+      "step": "supplier-requests-page-ar",
+      "path": "/supplier-requests",
+      "rows_before_create": 0,
+      "register_label": "سجل طلبات الموردين 0",
+      "cross_link": "طلبات عروض الأسعار",
+      "create_label": "طلب مورد جديد",
+      "screenshot": "docs/rc21/browser/02-supplier-requests-ar.png"
+    },
+    {
+      "step": "create-supplier-request",
+      "form_fields": [
+        "supplier-company",
+        "supplier-contactPerson",
+        "supplier-email",
+        "supplier-phone",
+        "supplier-whatsapp",
+        "supplier-country",
+        "supplier-website",
+        "supplier-products",
+        "supplier-relatedRfq"
+      ],
+      "validation_empty_form": [
+        "اسم الشركة مطلوب.",
+        "مسؤول التواصل مطلوب.",
+        "البريد الإلكتروني مطلوب.",
+        "رقم الهاتف مطلوب.",
+        "الدولة مطلوبة.",
+        "المنتجات أو الخدمات مطلوبة."
+      ],
+      "save_notice": "حُفظت بيانات المورد.",
+      "screenshots": [
+        "docs/rc21/browser/03-supplier-request-created-draft-ar.png",
+        "docs/rc21/browser/04-supplier-validation-ar.png",
+        "docs/rc21/browser/05-supplier-form-filled-ar.png"
+      ]
+    },
+    {
+      "step": "register-lists-created-request",
+      "rows": [
+        "request-row-LOCAL-001"
+      ],
+      "range": "1–1 / 1",
+      "screenshot": "docs/rc21/browser/06-supplier-register-after-create-ar.png"
+    },
+    {
+      "step": "view",
+      "opened": "row-preview-LOCAL-001 -> workspace with document preview iframe",
+      "iframe": "/rfq-module/preview.html?request=LOCAL-001&audience=guest&lang=ar&workspace=request",
+      "screenshot": "docs/rc21/browser/07-supplier-request-view-ar.png"
+    },
+    {
+      "step": "edit",
+      "opened": "workspace-editor -> /rfq-module/editor.html?record=LOCAL-001",
+      "title_set": "توريد مضخات مياه — مرحلة أولى",
+      "expiry_set": "2027-03-31",
+      "save_notice": "حُفظت المسودة وأُلغي اعتمادها السابق. النسخة معلّقة للمراجعة؛ لم يُنشر شيء.",
+      "screenshot": "docs/rc21/browser/09-workspace-editor-attachment-ar.png"
+    },
+    {
+      "step": "attachments",
+      "input": "#attachment-1 inside the editor iframe",
+      "file": "pump-spec-sheet.pdf",
+      "manifest_slot": 1,
+      "register_count_after_save": 1,
+      "excel_cell": "h104-pump-datasheet.pdf (RFQ H104, same flow)"
+    },
+    {
+      "step": "search",
+      "query": "مضخات",
+      "rows": 1,
+      "query_no_match": "ZZZ",
+      "rows_no_match": 0,
+      "empty_state": "لا توجد طلبات تطابق التصفية",
+      "screenshot": "docs/rc21/browser/10-supplier-search-ar.png"
+    },
+    {
+      "step": "filter",
+      "platform": {
+        "made-eg": 0,
+        "supply": 1
+      },
+      "status": {
+        "draft": 1,
+        "published": 0
+      },
+      "screenshot": "docs/rc21/browser/11-supplier-platform-filter-ar.png"
+    },
+    {
+      "step": "platform-registry",
+      "picker_options": 19,
+      "picker_breakdown": "14 registry platforms + 'not mapped to one of the 14' + 3 legacy demo portals",
+      "sidebar_registry_entries": 14,
+      "registry_ids": [
+        "made-eg",
+        "made-sa",
+        "made-ae",
+        "made-qa",
+        "made-bh",
+        "made-kw",
+        "made-om",
+        "tenders-eg",
+        "tenders-sa",
+        "tenders-ae",
+        "tenders-qa",
+        "tenders-bh",
+        "tenders-kw",
+        "tenders-om"
+      ]
+    },
+    {
+      "step": "publication-controls",
+      "next_step_card": {
+        "pending_record": "محاكاة اعتماد المدير (enabled, manager)",
+        "read_only_platform": "تنفيذ النشر المعتمد disabled + note 'هذه المنصة للقراءة فقط؛ محاكاة النشر معطلة.'"
+      },
+      "approve_click_notice": "SyntaxError: Unexpected token '<', \"<!doctype \"... is not valid JSON",
+      "boundary": "approval and publication require the owner service; serve-ui.py answers the owner API paths with index.html, so the JSON read fails and the app reports it verbatim. Nothing is published.",
+      "screenshots": [
+        "docs/rc21/browser/12a-rfq-detail-pending-ar.png",
+        "docs/rc21/browser/12b-rfq-detail-approved-ar.png",
+        "docs/rc21/browser/13-rfq-publish-blocked-ar.png"
+      ]
+    },
+    {
+      "step": "language-en",
+      "dir": "ltr",
+      "lang": "en",
+      "headers_en": [
+        "",
+        "Request / reference",
+        "Platform",
+        "Status",
+        "Suppliers",
+        "Quotations",
+        "Attachments",
+        "Published link",
+        "Email",
+        "Actions"
+      ],
+      "screenshot_supplier": "docs/rc21/browser/16-supplier-requests-en.png",
+      "screenshot_rfq": "docs/rc21/browser/17-rfq-en.png"
+    },
+    {
+      "step": "layout-parity",
+      "en_rfq_vs_en_supplier_headers_identical": true,
+      "en_rfq_vs_en_supplier_controls_identical": true,
+      "ar_rfq_vs_ar_supplier_headers_identical": true,
+      "ar_rfq_vs_ar_supplier_controls_identical": true
+    },
+    {
+      "step": "backup-panel",
+      "panel": "مركز التصدير والنسخ الاحتياطي (Export and backup centre) under الإحصائيات والتقارير",
+      "report_kinds": [
+        "rfq",
+        "supplier",
+        "combined"
+      ],
+      "exports": {
+        "rfq": {
+          "count": 8,
+          "file": "RFQ_Master_Report.xlsx"
+        },
+        "supplier": {
+          "count": 1,
+          "file": "Supplier_Requests_Report.xlsx"
+        },
+        "combined": {
+          "count": 8,
+          "file": "All_Requests_Report.xlsx"
+        },
+        "combined_type_filter": {
+          "all": 8,
+          "rfq": 8,
+          "supplier_request": 0
+        }
+      },
+      "screenshots": [
+        "docs/rc21/browser/19-export-centre-rfq-ar.png",
+        "docs/rc21/browser/20-export-combined-filter-ar.png",
+        "docs/rc21/browser/21-export-centre-supplier-ar.png",
+        "docs/rc21/browser/22-export-centre-after-rebuild-ar.png"
+      ]
+    }
+  ]
+}
