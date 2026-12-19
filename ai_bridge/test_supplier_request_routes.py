@@ -29,6 +29,8 @@ What is asserted:
   refused naming the platform, before any approval is peeked at;
 * pagination pages do not overlap and filters narrow ``total``;
 * the owner-session twin family answers the same shape, and refuses the other register by name;
+* the events twin the dashboard polls beside its list is registered and answers only events of
+  this register (a 404 there rejects the page's `Promise.all` and hides every supplier row);
 * every route in the family is called once and its status is reported.
 
 All data is synthetic and created here. The only network is loopback to the app this test
@@ -739,6 +741,20 @@ class SupplierRequestRoutes(unittest.TestCase):
         # A service credential with no key is not a session either.
         self.assertEqual(self.anon.get('/api/ai/central/supplier/requests').status_code, 401)
 
+    def test_52_events_twin_is_registered_and_register_scoped(self):
+        """The supplier dashboard polls `/central/supplier/events` beside its list.
+
+        A missing route answered 404, the page's paired Promise.all rejected, and the register
+        rendered empty (and exported header-only workbooks) even though `/requests` returned
+        rows. Measured on the real app: 200 with this register's events only; no anonymous read.
+        """
+        self.assertEqual(self.anon.get('/api/ai/central/supplier/events').status_code, 401)
+        status, events = self.owner_call('/api/ai/central/supplier/events')
+        self.assertEqual(status, 200, events)
+        ids = {item['id'] for item in events['items']}
+        self.assertIn('R-SRV-1', ids)
+        self.assertNotIn('R-RFQ-1', ids)
+
     # ------------------------------------------------------------------ 6. every route
     def test_60_every_route_is_answered(self):
         """One real call per route, with its measured status, so a 404 cannot hide here."""
@@ -793,6 +809,10 @@ class SupplierRequestRoutes(unittest.TestCase):
         status, history = self.owner_call('/api/ai/central/supplier/history/R-SRV-MEASURE')
         owner_measured['GET /api/ai/central/supplier/history/{id}'] = status
         self.assertEqual(status, 200, history)
+        status, events = self.owner_call('/api/ai/central/supplier/events')
+        owner_measured['GET /api/ai/central/supplier/events'] = status
+        self.assertEqual(status, 200, events)
+        self.assertIn('R-SRV-MEASURE', {item['id'] for item in events['items']})
         status, reviewed = self.owner_call('/api/ai/central/supplier/review', 'POST',
                                            {'items': [{'id': 'R-SRV-MEASURE', 'revision': 1}],
                                             'targets': ['made-eg'], 'decision': 'approve'})
