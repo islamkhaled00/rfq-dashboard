@@ -53,6 +53,62 @@ describe('request report workbooks', () => {
     expect(typeof sheet.getRow(3).getCell(4).value).toBe('string')
   })
 
+  it('exports real values from a flat MCP-created supplier record', async () => {
+    const flatRecord = {
+      ...structuredClone(fixtures[0]),
+      id: 'SR-2',
+      request_type: 'supplier_request' as const,
+      reference: 'SR-000007',
+      company: { ar: 'شركة النيل للتوريد', en: 'Nile Supply' },
+      contact: { ar: 'منى عادل', en: 'Mona Adel' },
+      location: { ar: 'مصر', en: 'Egypt' },
+      products: { ar: 'مضخات صناعية', en: 'Industrial pumps' },
+      email: 'mona@nile.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      website: 'https://nile.example',
+      related_rfq: 'RFQ-000123',
+      source_platform: 'made-eg',
+      received_at: '2026-05-01',
+    }
+    const sheet = await read('supplier', [flatRecord])
+    const row = sheet.getRow(2)
+    expect(row.getCell(1).value).toBe('Nile Supply')
+    expect(row.getCell(2).value).toBe('Mona Adel')
+    expect(row.getCell(3).value).toBe('mona@nile.example')
+    expect(row.getCell(4).value).toBe("'+20 100 000 0000")
+    expect(row.getCell(5).value).toBe("'+20 100 000 0001")
+    expect(row.getCell(6).value).toBe('Egypt')
+    expect(row.getCell(7).value).toBe('https://nile.example')
+    expect(row.getCell(8).value).toBe('Industrial pumps')
+    expect(row.getCell(9).value).toBe('RFQ-000123')
+  })
+
+  it('keeps genuinely absent flat fields as "Not provided"', async () => {
+    const flatRecord = {
+      ...structuredClone(fixtures[0]),
+      id: 'SR-3',
+      request_type: 'supplier_request' as const,
+      reference: 'SR-000008',
+      company: { ar: 'شركة', en: 'Bare Supply' },
+      contact: { ar: 'شخص', en: 'Bare Person' },
+      location: { ar: 'مصر', en: 'Egypt' },
+      products: { ar: 'مضخات', en: 'Pumps' },
+      email: 'bare@nile.example',
+      phone: '+20 100 000 0002',
+      whatsapp: '',
+      website: '',
+      related_rfq: null,
+    }
+    const sheet = await read('supplier', [flatRecord])
+    const row = sheet.getRow(2)
+    expect(row.getCell(1).value).toBe('Bare Supply')
+    expect(row.getCell(2).value).toBe('Bare Person')
+    expect(row.getCell(5).value).toBe('Not provided')
+    expect(row.getCell(7).value).toBe('Not provided')
+    expect(row.getCell(9).value).toBe('Not provided')
+  })
+
   it('writes the supplier deadline as a date too', async () => {
     const sheet = await read('supplier', [{ ...supplierRecord, expiry: '2027-03-31' }])
     expect(sheet.getRow(2).getCell(12).value).toBeInstanceOf(Date)

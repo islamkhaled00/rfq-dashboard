@@ -143,20 +143,61 @@ export function supplierErrorText(code: string, lang: Language): string {
   return SUPPLIER_ERROR_TEXT[code]?.[lang] ?? code
 }
 
-/** Supplier details of a record, defaulting every absent field to an empty string. */
-export function supplierDetailsOf(record: {
+const pairText = (value: Bilingual | null | undefined): string =>
+  text(value?.en) || text(value?.ar)
+
+/** A stored supplier string kept verbatim when it carries text; blank means absent. */
+const filled = (value: unknown): string =>
+  typeof value === 'string' && value.trim() ? value : ''
+
+/**
+ * A record that may carry supplier details in either of the two shapes the bridge accepts:
+ *
+ * - the nested `supplier` block written by the UI form;
+ * - the flat top-level fields written by the MCP `supplier_request_create` tool, where
+ *   `contact`, `location` and `products` are bilingual pairs and the rest are plain strings.
+ *
+ * Top-level `company` is the bilingual supplier name on both shapes, never the RFQ company.
+ */
+export type SupplierDetailsRecord = {
   id?: string
-  supplier?: SupplierRequestDetails
+  supplier?: Partial<SupplierRequestDetails> | null
   company?: Bilingual
   reference?: string
   request_type?: RequestType
-}): SupplierRequestDetails {
+  contact?: Bilingual | null
+  location?: Bilingual | null
+  products?: Bilingual | null
+  email?: string | null
+  phone?: string | null
+  whatsapp?: string | null
+  website?: string | null
+  related_rfq?: string | null
+}
+
+/**
+ * Supplier details of a record, defaulting every absent field to an empty string.
+ *
+ * Each detail is read from the nested `supplier` block first and then from the flat
+ * MCP record fields, so UI-created and MCP-created records resolve the same way.
+ */
+export function supplierDetailsOf(
+  record: SupplierDetailsRecord
+): SupplierRequestDetails {
   const stored = record.supplier
   const fallbackCompany = text(record.company?.en) || text(record.company?.ar)
   return {
     ...EMPTY_SUPPLIER_DETAILS,
-    ...(stored ?? {}),
     company: text(stored?.company) || fallbackCompany,
+    contactPerson:
+      filled(stored?.contactPerson) || pairText(record.contact),
+    email: filled(stored?.email) || text(record.email),
+    phone: filled(stored?.phone) || text(record.phone),
+    whatsapp: filled(stored?.whatsapp) || text(record.whatsapp),
+    country: filled(stored?.country) || pairText(record.location),
+    website: filled(stored?.website) || text(record.website),
+    products: filled(stored?.products) || pairText(record.products),
+    relatedRfq: filled(stored?.relatedRfq) || text(record.related_rfq),
   }
 }
 
