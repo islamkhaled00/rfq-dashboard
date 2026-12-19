@@ -6,6 +6,7 @@ import {
   requestTypes,
   type SupplierRequestDetails,
 } from './request-type'
+import { supplierDetailsOf } from './supplier-request'
 
 export const MASTER_COLUMNS = [
   'Name',
@@ -144,7 +145,8 @@ export function masterRows(
 /** Supplier report rows: only real fields, `Not provided` where the record is silent. */
 export function supplierRows(records: RfqRecord[], lang: Language): string[][] {
   return filterByRequestType(records, 'supplier_request').map((record) => {
-    const supplier: Partial<SupplierRequestDetails> = record.supplier ?? {}
+    // Resolve nested (UI) and flat (MCP) records through one reader so both export real values.
+    const supplier = supplierDetailsOf(record)
     const field = (key: keyof SupplierRequestDetails) => {
       const value = supplier[key]
       return typeof value === 'string' && value.trim()

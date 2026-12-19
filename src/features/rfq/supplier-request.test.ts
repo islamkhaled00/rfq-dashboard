@@ -101,6 +101,82 @@ describe('supplier request form validation', () => {
 })
 
 describe('supplier request records', () => {
+  it('keeps the nested supplier shape unchanged', () => {
+    expect(supplierDetailsOf({ id: 'SR-000001', supplier: valid })).toEqual(
+      valid
+    )
+    expect(
+      supplierDetailsOf({
+        id: 'SR-000001',
+        supplier: { ...valid, whatsapp: '', website: '', relatedRfq: '' },
+      })
+    ).toEqual({ ...valid, whatsapp: '', website: '', relatedRfq: '' })
+  })
+
+  it('fills all nine details from the flat MCP record shape', () => {
+    const flat = {
+      id: 'SR-000007',
+      request_type: 'supplier_request' as const,
+      company: { ar: 'شركة النيل للتوريد', en: 'Nile Supply' },
+      contact: { ar: 'منى عادل', en: 'Mona Adel' },
+      location: { ar: 'مصر', en: 'Egypt' },
+      products: { ar: 'مضخات صناعية', en: 'Industrial pumps' },
+      email: 'mona@nile.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      website: 'https://nile.example',
+      related_rfq: 'RFQ-000123',
+      source_platform: 'made-eg',
+      received_at: '2026-05-01',
+    }
+    expect(supplierDetailsOf(flat)).toEqual({
+      company: 'Nile Supply',
+      contactPerson: 'Mona Adel',
+      email: 'mona@nile.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      country: 'Egypt',
+      website: 'https://nile.example',
+      products: 'Industrial pumps',
+      relatedRfq: 'RFQ-000123',
+    })
+  })
+
+  it('prefers the English bilingual value on flat records and falls back to Arabic', () => {
+    expect(
+      supplierDetailsOf({
+        id: 'SR-000008',
+        contact: { ar: 'منى عادل', en: '' },
+        location: { ar: 'مصر', en: '' },
+        products: { ar: 'مضخات صناعية', en: '' },
+      })
+    ).toMatchObject({
+      contactPerson: 'منى عادل',
+      country: 'مصر',
+      products: 'مضخات صناعية',
+    })
+  })
+
+  it('lets a nested value win over the flat field, and leaves absent flat fields empty', () => {
+    const details = supplierDetailsOf({
+      id: 'SR-000009',
+      supplier: { ...EMPTY_SUPPLIER_DETAILS, company: 'Nested Co', email: 'nested@x.example' },
+      company: { ar: '', en: 'Flat Co' },
+      contact: { ar: '', en: 'Flat Person' },
+      email: 'flat@x.example',
+      phone: '+20 100 000 0000',
+    })
+    expect(details.company).toBe('Nested Co')
+    expect(details.email).toBe('nested@x.example')
+    expect(details.contactPerson).toBe('Flat Person')
+    expect(details.phone).toBe('+20 100 000 0000')
+    expect(details.whatsapp).toBe('')
+    expect(details.country).toBe('')
+    expect(details.website).toBe('')
+    expect(details.products).toBe('')
+    expect(details.relatedRfq).toBe('')
+  })
+
   it('reads stored supplier details and falls back to the record company', () => {
     expect(supplierDetailsOf({ id: 'SR-000001' })).toEqual(
       EMPTY_SUPPLIER_DETAILS
