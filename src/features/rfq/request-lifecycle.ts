@@ -43,6 +43,31 @@ const schema = z
       // Additive: a record without a type is an RFQ.
       request_type: z.enum(['rfq', 'supplier_request']).optional(),
       supplier: supplierDetails,
+      // Supplier details as the MCP tools and the server store them: flat fields on the shared
+      // skeleton. Dropping them here (the default for unknown keys) erased email/contact/…
+      // from every server record the dashboard loaded, and a later save wrote that loss back.
+      contact: bilingual.optional(),
+      products: bilingual.optional(),
+      email: z.string().max(320).optional(),
+      phone: z.string().max(64).optional(),
+      whatsapp: z.string().max(64).optional(),
+      website: z.string().max(2048).optional(),
+      related_rfq: z.string().max(256).optional(),
+      source_platform: z.string().max(64).optional(),
+      received_at: z.string().max(64).optional(),
+      attachments: z
+        .array(
+          z
+            .object({
+              name: z.string().max(256),
+              size: z.number().int().nonnegative(),
+              type: z.string().max(128),
+              sha256: z.string().max(128),
+            })
+            .passthrough()
+        )
+        .max(20)
+        .optional(),
       documents: z
         .object({
           ar: editorDocumentSchema.optional(),

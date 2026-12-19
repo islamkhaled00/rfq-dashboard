@@ -2924,6 +2924,14 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
                 status=query.get('status'), sector=query.get('sector'),
                 from_date=query.get('from'), to_date=query.get('to'),
                 collection=query.get('collection'), request_type='supplier_request'))
+        if path.endswith('/events'):
+            # The dashboard polls the events twin beside the register list; without it the
+            # 404 fails the page's paired Promise.all and no server row is ever imported.
+            # Only events of records in this register are answered here.
+            kinds = {item.get('id'): record_type(item.get('record') or {})
+                     for item in central.list() if isinstance(item, dict)}
+            return JSONResponse({'items': [event for event in central.events()
+                                           if kinds.get(event.get('id')) == 'supplier_request']})
         if '/history/' in path:
             ident = request.path_params['id']
             # The history of a record the supplier path does not own is refused here, not
@@ -3581,6 +3589,7 @@ def create_app(data_dir, port=8791, ui_origin='http://127.0.0.1:8788'):
         # registered explicitly so neither can be answered by the other's route - before this,
         # `/api/ai/central/supplier/requests` was a Starlette 404 while the dashboard was
         # already calling it, and the register read as empty.
+        Route('/api/ai/central/supplier/events', api, methods=['GET']),
         Route('/api/ai/central/supplier/requests', api, methods=['GET']),
         Route('/api/ai/central/supplier/draft', api, methods=['POST']),
         Route('/api/ai/central/supplier/review', api, methods=['POST']),

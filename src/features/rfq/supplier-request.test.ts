@@ -101,6 +101,82 @@ describe('supplier request form validation', () => {
 })
 
 describe('supplier request records', () => {
+  it('keeps the nested supplier shape unchanged', () => {
+    expect(supplierDetailsOf({ id: 'SR-000001', supplier: valid })).toEqual(
+      valid
+    )
+    expect(
+      supplierDetailsOf({
+        id: 'SR-000001',
+        supplier: { ...valid, whatsapp: '', website: '', relatedRfq: '' },
+      })
+    ).toEqual({ ...valid, whatsapp: '', website: '', relatedRfq: '' })
+  })
+
+  it('fills all nine details from the flat MCP record shape', () => {
+    const flat = {
+      id: 'SR-000007',
+      request_type: 'supplier_request' as const,
+      company: { ar: 'شركة النيل للتوريد', en: 'Nile Supply' },
+      contact: { ar: 'منى عادل', en: 'Mona Adel' },
+      location: { ar: 'مصر', en: 'Egypt' },
+      products: { ar: 'مضخات صناعية', en: 'Industrial pumps' },
+      email: 'mona@nile.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      website: 'https://nile.example',
+      related_rfq: 'RFQ-000123',
+      source_platform: 'made-eg',
+      received_at: '2026-05-01',
+    }
+    expect(supplierDetailsOf(flat)).toEqual({
+      company: 'Nile Supply',
+      contactPerson: 'Mona Adel',
+      email: 'mona@nile.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      country: 'Egypt',
+      website: 'https://nile.example',
+      products: 'Industrial pumps',
+      relatedRfq: 'RFQ-000123',
+    })
+  })
+
+  it('prefers the English bilingual value on flat records and falls back to Arabic', () => {
+    expect(
+      supplierDetailsOf({
+        id: 'SR-000008',
+        contact: { ar: 'منى عادل', en: '' },
+        location: { ar: 'مصر', en: '' },
+        products: { ar: 'مضخات صناعية', en: '' },
+      })
+    ).toMatchObject({
+      contactPerson: 'منى عادل',
+      country: 'مصر',
+      products: 'مضخات صناعية',
+    })
+  })
+
+  it('lets a nested value win over the flat field, and leaves absent flat fields empty', () => {
+    const details = supplierDetailsOf({
+      id: 'SR-000009',
+      supplier: { ...EMPTY_SUPPLIER_DETAILS, company: 'Nested Co', email: 'nested@x.example' },
+      company: { ar: '', en: 'Flat Co' },
+      contact: { ar: '', en: 'Flat Person' },
+      email: 'flat@x.example',
+      phone: '+20 100 000 0000',
+    })
+    expect(details.company).toBe('Nested Co')
+    expect(details.email).toBe('nested@x.example')
+    expect(details.contactPerson).toBe('Flat Person')
+    expect(details.phone).toBe('+20 100 000 0000')
+    expect(details.whatsapp).toBe('')
+    expect(details.country).toBe('')
+    expect(details.website).toBe('')
+    expect(details.products).toBe('')
+    expect(details.relatedRfq).toBe('')
+  })
+
   it('reads stored supplier details and falls back to the record company', () => {
     expect(supplierDetailsOf({ id: 'SR-000001' })).toEqual(
       EMPTY_SUPPLIER_DETAILS
@@ -128,6 +204,43 @@ describe('supplier request records', () => {
     expect(parsed[0].request_type).toBe('supplier_request')
     expect(parsed[0].reference).toBe('SR-000123')
     expect(parsed[0].supplier).toEqual(valid)
+  })
+
+  it('keeps the flat MCP supplier fields through parseStoredRecords', () => {
+    // The server stores supplier requests with flat fields (the MCP contract); the dashboard
+    // loads every server record through parseStoredRecords. An unknown-key strip here erased
+    // email/contact/phone/… and a save wrote that loss back.
+    const draft = supplierRequestDraft('LOCAL-002', 'supply', 'supplier_request')
+    const flat = {
+      ...draft,
+      contact: { ar: '', en: 'Flat Person' },
+      email: 'flat@x.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      website: 'https://flat.example',
+      products: { ar: '', en: 'Pumps' },
+      related_rfq: 'RFQ-000123',
+      source_platform: 'made-eg',
+      received_at: '2026-12-18',
+      attachments: [
+        { name: 'a.txt', size: 3, type: 'text/plain', sha256: 'a'.repeat(64) },
+      ],
+    }
+    const parsed = parseStoredRecords(JSON.stringify([flat]))
+    const record = parsed[0] as unknown as Record<string, unknown>
+    expect(record.contact).toEqual({ ar: '', en: 'Flat Person' })
+    expect(record.email).toBe('flat@x.example')
+    expect(record.phone).toBe('+20 100 000 0000')
+    expect(record.attachments).toEqual(flat.attachments)
+    expect(supplierDetailsOf(parsed[0] as never)).toMatchObject({
+      contactPerson: 'Flat Person',
+      email: 'flat@x.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      website: 'https://flat.example',
+      products: 'Pumps',
+      relatedRfq: 'RFQ-000123',
+    })
   })
 
   it('starts an empty supplier register instead of copying the RFQ fixtures', () => {
