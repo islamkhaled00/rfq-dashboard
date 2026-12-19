@@ -206,6 +206,43 @@ describe('supplier request records', () => {
     expect(parsed[0].supplier).toEqual(valid)
   })
 
+  it('keeps the flat MCP supplier fields through parseStoredRecords', () => {
+    // The server stores supplier requests with flat fields (the MCP contract); the dashboard
+    // loads every server record through parseStoredRecords. An unknown-key strip here erased
+    // email/contact/phone/… and a save wrote that loss back.
+    const draft = supplierRequestDraft('LOCAL-002', 'supply', 'supplier_request')
+    const flat = {
+      ...draft,
+      contact: { ar: '', en: 'Flat Person' },
+      email: 'flat@x.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      website: 'https://flat.example',
+      products: { ar: '', en: 'Pumps' },
+      related_rfq: 'RFQ-000123',
+      source_platform: 'made-eg',
+      received_at: '2026-12-18',
+      attachments: [
+        { name: 'a.txt', size: 3, type: 'text/plain', sha256: 'a'.repeat(64) },
+      ],
+    }
+    const parsed = parseStoredRecords(JSON.stringify([flat]))
+    const record = parsed[0] as unknown as Record<string, unknown>
+    expect(record.contact).toEqual({ ar: '', en: 'Flat Person' })
+    expect(record.email).toBe('flat@x.example')
+    expect(record.phone).toBe('+20 100 000 0000')
+    expect(record.attachments).toEqual(flat.attachments)
+    expect(supplierDetailsOf(parsed[0] as never)).toMatchObject({
+      contactPerson: 'Flat Person',
+      email: 'flat@x.example',
+      phone: '+20 100 000 0000',
+      whatsapp: '+20 100 000 0001',
+      website: 'https://flat.example',
+      products: 'Pumps',
+      relatedRfq: 'RFQ-000123',
+    })
+  })
+
   it('starts an empty supplier register instead of copying the RFQ fixtures', () => {
     expect(parseStoredRecords(null, 'supplier_request')).toEqual([])
     expect(parseStoredRecords(null, 'rfq')).toEqual(fixtures)
