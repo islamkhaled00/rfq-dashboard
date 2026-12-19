@@ -766,7 +766,7 @@ class SupplierRequestRoutes(unittest.TestCase):
         record['company'] = pair('UI Co')
         record['supplier'] = {
             'company': 'UI Co', 'contactPerson': 'UI Person', 'email': 'ui@x.example',
-            'phone': '+20 100 000 0000', 'whatsapp': '', 'country': 'Egypt', 'website': '',
+            'phone': '+20 100 000 0000', 'whatsapp': '+20 100 000 0001', 'country': 'Egypt', 'website': '',
             'products': 'UI products', 'relatedRfq': 'R-RFQ-1'}
         # stale flat values as a loaded record would carry them: the form's nested values must win.
         record['contact'] = pair('Old Person')

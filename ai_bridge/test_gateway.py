@@ -89,8 +89,12 @@ class GatewayTests(unittest.TestCase):
             self.g.remember('k1', 'other')
 
     def test_scopes_cover_the_spec_surface(self):
-        required = {'dashboard.read', 'rfq.read', 'rfq.create', 'rfq.update', 'rfq.approve', 'rfq.publish', 'rfq.unpublish', 'rfq.delete', 'rfq.restore', 'attachments.read', 'attachments.write', 'attachments.delete', 'sectors.read', 'sectors.write', 'suppliers.read', 'customers.read', 'quotations.read', 'mail.read', 'mail.send', 'mail.hold', 'mail.approve', 'reports.read', 'reports.export', 'data.export', 'backup.download', 'platforms.read', 'platforms.sync', 'mcp.access', 'audit.read'}
-        self.assertEqual(required, set(SCOPES))
+        # Importing the app registers the RC.2 backup/restore scopes on gateway.SCOPES; read the
+        # module attribute after that import so this test does not depend on discovery order.
+        from . import server as _server  # noqa: F401
+        from . import gateway as _gateway
+        required = {'dashboard.read', 'rfq.read', 'rfq.create', 'rfq.update', 'rfq.approve', 'rfq.publish', 'rfq.unpublish', 'rfq.delete', 'rfq.restore', 'attachments.read', 'attachments.write', 'attachments.delete', 'sectors.read', 'sectors.write', 'suppliers.read', 'customers.read', 'quotations.read', 'mail.read', 'mail.send', 'mail.hold', 'mail.approve', 'reports.read', 'reports.export', 'data.export', 'backup.download', 'backup.read', 'backup.create', 'backup.verify', 'restore.preview', 'restore.execute', 'platforms.read', 'platforms.sync', 'mcp.access', 'audit.read'}
+        self.assertEqual(required, set(_gateway.SCOPES))
 
 
 if __name__ == '__main__':
