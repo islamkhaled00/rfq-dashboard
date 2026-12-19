@@ -53,6 +53,20 @@ def validate_record(value):
  try:
   if not isinstance(value,dict) or not re.fullmatch(r'[A-Za-z0-9-]{1,64}',value.get('id','')):raise ValueError('ID')
   value=json.loads(encode(value));value.pop('control',None)
+  nested=value.pop('supplier',None)
+  if isinstance(nested,dict):
+   # The dashboard posts its supplier form as a nested block; the stored contract is flat. Lift it
+   # before the field check (the form's values win over the flat fields of the revision it opened).
+   def lifted(item):
+    if item is None:return None
+    if not isinstance(item,str):raise ValueError('Supplier field')
+    return item
+   for nested_key,flat_key in (('contactPerson','contact'),('country','location'),('products','products')):
+    item=lifted(nested.get(nested_key))
+    if item is not None:value[flat_key]={'ar':item,'en':item}
+   for nested_key,flat_key in (('email','email'),('phone','phone'),('whatsapp','whatsapp'),('website','website'),('relatedRfq','related_rfq')):
+    item=lifted(nested.get(nested_key))
+    if item is not None:value[flat_key]=item
   if not set(value)<= {'id','title','company','sector','description','location','platform','status','expiry','reference','reporting','collection','documents','html','offers','activity','request_type','contact','email','phone','whatsapp','website','received_at','products','source_platform','related_rfq','attachments'}:raise ValueError('Unknown record fields')
   kind=request_type(value)
   if 'request_type' in value and value['request_type'] not in REQUEST_TYPES:raise BridgeError(422,f"invalid_request_type: {str(value['request_type'])[:32]!r} is not one of {', '.join(REQUEST_TYPES)}")
@@ -102,14 +116,6 @@ def validate_record(value):
    if type(markup) is not str or text_length(markup)>60000:raise ValueError('HTML size')
    parser=ContentCheck(convert_charrefs=True);parser.feed(markup);parser.close()
   if kind=='supplier_request':
-      # The dashboard renders one form component for both registers and posts its supplier
-      # fields as a nested block; the stored contract is flat. Lift the block before
-      # validating so the client shape is accepted without a second model.
-      nested = value.get('supplier')
-      if isinstance(nested, dict):
-          for key, item in nested.items():
-              if isinstance(key, str) and key not in value:
-                  value[key] = item
       _validate_supplier_request(value)
   return value
  except BridgeError:raise
