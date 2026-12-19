@@ -1009,13 +1009,12 @@ class SupplierRequestAttachmentParity(unittest.TestCase):
         self.assertEqual(self.connector.take(), [])
 
     def test_11_delivery_is_generated_by_the_application_not_by_the_test(self):
-        """``delivery[]`` comes from the record's own targets, written by ``Central.dispatch``.
+        """``delivery[]`` comes from the record's own targets, written by the application.
 
-        This tree holds no live-publisher write-back (see the module docstring and
-        ``qa/rc21/s3/DEPENDENCY-publication-persistence.json``): the connector's answer is
-        returned by the live call but is not yet persisted into the stored item's ``delivery[]``.
-        What is proved here is the half that exists: the list starts empty, the application
-        writes one entry per approved target, and no fixture put it there.
+        The live publish persists the connector's natural answer into the stored item's
+        ``delivery[]`` (RC.2.1 correction); no fixture seeded that entry. The legacy owner-session
+        dispatch route still writes its ``not_connected`` placeholder when it is called, and the
+        expectation for it is computed from the record's targets, never written by this test.
         """
         ident = self.ident('S3-DELIVERY')
         blob = b'delivery provenance drill'
@@ -1036,10 +1035,15 @@ class SupplierRequestAttachmentParity(unittest.TestCase):
                               {'record': {'id': ident}})
         self.assertEqual(published['outcome'], 'accepted')
         self.assertEqual(self.connector.take()[0]['body']['platform'], 'made-eg')
-        # The publish dispatched and answered; the stored provenance is still the empty list.
+        # The publish dispatched and persisted the connector's natural answer into provenance.
         after_publish = self.stored_item(ident)
-        self.assertEqual(after_publish['delivery'], [],
-                         'measured: this tree does not persist a live publisher answer')
+        self.assertEqual(len(after_publish['delivery']), 1)
+        persisted = after_publish['delivery'][0]
+        self.assertEqual(persisted['platformId'], 'made-eg')
+        self.assertTrue(persisted['published'])
+        self.assertEqual(persisted['status'], 'published')
+        self.assertTrue(persisted.get('externalId'))
+        self.assertTrue(str(persisted.get('url', '')).startswith('https://'))
         status, dispatched = self.owner_call('/api/ai/central/supplier/dispatch', 'POST',
                                              {'id': ident, 'revision': 1})
         self.assertEqual(status, 200, dispatched)
