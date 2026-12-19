@@ -755,6 +755,46 @@ class SupplierRequestRoutes(unittest.TestCase):
         self.assertIn('R-SRV-1', ids)
         self.assertNotIn('R-RFQ-1', ids)
 
+    def test_53_ui_nested_supplier_block_is_lifted_and_updated(self):
+        """The dashboard form posts a nested `supplier` block; the stored contract is flat.
+
+        This is the actual save path of the supplier form: the block must be accepted and lifted
+        (nested values win over the flat fields of the revision it was opened from), never stored
+        as a block, and a second save through the same shape must update the flat fields.
+        """
+        record = supplier_record('R-SRV-UI', 'made-eg')
+        record['company'] = pair('UI Co')
+        record['supplier'] = {
+            'company': 'UI Co', 'contactPerson': 'UI Person', 'email': 'ui@x.example',
+            'phone': '+20 100 000 0000', 'whatsapp': '', 'country': 'Egypt', 'website': '',
+            'products': 'UI products', 'relatedRfq': 'R-RFQ-1'}
+        # stale flat values as a loaded record would carry them: the form's nested values must win.
+        record['contact'] = pair('Old Person')
+        record['email'] = 'old@x.example'
+        status, created = self.owner_call('/api/ai/central/supplier/draft', 'POST',
+                                          {'record': record, 'revision': 0})
+        self.assertEqual(status, 200, created)
+        self.assertNotIn('supplier', created['record'])
+        self.assertEqual(created['record']['contact'], pair('UI Person'))
+        self.assertEqual(created['record']['email'], 'ui@x.example')
+        self.assertEqual(created['record']['location'], pair('Egypt'))
+        self.assertEqual(created['record']['products'], pair('UI products'))
+        self.assertEqual(created['record']['related_rfq'], 'R-RFQ-1')
+        # second save through the same UI shape (edit contact + email)
+        edit = dict(created['record'])
+        edit['supplier'] = {**record['supplier'], 'contactPerson': 'UI Person 2',
+                            'email': 'ui2@x.example', 'products': 'UI products 2'}
+        status, updated = self.owner_call('/api/ai/central/supplier/draft', 'POST',
+                                          {'record': edit, 'revision': 1})
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated['revision'], 2)
+        self.assertEqual(updated['record']['contact'], pair('UI Person 2'))
+        self.assertEqual(updated['record']['email'], 'ui2@x.example')
+        self.assertEqual(updated['record']['products'], pair('UI products 2'))
+        listed = self.owner_call('/api/ai/central/supplier/requests?q=R-SRV-UI')
+        self.assertEqual(listed[0], 200)
+        self.assertEqual(listed[1]['items'][0]['record']['email'], 'ui2@x.example')
+
     # ------------------------------------------------------------------ 6. every route
     def test_60_every_route_is_answered(self):
         """One real call per route, with its measured status, so a 404 cannot hide here."""
